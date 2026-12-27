@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
 import android.os.Looper
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertCountEquals
@@ -12,6 +13,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.height
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
@@ -20,6 +26,10 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.ToolStatus
+import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.core.ToolTerminalBlock
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -31,6 +41,7 @@ import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -39,9 +50,12 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -76,6 +90,27 @@ class SubagentScreenTest : ComposeUiTest() {
         runtime.bridge.flush()
         shadowOf(Looper.getMainLooper()).idle()
         compose.waitForIdle()
+    }
+
+    private fun subagentWatchEvents(transport: InMemoryHubTransport): List<Pair<String, Boolean>> =
+        transport
+            .calls("watch")
+            .filter { it.params.str("kind") == "subagent" }
+            .map { call ->
+                call.params.str("id").orEmpty() to
+                    ((call.params["on"] as? JsonPrimitive)?.boolean == true)
+            }
+
+    private fun createBackOwner():
+        Pair<NavigationEventDispatcherOwner, DirectNavigationEventInput> {
+        val dispatcher = NavigationEventDispatcher()
+        val input = DirectNavigationEventInput()
+        dispatcher.addInput(input)
+        val owner =
+            object : NavigationEventDispatcherOwner {
+                override val navigationEventDispatcher = dispatcher
+            }
+        return owner to input
     }
 
     @Test
@@ -612,5 +647,342 @@ class SubagentScreenTest : ComposeUiTest() {
         val sendCall = transport.awaitCall("subagent.send")
         assertEquals("sub-thread-1", sendCall.params["subagent_id"]?.toString()?.trim('"'))
         assertEquals("优先补充边界单测", sendCall.params["text"]?.toString()?.trim('"'))
+    }
+
+    @Test
+    fun openingFilePreviewAndPredictiveBackBounceDoNotReconnectSubagentWatch() {
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("subagent") {
+                buildJsonObject { put("state", "running") }
+            }
+        try {
+            val runtime = Fixtures.readyRuntime(app, transport = transport)
+            val conversation = runtime.conversations.current
+            conversation.prepare()
+            transport.awaitCall("new")
+            runtime.bridge.flush()
+            transport.clearCalls()
+
+            val (backOwner, backInput) = createBackOwner()
+            var screenBackCount = 0
+            compose.setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides backOwner) {
+                    ProvideAppModules(runtime) {
+                        ZetaTheme {
+                            SubagentScreen(
+                                conversationKey = conversation.key,
+                                toolUseId = "tu-preview",
+                                onBack = { screenBackCount++ },
+                            )
+                        }
+                    }
+                }
+            }
+            settleSubagentWatch(runtime, transport)
+            assertEquals(listOf("tu-preview" to true), subagentWatchEvents(transport))
+            transport.clearCalls()
+
+            val term =
+                ToolTerminalBlock(
+                    terminalId = "term-1",
+                    command = "cat build.log",
+                    output = "全屏终端首行输出",
+                    truncated = true,
+                    exitCode = 0,
+                )
+            val termStep =
+                ToolStep(
+                    id = "step-term",
+                    name = "run_command",
+                    input = null,
+                    status = ToolStatus.Success,
+                    result = null,
+                    terminals = listOf(term),
+                    look = ToolLook(icon = "terminal", title = "查看构建日志"),
+                )
+            fun pushSubagentAnswer(id: String, text: String) {
+                compose.runOnUiThread {
+                    conversation.coreSubagent(
+                        ConvSubagent(
+                            toolUseId = "tu-preview",
+                            state = SubagentState.Running,
+                            items =
+                                listOf(
+                                    WorkItem("w-term", listOf(termStep)),
+                                    AnswerItem(id, text, streaming = false),
+                                ),
+                        ),
+                    )
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.waitForIdle()
+            }
+
+            pushSubagentAnswer("a-init", "初始子代理回答")
+            compose.onNodeWithText("初始子代理回答").assertExists()
+
+            // 展开终端步骤并打开全屏预览页，验证外层 WatchWhileStarted 不重连且底层 whileStarted 冻结
+            compose.onNodeWithText("查看构建日志").performClick()
+            compose.waitForIdle()
+            compose.onNodeWithText(Strings.chatTerminalFullscreen()).performClick()
+            advanceUi()
+            compose.onNodeWithText(Strings.fileActivityLines(1)).assertExists()
+            assertEquals(
+                "打开内部文件预览不应断开或重连 watchSubagent",
+                emptyList<Pair<String, Boolean>>(),
+                subagentWatchEvents(transport),
+            )
+
+            pushSubagentAnswer("a-occluded", "预览遮挡期间的新回答")
+            assertTrue(
+                "预览静止遮挡期间 SubagentPage 的 whileStarted 应保持冻结",
+                compose.onAllNodesWithText("预览遮挡期间的新回答").fetchSemanticsNodes().isEmpty(),
+            )
+
+            // 预测性返回拖曳并取消回弹：预览解除遮挡后重新遮挡，外层 watchSubagent 零重连
+            compose.runOnUiThread {
+                backInput.backStarted(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f),
+                )
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.5f),
+                )
+            }
+            advanceUi()
+            compose.onNodeWithText("预览遮挡期间的新回答").assertExists()
+            compose.runOnUiThread { backInput.backCancelled() }
+            advanceUi()
+            compose.onNodeWithText(Strings.fileActivityLines(1)).assertExists()
+            assertEquals("取消返回不得退出外层 SubagentScreen", 0, screenBackCount)
+            assertEquals(
+                "预览手势回弹不得引发 watchSubagent 重连风暴",
+                emptyList<Pair<String, Boolean>>(),
+                subagentWatchEvents(transport),
+            )
+
+            pushSubagentAnswer("a-after-bounce", "回弹重遮挡后的新回答")
+            assertTrue(
+                "回弹重回静止态后 SubagentPage 应再次冻结 whileStarted",
+                compose.onAllNodesWithText("回弹重遮挡后的新回答").fetchSemanticsNodes().isEmpty(),
+            )
+
+            // 提交返回关闭预览页：返回路由只关预览，底页立即恢复并渲染最新内容，watchSubagent 仍不重连
+            compose.runOnUiThread {
+                backInput.backStarted(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f),
+                )
+                backInput.backCompleted()
+            }
+            advanceUi()
+            assertTrue(
+                compose
+                    .onAllNodesWithText(Strings.fileActivityLines(1))
+                    .fetchSemanticsNodes()
+                    .isEmpty(),
+            )
+            assertEquals("关闭预览页不得误退外层 SubagentScreen", 0, screenBackCount)
+            compose.onNodeWithText("回弹重遮挡后的新回答").assertExists()
+            assertEquals(
+                "关闭内部文件预览不应断开或重连 watchSubagent",
+                emptyList<Pair<String, Boolean>>(),
+                subagentWatchEvents(transport),
+            )
+            assertNotNull("外层子代理缓存应保持存活", conversation.subagent("tu-preview"))
+        } finally {
+            transport.shutdown()
+        }
+    }
+
+    @Test
+    fun nestedSubagentBlocksSelfAliasAndAncestorCyclesAndPreservesOuterWatchAndCache() {
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("subagent") { params ->
+                val id = params.str("tool_use_id").orEmpty()
+                val (agentId, desc) =
+                    when (id) {
+                        "tu-root" -> "ag-root" to "外层子代理"
+                        "tu-child" -> "ag-child" to "内层子代理"
+                        else -> "" to id
+                    }
+                buildJsonObject {
+                    put("state", "running")
+                    if (agentId.isNotEmpty()) {
+                        put(
+                            "meta",
+                            buildJsonObject {
+                                put("agent_id", agentId)
+                                put("description", desc)
+                            },
+                        )
+                    }
+                }
+            }
+        try {
+            val runtime = Fixtures.readyRuntime(app, transport = transport)
+            val conversation = runtime.conversations.current
+            conversation.prepare()
+            transport.awaitCall("new")
+            runtime.bridge.flush()
+            transport.clearCalls()
+
+            val (backOwner, backInput) = createBackOwner()
+            var rootBackCount = 0
+            compose.setContent {
+                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides backOwner) {
+                    ProvideAppModules(runtime) {
+                        ZetaTheme {
+                            SubagentScreen(
+                                conversationKey = conversation.key,
+                                toolUseId = "tu-root",
+                                onBack = { rootBackCount++ },
+                            )
+                        }
+                    }
+                }
+            }
+            settleSubagentWatch(runtime, transport)
+            assertEquals(listOf("tu-root" to true), subagentWatchEvents(transport))
+            transport.clearCalls()
+
+            fun subagentStep(id: String, title: String) =
+                WorkItem(
+                    "w-$id-$title",
+                    listOf(
+                        ToolStep(
+                            id = id,
+                            name = "invoke_subagent",
+                            input = null,
+                            status = ToolStatus.Success,
+                            result = null,
+                            subagent = true,
+                            look = ToolLook(icon = "agent", title = title),
+                        ),
+                    ),
+                )
+
+            fun pushRoot(extraAnswer: String? = null) {
+                compose.runOnUiThread {
+                    conversation.coreSubagent(
+                        ConvSubagent(
+                            toolUseId = "tu-root",
+                            meta = SubagentMeta(agentId = "ag-root", description = "外层子代理"),
+                            state = SubagentState.Running,
+                            items =
+                                buildList {
+                                    add(subagentStep("tu-root", "重入外层自身"))
+                                    add(subagentStep("ag-root", "重入外层别名"))
+                                    add(subagentStep("tu-child", "进入合法子代理"))
+                                    if (extraAnswer != null) {
+                                        add(AnswerItem("a-root-$extraAnswer", extraAnswer, false))
+                                    }
+                                },
+                        ),
+                    )
+                }
+                shadowOf(Looper.getMainLooper()).idle()
+                compose.waitForIdle()
+            }
+
+            pushRoot()
+
+            // 外层点自身 toolUseId 与规范 agentId 别名均被拦截，不触发新订阅
+            compose.onNodeWithText("重入外层自身").performClick()
+            advanceUi()
+            compose.onNodeWithText("重入外层别名").performClick()
+            advanceUi()
+            assertEquals(
+                "自引用与别名重入不得发起新的 watchSubagent",
+                emptyList<Pair<String, Boolean>>(),
+                subagentWatchEvents(transport),
+            )
+
+            // 打开合法内层子代理：仅订阅 tu-child，外层 tu-root 不得断链
+            compose.onNodeWithText("进入合法子代理").performClick()
+            settleSubagentWatch(runtime, transport)
+            advanceUi()
+            assertEquals(listOf("tu-child" to true), subagentWatchEvents(transport))
+            transport.clearCalls()
+
+            compose.runOnUiThread {
+                conversation.coreSubagent(
+                    ConvSubagent(
+                        toolUseId = "tu-child",
+                        meta = SubagentMeta(agentId = "ag-child", description = "内层子代理"),
+                        state = SubagentState.Running,
+                        items =
+                            listOf(
+                                subagentStep("tu-root", "环路回跳外层调用ID"),
+                                subagentStep("ag-root", "环路回跳外层代理ID"),
+                                subagentStep("tu-child", "环路重入内层自身"),
+                                subagentStep("ag-child", "环路重入内层别名"),
+                            ),
+                    ),
+                )
+            }
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+
+            // 内层尝试打开祖先 ID、祖先别名、自身 ID 与自身别名全部拦截
+            compose.onNodeWithText("环路回跳外层调用ID").performClick()
+            compose.onNodeWithText("环路回跳外层代理ID").performClick()
+            compose.onNodeWithText("环路重入内层自身").performClick()
+            compose.onNodeWithText("环路重入内层别名").performClick()
+            advanceUi()
+            assertEquals(
+                "内层子代理祖先/别名/自身环路不得触发 watchSubagent",
+                emptyList<Pair<String, Boolean>>(),
+                subagentWatchEvents(transport),
+            )
+
+            // 嵌套子代理静止覆盖期间，外层 whileStarted 冻结且预测性返回回弹不重连外层 watchSubagent
+            pushRoot(extraAnswer = "外层被嵌套遮挡期间的输出")
+            assertTrue(
+                "嵌套子代理覆盖期间外层 whileStarted 应保持冻结",
+                compose.onAllNodesWithText("外层被嵌套遮挡期间的输出").fetchSemanticsNodes().isEmpty(),
+            )
+            compose.runOnUiThread {
+                backInput.backStarted(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f),
+                )
+                backInput.backProgressed(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.5f),
+                )
+            }
+            advanceUi()
+            compose.onNodeWithText("外层被嵌套遮挡期间的输出").assertExists()
+            compose.runOnUiThread { backInput.backCancelled() }
+            advanceUi()
+            assertEquals(
+                "嵌套子代理手势回弹不得重连外层或内层 watchSubagent",
+                emptyList<Pair<String, Boolean>>(),
+                subagentWatchEvents(transport),
+            )
+
+            pushRoot(extraAnswer = "外层回弹重遮挡后的输出")
+            assertTrue(
+                "嵌套子代理回弹静止后外层应重新冻结",
+                compose.onAllNodesWithText("外层回弹重遮挡后的输出").fetchSemanticsNodes().isEmpty(),
+            )
+
+            // 关闭内层子代理：只注销并清理 tu-child，外层 tu-root 缓存与监听完全无损
+            compose.runOnUiThread {
+                backInput.backStarted(
+                    NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f),
+                )
+                backInput.backCompleted()
+            }
+            advanceUi()
+            runtime.bridge.flush()
+            shadowOf(Looper.getMainLooper()).idle()
+            compose.waitForIdle()
+
+            assertEquals(listOf("tu-child" to false), subagentWatchEvents(transport))
+            assertNull("关闭嵌套子代理后应清理内层缓存", conversation.subagent("tu-child"))
+            assertNotNull("外层子代理缓存不得被误伤清空", conversation.subagent("tu-root"))
+            assertEquals("关闭嵌套子代理不得误退外层", 0, rootBackCount)
+            compose.onNodeWithText("外层回弹重遮挡后的输出").assertExists()
+        } finally {
+            transport.shutdown()
+        }
     }
 }

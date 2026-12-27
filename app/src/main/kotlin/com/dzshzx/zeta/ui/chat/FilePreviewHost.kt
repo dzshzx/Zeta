@@ -2,10 +2,10 @@ package com.dzshzx.zeta.ui.chat
 
 import android.content.Context
 import android.widget.Toast
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -35,16 +35,17 @@ import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.app.FileExporter
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.LocalPageLeaving
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
+import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.isSettledVisible
-import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.miuix.LocalScaffoldExtraDialogs
 import com.dzshzx.zeta.ui.markdown.FileLinkBase
 import com.dzshzx.zeta.ui.markdown.LocalFileLinkBase
 import com.dzshzx.zeta.ui.markdown.LocalMarkdownImageRenderer
@@ -98,6 +99,22 @@ internal data class FileActivityPageTarget(
     val previewDetail: ToolDetailData? = null,
 )
 
+/** 预览宿主内 12 类全屏滑入子页的槽位标识，每类在栈中至多占一槽，按打开顺序排定 Z-order。 */
+internal enum class PreviewKind {
+    FileActivity,
+    Document,
+    Html,
+    Pdf,
+    Media,
+    Csv,
+    Archive,
+    Diff,
+    MultiDiff,
+    Terminal,
+    Table,
+    Math,
+}
+
 @Stable
 internal class FilePreviewHostState(
     val backend: String,
@@ -107,57 +124,127 @@ internal class FilePreviewHostState(
     val exporter: FileExporter?,
 ) {
     var viewingImage: ImageRef? by mutableStateOf(null)
-    var openDocument: RemoteDocumentTarget? by mutableStateOf(null)
-    var openHtml: HtmlPreviewTarget? by mutableStateOf(null)
-    var openPdf: PdfPreviewTarget? by mutableStateOf(null)
-    var openMedia: MediaPreviewTarget? by mutableStateOf(null)
-    var openCsv: CsvPreviewTarget? by mutableStateOf(null)
-    var openArchive: ArchivePreviewTarget? by mutableStateOf(null)
-    var openDiff: FileDiff? by mutableStateOf(null)
-    var openMultiDiff: MultiFileDiffTarget? by mutableStateOf(null)
-    var openTerminal: ToolTerminalBlock? by mutableStateOf(null)
-    var openTable: MarkdownTable? by mutableStateOf(null)
-    var openMath: MarkdownMath? by mutableStateOf(null)
-    var openFileActivity: FileActivityPageTarget? by mutableStateOf(null)
     var pendingDownload: PendingDownloadTarget? by mutableStateOf(null)
 
+    internal var stackPages by mutableStateOf<List<PreviewKind>>(emptyList())
+        private set
+
+    internal var shownPages by mutableStateOf<List<PreviewKind>>(emptyList())
+        private set
+
+    internal val settledOpaquePages = SettledPageSet<PreviewKind>()
+
+    private val activePayloads = mutableStateMapOf<PreviewKind, Any>()
+    private val exitingPayloads = mutableStateMapOf<PreviewKind, Any>()
+
+    var openDocument: RemoteDocumentTarget?
+        get() = activePayload(PreviewKind.Document)
+        set(value) = setPayload(PreviewKind.Document, value)
+
+    var openHtml: HtmlPreviewTarget?
+        get() = activePayload(PreviewKind.Html)
+        set(value) = setPayload(PreviewKind.Html, value)
+
+    var openPdf: PdfPreviewTarget?
+        get() = activePayload(PreviewKind.Pdf)
+        set(value) = setPayload(PreviewKind.Pdf, value)
+
+    var openMedia: MediaPreviewTarget?
+        get() = activePayload(PreviewKind.Media)
+        set(value) = setPayload(PreviewKind.Media, value)
+
+    var openCsv: CsvPreviewTarget?
+        get() = activePayload(PreviewKind.Csv)
+        set(value) = setPayload(PreviewKind.Csv, value)
+
+    var openArchive: ArchivePreviewTarget?
+        get() = activePayload(PreviewKind.Archive)
+        set(value) = setPayload(PreviewKind.Archive, value)
+
+    var openDiff: FileDiff?
+        get() = activePayload(PreviewKind.Diff)
+        set(value) = setPayload(PreviewKind.Diff, value)
+
+    var openMultiDiff: MultiFileDiffTarget?
+        get() = activePayload(PreviewKind.MultiDiff)
+        set(value) = setPayload(PreviewKind.MultiDiff, value)
+
+    var openTerminal: ToolTerminalBlock?
+        get() = activePayload(PreviewKind.Terminal)
+        set(value) = setPayload(PreviewKind.Terminal, value)
+
+    var openTable: MarkdownTable?
+        get() = activePayload(PreviewKind.Table)
+        set(value) = setPayload(PreviewKind.Table, value)
+
+    var openMath: MarkdownMath?
+        get() = activePayload(PreviewKind.Math)
+        set(value) = setPayload(PreviewKind.Math, value)
+
+    var openFileActivity: FileActivityPageTarget?
+        get() = activePayload(PreviewKind.FileActivity)
+        set(value) = setPayload(PreviewKind.FileActivity, value)
+
     private var probeJob: Job? = null
-    private val activeOverlays = mutableStateMapOf<String, PreviewOverlaySlot>()
 
-    internal fun attachOverlay(key: String, slot: PreviewOverlaySlot) {
-        activeOverlays[key] = slot
-    }
+    val topStackKind: PreviewKind?
+        get() = stackPages.lastOrNull()
 
-    internal fun detachOverlay(key: String, slot: PreviewOverlaySlot) {
-        if (activeOverlays[key] === slot) activeOverlays.remove(key)
-    }
-
+    /** `viewingImage` 走独立顶层 `Dialog`，淡入淡出期间不遮挡底层绘制，避免露黑。 */
     val occludesUnderlying: Boolean
-        get() =
-            viewingImage != null ||
-                activeOverlays.values.any {
-                    it.isOpen() && it.transition.isSettledVisible && !it.scrubbing
-                }
+        get() = settledOpaquePages.anySettledIn(stackPages)
 
     val hasVisibleOverlay: Boolean
-        get() =
-            hasOverlayOpen || activeOverlays.values.any { it.transition.isVisibleOrTransitioning }
+        get() = hasOverlayOpen || shownPages.isNotEmpty()
 
     val hasOverlayOpen: Boolean
-        get() =
-            viewingImage != null ||
-                openDocument != null ||
-                openHtml != null ||
-                openPdf != null ||
-                openMedia != null ||
-                openCsv != null ||
-                openArchive != null ||
-                openDiff != null ||
-                openMultiDiff != null ||
-                openTerminal != null ||
-                openTable != null ||
-                openMath != null ||
-                openFileActivity != null
+        get() = stackPages.isNotEmpty() || viewingImage != null
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T : Any> activePayload(kind: PreviewKind): T? = activePayloads[kind] as? T
+
+    @Suppress("UNCHECKED_CAST")
+    internal fun <T : Any> displayPayload(kind: PreviewKind): T? =
+        (activePayloads[kind] ?: exitingPayloads[kind]) as? T
+
+    private fun setPayload(kind: PreviewKind, value: Any?) {
+        if (value == null) {
+            val previous = activePayloads.remove(kind)
+            if (previous != null && kind in shownPages) {
+                exitingPayloads[kind] = previous
+            }
+            if (kind in stackPages) {
+                stackPages = stackPages.filterNot { it == kind }
+            }
+        } else {
+            exitingPayloads.remove(kind)
+            activePayloads[kind] = value
+            if (stackPages.lastOrNull() != kind) {
+                stackPages = stackPages.filterNot { it == kind } + kind
+            }
+        }
+    }
+
+    internal fun closeKind(kind: PreviewKind) {
+        setPayload(kind, null)
+    }
+
+    internal fun popTopStack() {
+        stackPages.lastOrNull()?.let(::closeKind)
+    }
+
+    internal fun updateShownPages(order: List<PreviewKind>) {
+        if (shownPages != order) shownPages = order
+        if (exitingPayloads.isNotEmpty()) {
+            exitingPayloads.keys.retainAll(order.toHashSet())
+        }
+    }
+
+    internal fun clearOverlayTracking() {
+        shownPages = emptyList()
+        exitingPayloads.clear()
+        settledOpaquePages.retainOnly(emptyList())
+    }
 
     fun openFileLink(target: FileLinkTarget) {
         if (hub == null || backend.isBlank()) {
@@ -447,156 +534,95 @@ internal fun FilePreviewDialogs(state: FilePreviewHostState) {
     )
 }
 
-@Stable
-internal class PreviewOverlaySlot(
-    val transition: MutableTransitionState<Boolean>,
-    val isOpen: () -> Boolean,
-) {
-    var scrubbing by mutableStateOf(false)
-}
-
-@Composable
-private fun <T : Any> PreviewSlideInPage(
-    host: FilePreviewHostState,
-    key: String,
-    value: () -> T?,
-    onBack: () -> Unit,
-    content: @Composable (T) -> Unit,
-) {
-    val current = value()
-    val shown = rememberRetained(current)
-    val transition = remember { MutableTransitionState(current != null) }
-    transition.targetState = current != null
-    val slot = remember(transition) { PreviewOverlaySlot(transition) { value() != null } }
-    if (current != null || transition.isVisibleOrTransitioning) {
-        DisposableEffect(host, key, slot) {
-            host.attachOverlay(key, slot)
-            onDispose {
-                slot.scrubbing = false
-                host.detachOverlay(key, slot)
-            }
-        }
-    }
-    SlideInPage(
-        state = transition,
-        onBack = onBack,
-        onBackScrubChange = { slot.scrubbing = it },
-    ) {
-        shown?.let { content(it) }
-    }
-}
-
 @Composable
 internal fun FilePreviewOverlays(state: FilePreviewHostState) {
     androidx.compose.runtime.key(state) {
+        val extraDialogs: @Composable () -> Unit = remember(state) { { FilePreviewDialogs(state) } }
+        DisposableEffect(state) { onDispose { state.clearOverlayTracking() } }
+        LaunchedEffect(state.stackPages) { state.settledOpaquePages.retainOnly(state.stackPages) }
         CompositionLocalProvider(LocalBackend provides state.backend) {
-            PreviewSlideInPage(
-                host = state,
-                key = "file_activity",
-                value = { state.openFileActivity },
-                onBack = { state.openFileActivity = null },
-            ) { target ->
-                androidx.compose.runtime.key(
-                    target.step.id,
-                    target.step.filePath,
-                    target.activity.kind,
+            // 常驻组合 SlideInPageStack（严禁用 if 包裹），避免首次打开被误判为进程恢复而跳过滑入动画。
+            SlideInPageStack(
+                pages = state.stackPages,
+                onBack = state::popTopStack,
+                onSettledChange = state.settledOpaquePages::setSettled,
+                onShownChange = state::updateShownPages,
+            ) { kind ->
+                val showExtraDialogs =
+                    kind == state.topStackKind &&
+                        !LocalPageLeaving.current &&
+                        !LocalPageOccluded.current
+                CompositionLocalProvider(
+                    LocalScaffoldExtraDialogs provides if (showExtraDialogs) extraDialogs else null,
                 ) {
-                    FileActivityPage(target = target, onBack = { state.openFileActivity = null })
+                    PreviewKindContent(state = state, kind = kind)
                 }
             }
             state.viewingImage?.let { ref ->
                 ImageViewer(listOf(ref), 0) { state.viewingImage = null }
             }
-            PreviewSlideInPage(
-                host = state,
-                key = "document",
-                value = { state.openDocument },
-                onBack = { state.openDocument = null },
-            ) { doc ->
-                ArtifactDocumentPage(target = doc, onBack = { state.openDocument = null })
+        }
+    }
+}
+
+@Composable
+private fun PreviewKindContent(state: FilePreviewHostState, kind: PreviewKind) {
+    when (kind) {
+        PreviewKind.FileActivity -> {
+            val target = state.displayPayload<FileActivityPageTarget>(kind) ?: return
+            androidx.compose.runtime.key(
+                target.step.id,
+                target.step.filePath,
+                target.activity.kind,
+            ) {
+                FileActivityPage(target = target, onBack = { state.closeKind(kind) })
             }
-            PreviewSlideInPage(
-                host = state,
-                key = "html",
-                value = { state.openHtml },
-                onBack = { state.openHtml = null },
-            ) { html ->
-                HtmlPreviewPage(target = html, onBack = { state.openHtml = null })
+        }
+        PreviewKind.Document -> {
+            val doc = state.displayPayload<RemoteDocumentTarget>(kind) ?: return
+            ArtifactDocumentPage(target = doc, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Html -> {
+            val html = state.displayPayload<HtmlPreviewTarget>(kind) ?: return
+            HtmlPreviewPage(target = html, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Pdf -> {
+            val pdf = state.displayPayload<PdfPreviewTarget>(kind) ?: return
+            PdfPreviewPage(target = pdf, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Media -> {
+            val media = state.displayPayload<MediaPreviewTarget>(kind) ?: return
+            MediaPreviewPage(target = media, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Csv -> {
+            val csv = state.displayPayload<CsvPreviewTarget>(kind) ?: return
+            CsvPreviewPage(target = csv, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Archive -> {
+            val archive = state.displayPayload<ArchivePreviewTarget>(kind) ?: return
+            ArchivePreviewPage(target = archive, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Diff -> {
+            val diff = state.displayPayload<FileDiff>(kind) ?: return
+            DiffPreviewPage(diff = diff, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.MultiDiff -> {
+            val multi = state.displayPayload<MultiFileDiffTarget>(kind) ?: return
+            androidx.compose.runtime.key(multi) {
+                MultiFileDiffPage(target = multi, onBack = { state.closeKind(kind) })
             }
-            PreviewSlideInPage(
-                host = state,
-                key = "pdf",
-                value = { state.openPdf },
-                onBack = { state.openPdf = null },
-            ) { pdf ->
-                PdfPreviewPage(target = pdf, onBack = { state.openPdf = null })
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "media",
-                value = { state.openMedia },
-                onBack = { state.openMedia = null },
-            ) { media ->
-                MediaPreviewPage(target = media, onBack = { state.openMedia = null })
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "csv",
-                value = { state.openCsv },
-                onBack = { state.openCsv = null },
-            ) { csv ->
-                CsvPreviewPage(target = csv, onBack = { state.openCsv = null })
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "archive",
-                value = { state.openArchive },
-                onBack = { state.openArchive = null },
-            ) { archive ->
-                ArchivePreviewPage(target = archive, onBack = { state.openArchive = null })
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "diff",
-                value = { state.openDiff },
-                onBack = { state.openDiff = null },
-            ) { diff ->
-                DiffPreviewPage(diff = diff, onBack = { state.openDiff = null })
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "multi_diff",
-                value = { state.openMultiDiff },
-                onBack = { state.openMultiDiff = null },
-            ) { multi ->
-                androidx.compose.runtime.key(multi) {
-                    MultiFileDiffPage(target = multi, onBack = { state.openMultiDiff = null })
-                }
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "terminal",
-                value = { state.openTerminal },
-                onBack = { state.openTerminal = null },
-            ) { term ->
-                TerminalFullScreenPage(terminal = term, onBack = { state.openTerminal = null })
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "table",
-                value = { state.openTable },
-                onBack = { state.openTable = null },
-            ) { table ->
-                TableFullScreenPage(table = table, onBack = { state.openTable = null })
-            }
-            PreviewSlideInPage(
-                host = state,
-                key = "math",
-                value = { state.openMath },
-                onBack = { state.openMath = null },
-            ) { math ->
-                MathFullScreenPage(math = math, onBack = { state.openMath = null })
-            }
+        }
+        PreviewKind.Terminal -> {
+            val term = state.displayPayload<ToolTerminalBlock>(kind) ?: return
+            TerminalFullScreenPage(terminal = term, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Table -> {
+            val table = state.displayPayload<MarkdownTable>(kind) ?: return
+            TableFullScreenPage(table = table, onBack = { state.closeKind(kind) })
+        }
+        PreviewKind.Math -> {
+            val math = state.displayPayload<MarkdownMath>(kind) ?: return
+            MathFullScreenPage(math = math, onBack = { state.closeKind(kind) })
         }
     }
 }

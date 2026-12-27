@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.ScrollState
@@ -84,6 +85,9 @@ import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPageLeaving
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -93,8 +97,11 @@ import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.codeLineHighlight
 import com.dzshzx.zeta.ui.components.codeLineHighlightBar
 import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
+import com.dzshzx.zeta.ui.components.miuix.LocalScaffoldExtraDialogs
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -111,6 +118,7 @@ import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.rememberSquircleShape
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.tonalFill
@@ -160,6 +168,9 @@ internal fun ArtifactsPage(
     read: (String) -> ArtifactContent?,
     onBack: () -> Unit,
     imageOf: (ArtifactInfo) -> ImageRef? = { it.image },
+    documentContent: @Composable (ArtifactInfo, () -> Unit) -> Unit = { doc, close ->
+        ArtifactDocumentPage(doc, read, onBack = close)
+    },
 ) {
     val backend = LocalBackend.current
     val linkBase = LocalFileLinkBase.current
@@ -167,6 +178,14 @@ internal fun ArtifactsPage(
     val groups = remember(artifacts, imageOf) { groupArtifacts(artifacts, imageOf) }
     var viewingImage by remember { mutableStateOf<Int?>(null) }
     var openDocument by remember { mutableStateOf<ArtifactInfo?>(null) }
+    val openDocTransition = remember { MutableTransitionState(false) }
+    openDocTransition.targetState = openDocument != null
+    var openDocScrubbing by remember { mutableStateOf(false) }
+    val openDocVisible = openDocument != null || openDocTransition.isVisibleOrTransitioning
+    val openDocOccludes =
+        openDocument != null && openDocTransition.isSettledVisible && !openDocScrubbing
+    val retainedDocument = rememberRetainedWhile(openDocument, keepWhenNull = openDocVisible)
+    val previewDialogs = remember(filePreview) { @Composable { FilePreviewDialogs(filePreview) } }
 
     fun openArtifactEntry(file: ArtifactInfo) {
         when (val action = classifyFileClickAction(file.kind, file.size)) {
@@ -201,49 +220,84 @@ internal fun ArtifactsPage(
     }
 
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
-        MiuixPage(
-            title = Strings.chatArtifactsTitle(),
-            onBack = onBack,
-            dialogs = {
-                if (openDocument == null && !filePreview.hasVisibleOverlay) {
-                    FilePreviewDialogs(filePreview)
-                }
-            },
-        ) {
-            if (artifacts.isEmpty()) {
-                item(key = "empty") {
-                    PageMessage(
-                        Modifier.fillParentMaxHeight(0.8f),
-                        message = Strings.chatArtifactsEmpty(),
-                    )
+        Box(Modifier.fillMaxSize()) {
+            ProvidePageOcclusion(
+                occluded = { openDocOccludes || filePreview.occludesUnderlying },
+                isolateNavigation = {
+                    openDocVisible || filePreview.hasVisibleOverlay || viewingImage != null
+                },
+            ) {
+                MiuixPage(
+                    title = Strings.chatArtifactsTitle(),
+                    onBack = onBack,
+                    dialogs = {
+                        if (!openDocVisible && !filePreview.hasVisibleOverlay) {
+                            FilePreviewDialogs(filePreview)
+                        }
+                    },
+                ) {
+                    if (artifacts.isEmpty()) {
+                        item(key = "empty") {
+                            PageMessage(
+                                Modifier.fillParentMaxHeight(0.8f),
+                                message = Strings.chatArtifactsEmpty(),
+                            )
+                        }
+                    }
+                    if (groups.images.isNotEmpty()) {
+                        item(key = "images", contentType = "artifact_images") {
+                            ArtifactImageRow(groups.images, onOpen = { viewingImage = it })
+                        }
+                    }
+                    items(
+                        groups.documents,
+                        key = { doc -> "doc:${doc.name}" },
+                        contentType = { "artifact_doc" },
+                    ) { doc ->
+                        ArtifactDocumentCard(doc, onOpen = { openArtifactEntry(doc) })
+                    }
+                    if (groups.others.isNotEmpty()) {
+                        item(key = "others", contentType = "artifact_others") {
+                            ArtifactOtherFiles(groups.others, onDownload = ::openArtifactEntry)
+                        }
+                    }
                 }
             }
-            if (groups.images.isNotEmpty()) {
-                item(key = "images", contentType = "artifact_images") {
-                    ArtifactImageRow(groups.images, onOpen = { viewingImage = it })
-                }
-            }
-            items(
-                groups.documents,
-                key = { doc -> "doc:${doc.name}" },
-                contentType = { "artifact_doc" },
-            ) { doc ->
-                ArtifactDocumentCard(doc, onOpen = { openArtifactEntry(doc) })
-            }
-            if (groups.others.isNotEmpty()) {
-                item(key = "others", contentType = "artifact_others") {
-                    ArtifactOtherFiles(groups.others, onDownload = ::openArtifactEntry)
-                }
-            }
-        }
 
-        viewingImage?.let { start ->
-            ImageViewer(groups.images.map { it.ref }, start) { viewingImage = null }
+            viewingImage?.let { start ->
+                ImageViewer(groups.images.map { it.ref }, start) { viewingImage = null }
+            }
+
+            ProvidePageOcclusion(
+                occluded = { filePreview.occludesUnderlying },
+                isolateNavigation = { filePreview.hasVisibleOverlay || viewingImage != null },
+            ) {
+                SlideInPage(
+                    state = openDocTransition,
+                    onBack = { openDocument = null },
+                    onBackScrubChange = { openDocScrubbing = it },
+                ) {
+                    val extraDialogs =
+                        if (
+                            openDocument != null &&
+                                !filePreview.hasVisibleOverlay &&
+                                !LocalPageLeaving.current &&
+                                !LocalPageOccluded.current
+                        ) {
+                            previewDialogs
+                        } else {
+                            null
+                        }
+                    CompositionLocalProvider(LocalScaffoldExtraDialogs provides extraDialogs) {
+                        retainedDocument?.let { doc ->
+                            documentContent(doc) { openDocument = null }
+                        }
+                    }
+                }
+            }
+
+            FilePreviewOverlays(filePreview)
         }
-        SlideInPage(openDocument, onBack = { openDocument = null }) { doc ->
-            ArtifactDocumentPage(doc, read, onBack = { openDocument = null })
-        }
-        FilePreviewOverlays(filePreview)
     }
 }
 
@@ -773,7 +827,6 @@ private fun ArtifactDocumentPageContent(
         rememberOptionalFileExporter()?.takeUnless {
             docPath.isEmpty() && localFile == null && load.ready?.content?.truncated == true
         }
-    val filePreview = LocalFilePreviewHost.current
     val ready = load.ready
     val wrapLines = rememberWrapLines()
     val setWrapLines = rememberSetWrapLines()
@@ -830,9 +883,6 @@ private fun ArtifactDocumentPageContent(
                 languageHint = docPath.ifBlank { title },
                 highlightLines = highlightLines,
             )
-        }
-        if (filePreview != null && filePreview.pendingDownload != null) {
-            FilePreviewDialogs(filePreview)
         }
     }
 }

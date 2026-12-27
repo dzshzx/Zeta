@@ -3,7 +3,9 @@ package com.dzshzx.zeta.ui.chat
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +40,7 @@ import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -242,130 +245,139 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
         }
     }
 
-    MiuixPageScaffold(
-        title = pageTitle,
-        subtitle = subtitle,
-        onBack = onBack,
-        isContentScrolled = scrolled,
-        actions = {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Download,
-                contentDescription = Strings.filePreviewArchiveDownloadAll(),
-                onClick = ::saveArchive,
-            )
-            FilePreviewMenu {
-                copyPath(target.path)
-                if (exporter != null) {
-                    export(
-                        openIcon = MiuixSymbolIcons.Compress,
-                        onSaveLocal = ::saveArchive,
-                        onOpenOther = {
-                            exporter.openRemoteWithOtherApp(
-                                backend = target.backend,
-                                remotePath = target.path,
-                                fileName = downloadName,
-                                mime = downloadMime,
-                                mtime = target.mtime,
-                                size = target.size,
-                            )
-                        },
-                        onShare = {
-                            exporter.withDocumentFile(
-                                target.backend,
-                                target.path,
-                                downloadName,
-                                "",
-                            ) {
-                                exporter.shareLocalFile(it, downloadMime, pageTitle)
-                            }
-                        },
+    Box(Modifier.fillMaxSize()) {
+        ProvidePageOcclusion(
+            occluded = { entryPreview.occludesUnderlying },
+            isolateNavigation = { entryPreview.hasVisibleOverlay },
+        ) {
+            MiuixPageScaffold(
+                title = pageTitle,
+                subtitle = subtitle,
+                onBack = onBack,
+                isContentScrolled = scrolled,
+                actions = {
+                    IconActionButton(
+                        icon = MiuixSymbolIcons.Download,
+                        contentDescription = Strings.filePreviewArchiveDownloadAll(),
+                        onClick = ::saveArchive,
                     )
-                }
-            }
-        },
-    ) { scope ->
-        PreviewLoadBody(load, scope.contentPadding) { current ->
-            if (visibleNodes.isEmpty()) {
-                PageMessage(
-                    message = Strings.filePreviewArchiveEmpty(),
-                    modifier = Modifier.padding(scope.contentPadding),
-                )
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.miuixPageScroll(),
-                    contentPadding = scope.contentPadding,
-                ) {
-                    if (current.listing.truncated) {
-                        item(key = "truncated") {
-                            val shown = current.listing.entries.size
-                            val total = current.listing.total
-                            SmallNote(
-                                if (total > shown) Strings.filePreviewArchiveTruncated(shown, total)
-                                else Strings.filePreviewArchivePartial(shown),
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                    cardListGroup(key = "archive-entries") {
-                        items(
-                            visibleNodes,
-                            key = { _, node ->
-                                "${if (node.isDir) "d" else "f"}:${node.fullPath}"
-                            },
-                            contentType = { _, node ->
-                                if (node.isDir) "archive_dir" else "archive_file"
-                            },
-                        ) { _, node ->
-                            ArchiveTreeRow(
-                                node = node,
-                                expanded = node.fullPath in expandedDirs,
-                                busy = extractingEntry == node.fullPath,
-                                onClick = {
-                                    if (node.isDir) {
-                                        expandedDirs =
-                                            if (node.fullPath in expandedDirs) {
-                                                expandedDirs - node.fullPath
-                                            } else {
-                                                expandedDirs + node.fullPath
-                                            }
-                                    } else {
-                                        openArchiveEntry(node)
+                    FilePreviewMenu {
+                        copyPath(target.path)
+                        if (exporter != null) {
+                            export(
+                                openIcon = MiuixSymbolIcons.Compress,
+                                onSaveLocal = ::saveArchive,
+                                onOpenOther = {
+                                    exporter.openRemoteWithOtherApp(
+                                        backend = target.backend,
+                                        remotePath = target.path,
+                                        fileName = downloadName,
+                                        mime = downloadMime,
+                                        mtime = target.mtime,
+                                        size = target.size,
+                                    )
+                                },
+                                onShare = {
+                                    exporter.withDocumentFile(
+                                        target.backend,
+                                        target.path,
+                                        downloadName,
+                                        "",
+                                    ) {
+                                        exporter.shareLocalFile(it, downloadMime, pageTitle)
                                     }
                                 },
                             )
                         }
                     }
+                },
+            ) { scope ->
+                PreviewLoadBody(load, scope.contentPadding) { current ->
+                    if (visibleNodes.isEmpty()) {
+                        PageMessage(
+                            message = Strings.filePreviewArchiveEmpty(),
+                            modifier = Modifier.padding(scope.contentPadding),
+                        )
+                    } else {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.miuixPageScroll(),
+                            contentPadding = scope.contentPadding,
+                        ) {
+                            if (current.listing.truncated) {
+                                item(key = "truncated") {
+                                    val shown = current.listing.entries.size
+                                    val total = current.listing.total
+                                    SmallNote(
+                                        if (total > shown)
+                                            Strings.filePreviewArchiveTruncated(shown, total)
+                                        else Strings.filePreviewArchivePartial(shown),
+                                        modifier =
+                                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                            cardListGroup(key = "archive-entries") {
+                                items(
+                                    visibleNodes,
+                                    key = { _, node ->
+                                        "${if (node.isDir) "d" else "f"}:${node.fullPath}"
+                                    },
+                                    contentType = { _, node ->
+                                        if (node.isDir) "archive_dir" else "archive_file"
+                                    },
+                                ) { _, node ->
+                                    ArchiveTreeRow(
+                                        node = node,
+                                        expanded = node.fullPath in expandedDirs,
+                                        busy = extractingEntry == node.fullPath,
+                                        onClick = {
+                                            if (node.isDir) {
+                                                expandedDirs =
+                                                    if (node.fullPath in expandedDirs) {
+                                                        expandedDirs - node.fullPath
+                                                    } else {
+                                                        expandedDirs + node.fullPath
+                                                    }
+                                            } else {
+                                                openArchiveEntry(node)
+                                            }
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!entryPreview.hasVisibleOverlay) {
+                    FilePreviewDialogs(entryPreview)
+                    ConfirmDialog(
+                        show = oversizedEntry != null,
+                        title = Strings.filePreviewArchiveDownloadAll(),
+                        summary =
+                            oversizedEntry?.let { node ->
+                                Strings.filePreviewArchiveEntryTooLargeSummary(
+                                    node.name,
+                                    formatBytes(node.entry?.size ?: 0L),
+                                )
+                            },
+                        confirmText = Strings.filePreviewArchiveDownloadAll(),
+                        onConfirm = {
+                            oversizedEntry = null
+                            if (target.path.isNotBlank()) saveArchive()
+                        },
+                        onDismissRequest = { oversizedEntry = null },
+                    )
                 }
             }
         }
-        if (!entryPreview.hasVisibleOverlay) {
-            FilePreviewDialogs(entryPreview)
-            ConfirmDialog(
-                show = oversizedEntry != null,
-                title = Strings.filePreviewArchiveDownloadAll(),
-                summary =
-                    oversizedEntry?.let { node ->
-                        Strings.filePreviewArchiveEntryTooLargeSummary(
-                            node.name,
-                            formatBytes(node.entry?.size ?: 0L),
-                        )
-                    },
-                confirmText = Strings.filePreviewArchiveDownloadAll(),
-                onConfirm = {
-                    oversizedEntry = null
-                    if (target.path.isNotBlank()) saveArchive()
-                },
-                onDismissRequest = { oversizedEntry = null },
-            )
-        }
-    }
 
-    ProvideFilePreviewMarkdownLocals(
-        filePreview = entryPreview,
-        linkBase = LocalFileLinkBase.current,
-    ) {
-        FilePreviewOverlays(entryPreview)
+        ProvideFilePreviewMarkdownLocals(
+            filePreview = entryPreview,
+            linkBase = LocalFileLinkBase.current,
+        ) {
+            FilePreviewOverlays(entryPreview)
+        }
     }
 }
 

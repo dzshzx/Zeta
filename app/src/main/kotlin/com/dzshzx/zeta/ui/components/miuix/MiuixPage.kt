@@ -18,8 +18,11 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -51,6 +54,16 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 @Stable class MiuixPageContentScope(val contentPadding: PaddingValues)
+
+/**
+ * 挂到最近一层 [MiuixPageScaffold] 同一 `Scaffold` 内的附加对话框（如全屏预览栈顶承载的 `FilePreviewDialogs`）。
+ * [MiuixPageScaffold] 在自身 `Scaffold` 内容槽位消费一次，并对子 `content` 与该槽位自身重置为 `null`，防止嵌套
+ * [MiuixPageScaffold] 重复渲染。
+ */
+val LocalScaffoldExtraDialogs: ProvidableCompositionLocal<(@Composable () -> Unit)?> =
+    compositionLocalOf {
+        null
+    }
 
 fun Modifier.miuixPageScroll(): Modifier =
     this.scrollEndHaptic().overScrollVertical().fillMaxHeight()
@@ -115,9 +128,16 @@ fun MiuixPageScaffold(
                         ),
                     )
                 }
-            content(scope)
+            CompositionLocalProvider(LocalScaffoldExtraDialogs provides null) { content(scope) }
+            ScaffoldExtraDialogsSlot()
         }
     }
+}
+
+@Composable
+private fun ScaffoldExtraDialogsSlot() {
+    val extraDialogs = LocalScaffoldExtraDialogs.current ?: return
+    CompositionLocalProvider(LocalScaffoldExtraDialogs provides null) { extraDialogs() }
 }
 
 @Stable

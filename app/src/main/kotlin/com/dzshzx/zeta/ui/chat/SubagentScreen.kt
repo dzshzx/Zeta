@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,11 +28,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +77,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentAvatar
 import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -81,6 +87,8 @@ import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -105,6 +113,7 @@ import com.dzshzx.zeta.ui.components.miuix.disabledButton
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
@@ -126,6 +135,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val SubagentItemInsets =
     ChatItemInsets(text = CardTextInset, card = CardGroupHorizontalPadding)
+
+/** 当前子代理页面链路上已打开的全部调用/规范 ID，用于拦截自引用与祖先环路，避免嵌套子代理离页时 `clearSubagent` 误伤外层缓存。 */
+internal val LocalSubagentAncestors = compositionLocalOf<Set<String>> { emptySet() }
 
 /**
  * 子代理查看页：聊天里点开发起子代理的那一步、后台任务面板里点子代理进来。[conversationKey] 是所在对话的 key， [toolUseId]
@@ -154,132 +166,221 @@ fun SubagentScreen(
     DisposableEffect(conversation, toolUseId) {
         onDispose { conversation.clearSubagent(toolUseId) }
     }
-    var nested by remember { mutableStateOf<String?>(null) }
+    var nested by remember(conversationKey, toolUseId) { mutableStateOf<String?>(null) }
+    var nestedOccludes by remember(conversationKey, toolUseId) { mutableStateOf(false) }
+    var nestedVisible by remember(conversationKey, toolUseId) { mutableStateOf(false) }
+    val parentAncestors = LocalSubagentAncestors.current
+    var selfAliases by remember(conversation, toolUseId) { mutableStateOf<Set<String>>(emptySet()) }
+    val ancestorsForNested =
+        remember(parentAncestors, toolUseId, selfAliases) {
+            buildSet {
+                addAll(parentAncestors)
+                if (toolUseId.isNotBlank()) add(toolUseId)
+                addAll(selfAliases)
+            }
+        }
     val context = LocalContext.current
-    val log = whileStarted { conversation.subagentListView(toolUseId) } ?: ConvSubagent(toolUseId)
-    // 聊天步骤传调用 ID，执行树传代理 ID。拿到记录后用规范 ID 找回同一行的名字、头像与计时。
-    val agentId = log.meta?.agentId?.takeIf { it.isNotBlank() }
-    val root = whileStarted {
-        conversation.agentTree?.roots?.firstOrNull { it.id == toolUseId || it.id == agentId }
-    }
-    val task = whileStarted {
-        conversation.tasks.list.firstOrNull {
-            it.kind == TaskKind.Agent &&
-                (it.toolUseId == toolUseId || it.id == toolUseId || it.id == agentId)
-        }
-    }
-    val canStopTask = whileStarted {
-        task != null && conversation.canStopSubagent(task.id, task.toolUseId)
-    }
-    val showStopTask = whileStarted {
-        task != null && (task.stopping || canStopTask || conversation.hasAgentControl)
-    }
-    val isProcessAlive = whileStarted { conversation.isProcessAlive }
-    val hasAgentControl = whileStarted { conversation.hasAgentControl }
-    val controlTargetId = agentId ?: task?.id ?: toolUseId
-    var subagentControls by
-        remember(conversation, controlTargetId) {
-            mutableStateOf<SubagentControls?>(null)
-        }
-    var directStopping by remember(conversation, controlTargetId) { mutableStateOf(false) }
-    LaunchedEffect(conversation, controlTargetId, isProcessAlive, hasAgentControl, log.state) {
-        subagentControls =
-            if (isProcessAlive && hasAgentControl) {
-                conversation.querySubagentControls(controlTargetId)
-            } else {
-                null
-            }
-    }
-    LaunchedEffect(log.state, subagentControls?.canStop) {
-        if (log.state.isTerminal || subagentControls?.canStop != true) {
-            directStopping = false
-        }
-    }
-    val canDirectStop = subagentControls?.canStop == true && !log.state.isTerminal
-    val liveThinking =
-        remember(conversation, toolUseId) {
-            { workId: String, step: ThinkingStep ->
-                conversation.liveSubagentThinking(toolUseId, workId, step)
-            }
-        }
-    val liveItemText =
-        remember(conversation, toolUseId) {
-            { index: Int, item: ChatItem ->
-                conversation.liveSubagentItemText(toolUseId, index, item)
-            }
-        }
     val filePreview = rememberFilePreviewHost(conversation.backend, conversation.key to toolUseId)
     val linkBase = rememberFileLinkBase(conversation)
-    ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
-        ProvideConversationRenderContext(
-            backend = conversation.backend,
-            conversation = conversation,
-            subagentId = toolUseId,
-        ) {
-            CompositionLocalProvider(
-                LocalOpenConversationLink provides
-                    remember(conversation, conversations, context, onBack) {
-                        { targetId ->
-                            conversations.openConversationLink(
-                                backend = conversation.backend,
-                                sessionId = targetId,
-                                onOpened = onBack,
-                                onMissing = {
-                                    context.showToast(Strings.chatConversationNotFound())
-                                },
-                            )
-                        }
-                    },
+    Box(Modifier.fillMaxSize()) {
+        ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
+            ProvideConversationRenderContext(
+                backend = conversation.backend,
+                conversation = conversation,
+                subagentId = toolUseId,
             ) {
-                SubagentPage(
-                    log,
-                    onBack,
-                    onOpenSubagent = { nested = it },
-                    root = root,
-                    onRetry = {
-                        conversation.clearSubagent(toolUseId)
-                        conversation.watchSubagent(toolUseId, false)
-                        conversation.watchSubagent(toolUseId, true)
-                    },
-                    task =
-                        task?.let {
-                            SubagentTask(
-                                task = it,
-                                canStop = canStopTask || subagentControls?.canStop == true,
-                                showStop = showStopTask || subagentControls?.canStop == true,
-                                onStop = { conversation.stopTask(it.id) },
-                            )
+                CompositionLocalProvider(
+                    LocalOpenConversationLink provides
+                        remember(conversation, conversations, context, onBack) {
+                            { targetId ->
+                                conversations.openConversationLink(
+                                    backend = conversation.backend,
+                                    sessionId = targetId,
+                                    onOpened = onBack,
+                                    onMissing = {
+                                        context.showToast(Strings.chatConversationNotFound())
+                                    },
+                                )
+                            }
                         },
-                    owner =
-                        onOpenConversation?.let { open ->
-                            SubagentOwner(conversation.label()) { open(conversation.openKey) }
+                ) {
+                    ProvidePageOcclusion(
+                        occluded = {
+                            filePreview.occludesUnderlying || (nested != null && nestedOccludes)
                         },
-                    liveThinking = liveThinking,
-                    liveItemText = liveItemText,
-                    canDirectStop = canDirectStop,
-                    directStopping = directStopping,
-                    onDirectStop = {
-                        if (!directStopping) {
-                            directStopping = true
-                            conversation.stopTask(controlTargetId)
+                        isolateNavigation = {
+                            filePreview.hasVisibleOverlay || nested != null || nestedVisible
+                        },
+                    ) {
+                        val log =
+                            whileStarted { conversation.subagentListView(toolUseId) }
+                                ?: ConvSubagent(toolUseId)
+                        // 聊天步骤传调用 ID，执行树传代理 ID。拿到记录后用规范 ID 找回同一行的名字、头像与计时。
+                        val agentId = log.meta?.agentId?.takeIf { it.isNotBlank() }
+                        val root = whileStarted {
+                            conversation.agentTree?.roots?.firstOrNull {
+                                it.id == toolUseId || it.id == agentId
+                            }
                         }
-                    },
-                    canSendFollowUp = subagentControls?.canSend == true,
-                    onSendFollowUp = { text ->
-                        conversation.sendToSubagent(controlTargetId, text).onFailure { err ->
-                            context.showToast(
-                                Strings.subagentSendFailed(
-                                    err.message?.takeIf { it.isNotBlank() } ?: Strings.coreFailed(),
-                                ),
-                            )
+                        val task = whileStarted {
+                            conversation.tasks.list.firstOrNull {
+                                it.kind == TaskKind.Agent &&
+                                    (it.toolUseId == toolUseId ||
+                                        it.id == toolUseId ||
+                                        it.id == agentId)
+                            }
                         }
-                    },
-                )
-                FilePreviewOverlays(filePreview)
+                        val resolvedAliases =
+                            remember(agentId, task?.id, task?.toolUseId) {
+                                setOfNotNull(
+                                    agentId,
+                                    task?.id?.takeIf { it.isNotBlank() },
+                                    task?.toolUseId?.takeIf { it.isNotBlank() },
+                                )
+                            }
+                        SideEffect {
+                            if (selfAliases != resolvedAliases) selfAliases = resolvedAliases
+                        }
+                        val openAncestors =
+                            remember(parentAncestors, toolUseId, resolvedAliases) {
+                                buildSet {
+                                    addAll(parentAncestors)
+                                    if (toolUseId.isNotBlank()) add(toolUseId)
+                                    addAll(resolvedAliases)
+                                }
+                            }
+                        val canStopTask = whileStarted {
+                            task != null && conversation.canStopSubagent(task.id, task.toolUseId)
+                        }
+                        val showStopTask = whileStarted {
+                            task != null &&
+                                (task.stopping || canStopTask || conversation.hasAgentControl)
+                        }
+                        val isProcessAlive = whileStarted { conversation.isProcessAlive }
+                        val hasAgentControl = whileStarted { conversation.hasAgentControl }
+                        val controlTargetId = agentId ?: task?.id ?: toolUseId
+                        var subagentControls by
+                            remember(conversation, controlTargetId) {
+                                mutableStateOf<SubagentControls?>(null)
+                            }
+                        var directStopping by
+                            remember(conversation, controlTargetId) { mutableStateOf(false) }
+                        LaunchedEffect(
+                            conversation,
+                            controlTargetId,
+                            isProcessAlive,
+                            hasAgentControl,
+                            log.state,
+                        ) {
+                            subagentControls =
+                                if (isProcessAlive && hasAgentControl) {
+                                    conversation.querySubagentControls(controlTargetId)
+                                } else {
+                                    null
+                                }
+                        }
+                        LaunchedEffect(log.state, subagentControls?.canStop) {
+                            if (log.state.isTerminal || subagentControls?.canStop != true) {
+                                directStopping = false
+                            }
+                        }
+                        val canDirectStop =
+                            subagentControls?.canStop == true && !log.state.isTerminal
+                        val liveThinking =
+                            remember(conversation, toolUseId) {
+                                { workId: String, step: ThinkingStep ->
+                                    conversation.liveSubagentThinking(toolUseId, workId, step)
+                                }
+                            }
+                        val liveItemText =
+                            remember(conversation, toolUseId) {
+                                { index: Int, item: ChatItem ->
+                                    conversation.liveSubagentItemText(toolUseId, index, item)
+                                }
+                            }
+                        SubagentPage(
+                            log,
+                            onBack,
+                            onOpenSubagent = { targetId ->
+                                if (
+                                    nested == null &&
+                                        targetId.isNotBlank() &&
+                                        targetId !in openAncestors
+                                ) {
+                                    if (selfAliases != resolvedAliases) {
+                                        selfAliases = resolvedAliases
+                                    }
+                                    nested = targetId
+                                }
+                            },
+                            root = root,
+                            onRetry = {
+                                conversation.clearSubagent(toolUseId)
+                                conversation.watchSubagent(toolUseId, false)
+                                conversation.watchSubagent(toolUseId, true)
+                            },
+                            task =
+                                task?.let {
+                                    SubagentTask(
+                                        task = it,
+                                        canStop = canStopTask || subagentControls?.canStop == true,
+                                        showStop =
+                                            showStopTask || subagentControls?.canStop == true,
+                                        onStop = { conversation.stopTask(it.id) },
+                                    )
+                                },
+                            owner =
+                                onOpenConversation?.let { open ->
+                                    SubagentOwner(conversation.label()) {
+                                        open(conversation.openKey)
+                                    }
+                                },
+                            liveThinking = liveThinking,
+                            liveItemText = liveItemText,
+                            canDirectStop = canDirectStop,
+                            directStopping = directStopping,
+                            onDirectStop = {
+                                if (!directStopping) {
+                                    directStopping = true
+                                    conversation.stopTask(controlTargetId)
+                                }
+                            },
+                            canSendFollowUp = subagentControls?.canSend == true,
+                            onSendFollowUp = { text ->
+                                conversation.sendToSubagent(controlTargetId, text).onFailure { err
+                                    ->
+                                    context.showToast(
+                                        Strings.subagentSendFailed(
+                                            err.message?.takeIf { it.isNotBlank() }
+                                                ?: Strings.coreFailed(),
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    ProvidePageOcclusion(
+                        occluded = { nested != null && nestedOccludes },
+                        isolateNavigation = { nested != null || nestedVisible },
+                    ) {
+                        FilePreviewOverlays(filePreview)
+                    }
+                }
             }
         }
+        CompositionLocalProvider(LocalSubagentAncestors provides ancestorsForNested) {
+            SubagentOverlay(
+                conversationKey = conversationKey,
+                agentId = nested,
+                onBack = { nested = null },
+                onOpenConversation = onOpenConversation,
+                onStateChange = { occludes, visible ->
+                    nestedOccludes = occludes
+                    nestedVisible = visible
+                },
+            )
+        }
     }
-    SubagentOverlay(conversationKey, nested, onBack = { nested = null }, onOpenConversation)
 }
 
 /** 从当前对话打开一层子代理。手势返回与顶栏返回共用关闭动作，退出动画期间沿用原来的 ID。 */
@@ -289,9 +390,36 @@ internal fun SubagentOverlay(
     agentId: String?,
     onBack: () -> Unit,
     onOpenConversation: ((String) -> Unit)?,
+    onStateChange: ((occludes: Boolean, visible: Boolean) -> Unit)? = null,
 ) {
-    SlideInPage(agentId, onBack = onBack) {
-        SubagentScreen(conversationKey, it, onBack, onOpenConversation)
+    val transition = remember { MutableTransitionState(agentId != null) }
+    transition.targetState = agentId != null
+    val shown = rememberRetainedWhile(agentId, keepWhenNull = transition.isVisibleOrTransitioning)
+    var scrubbing by remember { mutableStateOf(false) }
+    val occludes = agentId != null && transition.isSettledVisible && !scrubbing
+    val visible = agentId != null || transition.isVisibleOrTransitioning
+    val latestVisible by rememberUpdatedState(visible)
+    val latestOnStateChange by rememberUpdatedState(onStateChange)
+    SideEffect { latestOnStateChange?.invoke(occludes, visible) }
+    DisposableEffect(Unit) { onDispose { latestOnStateChange?.invoke(false, false) } }
+    SlideInPage(
+        state = transition,
+        onBack = onBack,
+        onBackScrubChange = { active ->
+            scrubbing = active
+            if (active) {
+                latestOnStateChange?.invoke(
+                    false,
+                    latestVisible || transition.isVisibleOrTransitioning,
+                )
+            }
+        },
+    ) {
+        shown?.let { id ->
+            key(conversationKey, id) {
+                SubagentScreen(conversationKey, id, onBack, onOpenConversation)
+            }
+        }
     }
 }
 

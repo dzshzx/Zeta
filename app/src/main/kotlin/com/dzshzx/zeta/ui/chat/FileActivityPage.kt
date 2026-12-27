@@ -233,9 +233,6 @@ internal fun FileActivityPage(
                 )
             }
         }
-        if (filePreview != null && filePreview.pendingDownload != null) {
-            FilePreviewDialogs(filePreview)
-        }
     }
 }
 

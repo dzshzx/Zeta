@@ -26,7 +26,12 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ApkOpenBlockedException
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.DiffHunk
+import com.dzshzx.zeta.core.DiffKind
+import com.dzshzx.zeta.core.DiffLine
+import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.FileExport
+import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.core.MAX_PREVIEW_FILE_BYTES
 import com.dzshzx.zeta.core.PreviewFileCache
@@ -44,20 +49,26 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.basic.Text
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FilePreviewFlowTest : ComposeUiTest() {
@@ -601,5 +612,320 @@ class FilePreviewFlowTest : ComposeUiTest() {
                 FileExport.openUriWithOtherApp(app, Uri.fromFile(missingFile), "video/mp4")
             assertTrue(missingFileOpen.isFailure)
         }
+    }
+
+    @Test
+    fun diffThenDocumentStacksInOrderAndBackClosesSequentially() {
+        val transport = InMemoryHubTransport().also(transports::add)
+        transport.onCall("files.read") {
+            buildJsonObject {
+                put("size", 28L)
+                put("truncated", false)
+                put("text", "Document body above diff")
+                put("binary", false)
+            }
+        }
+        val bridge = HubBridge { transport }.also(bridges::add)
+        bridge.bindClient(transport)
+        assertTrue(bridge.start())
+
+        lateinit var host: FilePreviewHostState
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalHubBridge provides bridge) {
+                    host = rememberFilePreviewHost(Fixtures.workstation.id)
+                    CompositionLocalProvider(LocalFilePreviewHost provides host) {
+                        Box(Modifier.fillMaxSize()) {
+                            ProvidePageOcclusion(
+                                occluded = { host.occludesUnderlying },
+                                isolateNavigation = { host.hasVisibleOverlay },
+                            ) {
+                                MiuixPage(title = "RootHost", onBack = {}) {
+                                    item { Text("UnderlyingRoot") }
+                                }
+                            }
+                            FilePreviewOverlays(host)
+                        }
+                    }
+                }
+            }
+        }
+        awaitNodes(hasText("UnderlyingRoot"))
+        advanceUi()
+
+        val diff =
+            FileDiff(
+                created = false,
+                path = "/srv/sample.kt",
+                numbered = true,
+                hunks =
+                    listOf(
+                        DiffHunk(
+                            listOf(
+                                DiffLine(
+                                    kind = DiffKind.Added,
+                                    text = "val addedInDiff = 42",
+                                    newLine = 1,
+                                ),
+                            ),
+                        ),
+                    ),
+            )
+        compose.runOnIdle { host.openDiff = diff }
+        awaitNodes(hasText("sample.kt"))
+        advanceUi()
+        assertEquals(listOf(PreviewKind.Diff), host.stackPages)
+        assertEquals(PreviewKind.Diff, host.topStackKind)
+        assertTrue(host.occludesUnderlying)
+
+        compose.runOnIdle {
+            host.openDocument =
+                RemoteDocumentTarget(
+                    title = "notes.md",
+                    backend = Fixtures.workstation.id,
+                    path = "/srv/notes.md",
+                    size = 28L,
+                    kind = ArtifactKind.TEXT,
+                    mime = "text/plain",
+                )
+        }
+        awaitNodes(hasText("Document body above diff"))
+        advanceUi()
+        assertEquals(listOf(PreviewKind.Diff, PreviewKind.Document), host.stackPages)
+        assertEquals(PreviewKind.Document, host.topStackKind)
+        compose.onNodeWithText("notes.md").assertIsDisplayed()
+        compose.onNodeWithText("Document body above diff").assertIsDisplayed()
+
+        // 首次返回关闭栈顶 Document，露出下层 Diff
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi()
+        assertNull(host.openDocument)
+        assertEquals(diff, host.openDiff)
+        assertEquals(listOf(PreviewKind.Diff), host.stackPages)
+        assertEquals(PreviewKind.Diff, host.topStackKind)
+        compose.onNodeWithText("sample.kt").assertIsDisplayed()
+        compose.onNodeWithText("Document body above diff").assertDoesNotExist()
+
+        // 第二次返回关闭 Diff，回到根页面并解除遮挡
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi()
+        assertNull(host.openDiff)
+        assertEquals(emptyList<PreviewKind>(), host.stackPages)
+        assertNull(host.topStackKind)
+        assertFalse(host.hasOverlayOpen)
+        assertFalse(host.hasVisibleOverlay)
+        assertFalse(host.occludesUnderlying)
+        compose.onNodeWithText("UnderlyingRoot").assertIsDisplayed()
+    }
+
+    @Test
+    fun sameDocumentLineJumpUpdatesHighlightWithoutReloading() {
+        val readCalls = AtomicInteger(0)
+        val transport = InMemoryHubTransport().also(transports::add)
+        transport.onCall("files.read") {
+            readCalls.incrementAndGet()
+            buildJsonObject {
+                put("size", 28L)
+                put("truncated", false)
+                put("text", "line1\nline2\nline3\nline4")
+                put("binary", false)
+            }
+        }
+        val bridge = HubBridge { transport }.also(bridges::add)
+        bridge.bindClient(transport)
+        assertTrue(bridge.start())
+
+        lateinit var host: FilePreviewHostState
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalHubBridge provides bridge) {
+                    host = rememberFilePreviewHost(Fixtures.workstation.id)
+                    CompositionLocalProvider(LocalFilePreviewHost provides host) {
+                        Box(Modifier.fillMaxSize()) { FilePreviewOverlays(host) }
+                    }
+                }
+            }
+        }
+        advanceUi()
+
+        val initial =
+            RemoteDocumentTarget(
+                title = "jump.kt",
+                backend = Fixtures.workstation.id,
+                path = "/srv/jump.kt",
+                size = 28L,
+                kind = ArtifactKind.TEXT,
+                mime = "text/plain",
+                startLine = 1,
+                endLine = 1,
+            )
+        compose.runOnIdle { host.openDocument = initial }
+        awaitNodes(hasText("line1"))
+        advanceUi()
+        assertEquals(1, readCalls.get())
+        compose.onNodeWithText(Strings.filePreviewLineSingle(1)).assertIsDisplayed()
+
+        // 同文件换目标行号：仅刷新高亮与副标题，不重新请求 files.read
+        compose.runOnIdle { host.openDocument = initial.copy(startLine = 3, endLine = 4) }
+        advanceUi()
+        compose.onNodeWithText(Strings.filePreviewLineRange(3, 4)).assertIsDisplayed()
+        assertEquals(1, readCalls.get())
+        assertEquals(listOf(PreviewKind.Document), host.stackPages)
+    }
+
+    @Test
+    fun downloadConfirmationInsideStackedPreviewMountsOnceViaScaffoldExtraDialogs() {
+        withTestDir("stacked-preview-download") { dir ->
+            val docFile = java.io.File(dir, "readme.txt").apply { writeText("Preview doc body") }
+            val diff =
+                FileDiff(
+                    created = false,
+                    path = "/srv/change.kt",
+                    numbered = true,
+                    hunks =
+                        listOf(
+                            DiffHunk(
+                                listOf(
+                                    DiffLine(
+                                        kind = DiffKind.Added,
+                                        text = "val x = 1",
+                                        newLine = 1,
+                                    ),
+                                ),
+                            ),
+                        ),
+                )
+
+            lateinit var host: FilePreviewHostState
+            compose.mainClock.autoAdvance = false
+            compose.setContent {
+                ZetaTheme(darkTheme = false) {
+                    host = rememberFilePreviewHost(Fixtures.workstation.id)
+                    CompositionLocalProvider(LocalFilePreviewHost provides host) {
+                        Box(Modifier.fillMaxSize()) {
+                            MiuixPage(
+                                title = "RootHost",
+                                onBack = {},
+                                dialogs = {
+                                    if (!host.hasVisibleOverlay) FilePreviewDialogs(host)
+                                },
+                            ) {}
+                            FilePreviewOverlays(host)
+                        }
+                    }
+                }
+            }
+            advanceUi()
+
+            // 1. 单层无散挂的 Diff 预览页内触发下载确认，经 LocalScaffoldExtraDialogs 单次挂载
+            compose.runOnIdle { host.openDiff = diff }
+            awaitNodes(hasText("change.kt"))
+            advanceUi()
+
+            compose.runOnIdle {
+                host.promptDownload(
+                    path = "/srv/first.bin",
+                    name = "first.bin",
+                    size = 2048L,
+                    mime = "application/octet-stream",
+                    tooLargeForPreview = false,
+                )
+            }
+            awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
+            advanceUi()
+            assertEquals(
+                1,
+                compose
+                    .onAllNodes(hasText(Strings.fileDownloadConfirmTitle()))
+                    .fetchSemanticsNodes()
+                    .size,
+            )
+            compose.onNodeWithText(Strings.commonCancel()).performClick()
+            advanceUi()
+            assertNull(host.pendingDownload)
+
+            // 2. 叠压 Document 到 Diff 上方后再次触发下载确认，仍只由栈顶 Document 单次挂载、绝不双挂
+            compose.runOnIdle {
+                host.openDocument =
+                    RemoteDocumentTarget(
+                        title = "readme.txt",
+                        backend = Fixtures.workstation.id,
+                        path = "",
+                        size = docFile.length(),
+                        kind = ArtifactKind.TEXT,
+                        localFile = docFile,
+                    )
+            }
+            awaitNodes(hasText("Preview doc body"))
+            advanceUi()
+            assertEquals(listOf(PreviewKind.Diff, PreviewKind.Document), host.stackPages)
+
+            compose.runOnIdle {
+                host.promptDownload(
+                    path = "/srv/second.bin",
+                    name = "second.bin",
+                    size = 4096L,
+                    mime = "application/octet-stream",
+                    tooLargeForPreview = false,
+                )
+            }
+            awaitNodes(hasText(Strings.fileDownloadConfirmTitle()))
+            advanceUi()
+            assertEquals(
+                1,
+                compose
+                    .onAllNodes(hasText(Strings.fileDownloadConfirmTitle()))
+                    .fetchSemanticsNodes()
+                    .size,
+            )
+            compose
+                .onNodeWithText(
+                    Strings.fileDownloadConfirmSummary(
+                        "second.bin",
+                        formatBytes(4096L),
+                        "/srv/second.bin",
+                    ),
+                )
+                .assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun viewingImageDoesNotOccludeUnderlyingWhileCountingAsVisibleOverlay() {
+        lateinit var host: FilePreviewHostState
+        var underlyingOccluded = true
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                host = rememberFilePreviewHost(Fixtures.workstation.id)
+                Box(Modifier.fillMaxSize()) {
+                    ProvidePageOcclusion(
+                        occluded = { host.occludesUnderlying },
+                        isolateNavigation = { host.hasVisibleOverlay },
+                    ) {
+                        underlyingOccluded = LocalPageOccluded.current
+                        MiuixPage(title = "RootHost", onBack = {}) {}
+                    }
+                    FilePreviewOverlays(host)
+                }
+            }
+        }
+        advanceUi()
+        assertFalse(underlyingOccluded)
+
+        compose.runOnIdle { host.openImage(FileImage("/srv/photo.png", 100L, 1024L)) }
+        advanceUi()
+        assertTrue(host.hasOverlayOpen)
+        assertTrue(host.hasVisibleOverlay)
+        assertFalse(host.occludesUnderlying)
+        assertFalse(underlyingOccluded)
+
+        compose.runOnIdle { host.viewingImage = null }
+        advanceUi()
+        assertFalse(host.hasOverlayOpen)
+        assertFalse(host.hasVisibleOverlay)
+        assertFalse(host.occludesUnderlying)
     }
 }
