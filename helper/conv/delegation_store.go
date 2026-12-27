@@ -51,6 +51,7 @@ type DelegationRound struct {
 	BlockedReason  string       `json:"blocked_reason,omitempty"`
 	BlockedMsg     *locales.Msg `json:"blocked_msg,omitempty"`
 	Error          string       `json:"error,omitempty"`
+	AppliedEffort  string       `json:"applied_effort,omitempty"`
 	Tokens         int64        `json:"tokens,omitempty"`
 	StartedAt      int64        `json:"started_at,omitempty"`
 	DeadlineAt     int64        `json:"deadline_at,omitempty"`
@@ -71,6 +72,8 @@ type DelegationTask struct {
 	Cwd            string            `json:"cwd,omitempty"`
 	Title          string            `json:"title,omitempty"`
 	Model          string            `json:"model,omitempty"`
+	Effort         string            `json:"effort,omitempty"`
+	AppliedEffort  string            `json:"applied_effort,omitempty"`
 	Depth          int               `json:"depth"`
 	CurrentRound   int               `json:"current_round"`
 	Generation     int               `json:"generation"`

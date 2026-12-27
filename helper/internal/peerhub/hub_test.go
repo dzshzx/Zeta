@@ -80,6 +80,20 @@ func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 	if names["read_conversation_recent"] {
 		t.Fatalf("不应暴露任意历史读取工具: %v", names)
 	}
+	var delegateDef struct {
+		Name        string `json:"name"`
+		InputSchema struct {
+			Properties map[string]json.RawMessage `json:"properties"`
+		} `json:"inputSchema"`
+	}
+	for _, d := range defs {
+		if err := json.Unmarshal(d, &delegateDef); err == nil && delegateDef.Name == "delegate_task" {
+			if _, ok := delegateDef.InputSchema.Properties["effort"]; !ok {
+				t.Fatalf("delegate_task schema 应暴露可选 effort 字段: %s", string(d))
+			}
+			break
+		}
+	}
 }
 
 func TestListConversationsFiltersSelfAndMarksBlockedOffline(t *testing.T) {
@@ -211,6 +225,7 @@ func TestSendAndRulesDeny(t *testing.T) {
 
 func TestDelegatedChildBlockedFromReDelegatingAndScopeDiscovery(t *testing.T) {
 	cwd := t.TempDir()
+	var gotReq conv.DelegationRequest
 	h := New(Options{
 		ZetaName: "zeta",
 		HostName: "test-host",
@@ -240,6 +255,7 @@ func TestDelegatedChildBlockedFromReDelegatingAndScopeDiscovery(t *testing.T) {
 			}
 		},
 		Delegate: func(req conv.DelegationRequest) (conv.DelegationTask, bool, error) {
+			gotReq = req
 			return conv.DelegationTask{
 				TaskID:       "del-1",
 				ChildHarness: req.TargetHarness,
@@ -266,13 +282,17 @@ func TestDelegatedChildBlockedFromReDelegatingAndScopeDiscovery(t *testing.T) {
 		t.Fatalf("list_conversations 应包含 scope.host 与 summary: isErr=%v txt=%s", isErr, listTxt)
 	}
 
-	// 父会话正常派发委派
+	// 父会话正常派发委派并透传 effort
 	delTxt, isErr := callTool(t, h, "zeta/hk-parent", "delegate_task", map[string]any{
 		"target_harness": "codex",
 		"task":           "只读审查",
+		"effort":         " xhigh ",
 	})
 	if isErr || !strings.Contains(delTxt, `"del-1"`) {
 		t.Fatalf("父会话 delegate_task 失败: isErr=%v txt=%s", isErr, delTxt)
+	}
+	if gotReq.Effort != "xhigh" {
+		t.Fatalf("delegate_task 应透传修剪后的 effort=xhigh，实际=%q", gotReq.Effort)
 	}
 }
 

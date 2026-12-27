@@ -21,6 +21,7 @@ func (h *Hub) delegateTask(sender conv.PeerConvSummary, raw json.RawMessage) (an
 		Materials      []string `json:"materials"`
 		Title          string   `json:"title"`
 		Model          string   `json:"model"`
+		Effort         string   `json:"effort"`
 		TimeoutSeconds int      `json:"timeout_seconds"`
 		IdempotencyKey string   `json:"idempotency_key"`
 	}
@@ -39,6 +40,7 @@ func (h *Hub) delegateTask(sender conv.PeerConvSummary, raw json.RawMessage) (an
 		Materials:       p.Materials,
 		Title:           strings.TrimSpace(p.Title),
 		Model:           strings.TrimSpace(p.Model),
+		Effort:          strings.TrimSpace(p.Effort),
 		TimeoutSeconds:  p.TimeoutSeconds,
 		IdempotencyKey:  strings.TrimSpace(p.IdempotencyKey),
 	})

@@ -60,6 +60,7 @@ func ToolDefinitions() []json.RawMessage {
 					"materials": {"type": "array", "items": {"type": "string"}, "description": "Optional list of allowed file paths or short reference snippets."},
 					"title": {"type": "string", "description": "Optional short label for the delegated task in the agent tree and approval cards."},
 					"model": {"type": "string", "description": "Optional model override for the target harness."},
+					"effort": {"type": "string", "description": "Optional reasoning effort override for the target harness (e.g. low, medium, high, xhigh, max; codex also supports ultra/persistent)."},
 					"timeout_seconds": {"type": "integer", "description": "Optional shared timeout budget in seconds covering startup and reply (default 300, range 5-1800)."},
 					"idempotency_key": {"type": "string", "description": "Optional deduplication key so reconnect retries recover the original task instead of creating a duplicate child."}
 				}

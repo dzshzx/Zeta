@@ -1914,3 +1914,182 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 	}
 	link18.emit(host.Exit{Code: 1, Stderr: "stopped"})
 }
+
+func hasFlagValue(args []string, flag, want string) bool {
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == flag && args[i+1] == want {
+			return true
+		}
+	}
+	return false
+}
+
+func emitChildTurnWithEffort(link *fakeLink, harness, childSid, appliedEffort, text string) {
+	link.emit(host.Line{N: 1, Data: []byte(busOutHdr(
+		bridgeproto.Header{Harness: harness, SessionID: childSid},
+		bridgeproto.SessionInitBody{
+			SessionID: childSid,
+			Effort:    appliedEffort,
+			Mode:      bridgeproto.ModeState{Canonical: "default"},
+		},
+	))})
+	link.emit(host.Line{N: 2, Data: []byte(busOut(harness, bridgeproto.AssistantMessageBody{
+		MessageID: "msg-1",
+		Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: text}},
+	}))})
+	link.emit(host.Line{N: 3, Data: []byte(busOut(harness, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCompleted,
+	}))})
+}
+
+// TestDelegationEffortValidationColdRestartAndFallback 覆盖跨工具委派 effort 的入口校验、
+// 启动参数透传、闲置回收冷重启追问继承，以及实际生效档位发生回退时的显式提示。
+func TestDelegationEffortValidationColdRestartAndFallback(t *testing.T) {
+	dir := t.TempDir()
+	var mu sync.Mutex
+	linksByKey := map[string]*fakeLink{}
+	argsByKey := map[string][]string{}
+	m := NewManager(Deps{
+		Host: HostRuntime{
+			Start: func(opts host.StartOptions) (Link, error) {
+				l := newFakeLink(opts.Key)
+				mu.Lock()
+				linksByKey[opts.Key] = l
+				argsByKey[opts.Key] = slices.Clone(opts.Args)
+				mu.Unlock()
+				return l, nil
+			},
+		},
+		Store: SessionStore{
+			Home:        dir,
+			PeerLedger:  LoadPeerLedger(filepath.Join(dir, "peer.json")),
+			Delegations: LoadDelegationStore(filepath.Join(dir, "delegations.json")),
+		},
+	}, func(int, any) {})
+	defer m.Release()
+
+	const parentSid = "parent-effort-1"
+	if _, err := m.Request(1, "conv.open", []byte(`{"conv":"p1","session":"`+parentSid+`","cwd":"`+dir+`","harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. 非法或跨工具不支持的 effort 必须在写盘前拒绝，不留台账记录
+	for _, tc := range []struct {
+		harness string
+		effort  string
+	}{
+		{sessionproto.HarnessCodex, "bogus"},
+		{sessionproto.HarnessAgy, sessionproto.CodexUltra},
+		{sessionproto.HarnessAgy, sessionproto.CodexPersistent},
+	} {
+		if _, _, err := m.DelegateTask(DelegationRequest{
+			ParentSession: parentSid,
+			ParentHarness: sessionproto.HarnessAgy,
+			ParentCwd:     dir,
+			TargetHarness: tc.harness,
+			Task:          "校验非法 effort",
+			Effort:        tc.effort,
+		}); err == nil {
+			t.Fatalf("target=%s effort=%q 应被入口校验拒绝", tc.harness, tc.effort)
+		}
+	}
+	if got := m.delegationsStore().ByParent(parentSid); len(got) != 0 {
+		t.Fatalf("非法 effort 被拒后不应写入台账，实际=%+v", got)
+	}
+
+	// 2. 合法 effort 规范化后持久化并透传进启动参数；若实际回退为 high，须记录 AppliedEffort 并在回传摘要中显式标出
+	task1, _, err := m.DelegateTask(DelegationRequest{
+		ParentSession: parentSid,
+		ParentHarness: sessionproto.HarnessAgy,
+		ParentCwd:     dir,
+		TargetHarness: sessionproto.HarnessCodex,
+		Model:         "gpt-6.3-astra",
+		Effort:        " XHIGH ",
+		Task:          "跨宿主盲审",
+	})
+	if err != nil {
+		t.Fatalf("合法 effort 派发失败: %v", err)
+	}
+	if task1.Effort != "xhigh" {
+		t.Fatalf("台账应保存规范化后的 effort=xhigh，实际=%q", task1.Effort)
+	}
+	mu.Lock()
+	r1Args := argsByKey[task1.ChildHostKey]
+	r1Link := linksByKey[task1.ChildHostKey]
+	mu.Unlock()
+	if !hasFlagValue(r1Args, "--effort", "xhigh") {
+		t.Fatalf("首轮启动参数应带 --effort xhigh，实际=%v", r1Args)
+	}
+
+	emitChildTurnWithEffort(r1Link, sessionproto.HarnessCodex, "codex-effort-sid", "high", "首轮盲审意见")
+	settled1 := waitForDelegation(t, m, task1.TaskID, func(d DelegationTask) bool {
+		return d.CurrentRound == 1 && d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus != DelegationDeliveryPending
+	})
+	if settled1.AppliedEffort != "high" || len(settled1.Rounds) != 1 || settled1.Rounds[0].AppliedEffort != "high" {
+		t.Fatalf("应记录实际生效档位 high，实际 task=%+v", settled1)
+	}
+	const wantFallback = "[effort fallback: requested=xhigh, applied=high]"
+	if !strings.Contains(settled1.Summary, wantFallback) {
+		t.Fatalf("实际档位回退时摘要应显式标出 %q，实际=%q", wantFallback, settled1.Summary)
+	}
+	// 验证父会话实际收到的信封也包含显式回退提示（先确保父进程已就绪或直接核对投递台账）
+	mu.Lock()
+	parentLink := linksByKey[m.bySession[parentSid].currentHostKey()]
+	mu.Unlock()
+	if parentLink != nil {
+		parentLink.mu.Lock()
+		var parentJoined strings.Builder
+		for _, b := range parentLink.sent {
+			parentJoined.Write(b)
+		}
+		parentLink.mu.Unlock()
+		if !strings.Contains(parentJoined.String(), wantFallback) {
+			t.Fatalf("回传给父会话的信封应包含 %q，实际=%s", wantFallback, parentJoined.String())
+		}
+	} else {
+		rawLedger, err := os.ReadFile(filepath.Join(dir, "peer.json"))
+		if err != nil || !strings.Contains(string(rawLedger), wantFallback) {
+			t.Fatalf("回传给父会话的排队台账应包含 %q，err=%v ledger=%s", wantFallback, err, string(rawLedger))
+		}
+	}
+
+	// 3. 空闲子会话被 sweep 回收后，冷重启 FollowupDelegation 必须重新带上持久化 Effort，且档位一致时不附加回退提示
+	sweptConv := m.openSession("codex-effort-sid")
+	if sweptConv == nil {
+		t.Fatal("预期首轮热态子会话仍在 m.bySession 中")
+	}
+	_, _ = sweptConv.Call(func() (any, error) {
+		sweptConv.idleFrom = time.Now().Add(-releaseAfter - time.Second)
+		return nil, nil
+	})
+	m.sweep()
+	if m.openSession("codex-effort-sid") != nil {
+		t.Fatal("sweep 后到期空闲子会话应已移除")
+	}
+
+	r2, _, err := m.FollowupDelegation(DelegationFollowupRequest{
+		ParentSession: parentSid,
+		TaskID:        task1.TaskID,
+		Message:       "第 2 轮追问",
+	})
+	if err != nil || r2.CurrentRound != 2 {
+		t.Fatalf("冷重启 FollowupDelegation 失败: res=%+v err=%v", r2, err)
+	}
+	mu.Lock()
+	r2Args := argsByKey[r2.ChildHostKey]
+	r2Link := linksByKey[r2.ChildHostKey]
+	mu.Unlock()
+	if !hasFlagValue(r2Args, "--effort", "xhigh") {
+		t.Fatalf("冷重启追问必须继承持久化 --effort xhigh，实际=%v", r2Args)
+	}
+	emitChildTurnWithEffort(r2Link, sessionproto.HarnessCodex, "codex-effort-sid", "xhigh", "二轮收口意见")
+	settled2 := waitForDelegation(t, m, task1.TaskID, func(d DelegationTask) bool {
+		return d.CurrentRound == 2 && d.ExecStatus == DelegationExecCompleted && d.DeliveryStatus != DelegationDeliveryPending
+	})
+	if settled2.AppliedEffort != "xhigh" || len(settled2.Rounds) != 2 || settled2.Rounds[1].AppliedEffort != "xhigh" {
+		t.Fatalf("二轮应记录实际生效档位 xhigh，实际=%+v", settled2)
+	}
+	if strings.Contains(settled2.Summary, "[effort fallback:") {
+		t.Fatalf("请求与生效档位一致时不应出现回退提示，实际=%q", settled2.Summary)
+	}
+}
