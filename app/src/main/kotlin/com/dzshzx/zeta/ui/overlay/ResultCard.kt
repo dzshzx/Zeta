@@ -91,6 +91,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.swallowAll
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import kotlinx.coroutines.CoroutineScope
@@ -132,28 +133,21 @@ internal fun ResultCard(
     var leaving by remember { mutableStateOf(false) }
     val shown = visible && !leaving
     fun isShown(): Boolean = currentVisible.value && !leaving
-    fun dismiss() {
+    fun dismiss(before: () -> Unit = {}) {
         if (!isShown()) return
         leaving = true
-        dismissed.value()
-    }
-    fun openAndDismiss(action: () -> Unit) {
-        if (!isShown()) return
-        leaving = true
-        action()
+        before()
         dismissed.value()
     }
 
     val currentDensity = rememberUpdatedState(density)
     val card = remember {
-        CardDrag(scope, currentDensity, enabled = ::isShown, onDismiss = ::dismiss)
+        CardDrag(scope, currentDensity, enabled = ::isShown, onDismiss = { dismiss() })
     }
     LaunchedEffect(visible) {
         if (visible) {
             leaving = false
             card.reset()
-        } else {
-            card.cancelSettle()
         }
     }
 
@@ -239,14 +233,14 @@ internal fun ResultCard(
                     title = title,
                     failed = failed,
                     showBackToChat = hasVirtualScreen,
-                    onBackToChat = { openAndDismiss(onOpen) },
+                    onBackToChat = { dismiss(onOpen) },
                 )
                 ResultText(text, listState)
                 ResultButtons(
                     hasVirtualScreen = hasVirtualScreen,
-                    onDone = ::dismiss,
-                    onOpen = { openAndDismiss(onOpen) },
-                    onOpenScreen = { openAndDismiss(onOpenScreen) },
+                    onDone = { dismiss() },
+                    onOpen = { dismiss(onOpen) },
+                    onOpenScreen = { dismiss(onOpenScreen) },
                 )
             }
         }
@@ -366,12 +360,6 @@ private fun ResultPanel(
                 ),
     ) {
         content()
-    }
-}
-
-private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
-    while (true) {
-        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

@@ -85,8 +85,6 @@ import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.LocalPageLeaving
-import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
@@ -101,7 +99,6 @@ import com.dzshzx.zeta.ui.components.isSettledVisible
 import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
-import com.dzshzx.zeta.ui.components.miuix.LocalScaffoldExtraDialogs
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -180,12 +177,11 @@ internal fun ArtifactsPage(
     var openDocument by remember { mutableStateOf<ArtifactInfo?>(null) }
     val openDocTransition = remember { MutableTransitionState(false) }
     openDocTransition.targetState = openDocument != null
-    var openDocScrubbing by remember { mutableStateOf(false) }
-    val openDocVisible = openDocument != null || openDocTransition.isVisibleOrTransitioning
-    val openDocOccludes =
-        openDocument != null && openDocTransition.isSettledVisible && !openDocScrubbing
-    val retainedDocument = rememberRetainedWhile(openDocument, keepWhenNull = openDocVisible)
-    val previewDialogs = remember(filePreview) { @Composable { FilePreviewDialogs(filePreview) } }
+    val openDocScrubbing = remember { mutableStateOf(false) }
+    val openDocVisible =
+        remember(openDocTransition) {
+            derivedStateOf { openDocument != null || openDocTransition.isVisibleOrTransitioning }
+        }
 
     fun openArtifactEntry(file: ArtifactInfo) {
         when (val action = classifyFileClickAction(file.kind, file.size)) {
@@ -222,16 +218,20 @@ internal fun ArtifactsPage(
     ProvideFilePreviewMarkdownLocals(filePreview = filePreview, linkBase = linkBase) {
         Box(Modifier.fillMaxSize()) {
             ProvidePageOcclusion(
-                occluded = { openDocOccludes || filePreview.occludesUnderlying },
+                occluded = {
+                    (openDocument != null &&
+                        openDocTransition.isSettledVisible &&
+                        !openDocScrubbing.value) || filePreview.occludesUnderlying
+                },
                 isolateNavigation = {
-                    openDocVisible || filePreview.hasVisibleOverlay || viewingImage != null
+                    openDocVisible.value || filePreview.hasVisibleOverlay || viewingImage != null
                 },
             ) {
                 MiuixPage(
                     title = Strings.chatArtifactsTitle(),
                     onBack = onBack,
                     dialogs = {
-                        if (!openDocVisible && !filePreview.hasVisibleOverlay) {
+                        if (!openDocVisible.value && !filePreview.hasVisibleOverlay) {
                             FilePreviewDialogs(filePreview)
                         }
                     },
@@ -275,20 +275,11 @@ internal fun ArtifactsPage(
                 SlideInPage(
                     state = openDocTransition,
                     onBack = { openDocument = null },
-                    onBackScrubChange = { openDocScrubbing = it },
+                    onBackScrubChange = { openDocScrubbing.value = it },
                 ) {
-                    val extraDialogs =
-                        if (
-                            openDocument != null &&
-                                !filePreview.hasVisibleOverlay &&
-                                !LocalPageLeaving.current &&
-                                !LocalPageOccluded.current
-                        ) {
-                            previewDialogs
-                        } else {
-                            null
-                        }
-                    CompositionLocalProvider(LocalScaffoldExtraDialogs provides extraDialogs) {
+                    ProvideFilePreviewScaffoldDialogs(filePreview = filePreview) {
+                        val retainedDocument =
+                            rememberRetainedWhile(openDocument, keepWhenNull = openDocVisible.value)
                         retainedDocument?.let { doc ->
                             documentContent(doc) { openDocument = null }
                         }

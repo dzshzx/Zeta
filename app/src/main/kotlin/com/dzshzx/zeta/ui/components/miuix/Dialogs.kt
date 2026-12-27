@@ -29,7 +29,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -67,6 +66,7 @@ import com.dzshzx.zeta.ui.components.ProvideScrollEdgeBringIntoView
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import kotlin.math.ceil
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -95,6 +95,14 @@ internal fun SyncDialogSystemBarsAppearance() {
     }
 }
 
+/** 返回引用稳定、仅在 [enabled] 为真时转发到最新 [action] 的回调，供弹层退场防重入。 */
+@Composable
+internal fun rememberGuardedAction(enabled: Boolean, action: () -> Unit): () -> Unit {
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestAction by rememberUpdatedState(action)
+    return remember { { if (latestEnabled) latestAction() } }
+}
+
 /** 轻量半透明陶瓷对话框（基于 Miuix `OverlayDialog` + [solidPanelSurface] 32dp 原生超椭圆 + `0.75dp` 定向高光描边）。 */
 @Composable
 fun PageDialog(
@@ -106,16 +114,14 @@ fun PageDialog(
     customContent: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
-    val latestShow by rememberUpdatedState(show)
-    val latestDismiss by rememberUpdatedState(onDismissRequest)
-    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
+    val guardedDismiss = rememberGuardedAction(show, onDismissRequest)
     val fill = SolidSurface.panelFill()
     val stroke = SolidSurface.panelStrokeColor()
     val surface: @Composable DialogSurfaceScope.() -> Modifier =
         remember(fill, stroke) { { Modifier.solidPanelSurface(DialogCornerRadius, fill, stroke) } }
     OverlayDialog(
         show = show,
-        modifier = modifier.pointerInput(show) { if (!show) swallowAll() },
+        modifier = modifier.swallowPointerWhen(!show),
         onDismissRequest = guardedDismiss,
         outsideMargin = DialogOutsideMargin,
         insideMargin = PanelInsideMargin,
@@ -308,24 +314,12 @@ fun ConfirmDialog(
     options: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
-    val latestShow by rememberUpdatedState(show)
-    val latestConfirm by rememberUpdatedState(onConfirm)
-    val latestDismiss by rememberUpdatedState(onDismissRequest)
-    val latestSecondary by rememberUpdatedState(onSecondary)
-    val guardedConfirm: () -> Unit = remember { { if (latestShow) latestConfirm() } }
-    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
-    val hasSecondary = onSecondary != null
-    val guardedSecondary: (() -> Unit)? =
-        remember(hasSecondary) {
-            if (hasSecondary) {
-                { if (latestShow) latestSecondary?.invoke() }
-            } else {
-                null
-            }
-        }
+    val guardedConfirm = rememberGuardedAction(show, onConfirm)
+    val guardedDismiss = rememberGuardedAction(show, onDismissRequest)
+    val guardedSecondary = onSecondary?.let { rememberGuardedAction(show, it) }
     PageDialog(
         show,
-        guardedDismiss,
+        onDismissRequest,
         modifier,
         title,
         summary,
@@ -382,12 +376,10 @@ fun NoticeDialog(
     closeText: String = Strings.commonClose(),
     content: (@Composable () -> Unit)? = null,
 ) {
-    val latestShow by rememberUpdatedState(show)
-    val latestDismiss by rememberUpdatedState(onDismissRequest)
-    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
+    val guardedDismiss = rememberGuardedAction(show, onDismissRequest)
     PageDialog(
         show,
-        guardedDismiss,
+        onDismissRequest,
         modifier,
         title,
         summary,

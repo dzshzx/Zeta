@@ -1,14 +1,11 @@
 package com.dzshzx.zeta.ui.settings
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -26,7 +23,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.SlideInPageStack
+import com.dzshzx.zeta.ui.SlideInSubPageHost
 import com.dzshzx.zeta.ui.chat.KeepQuotaCurrent
 import com.dzshzx.zeta.ui.chat.QuotaWindows
 import com.dzshzx.zeta.ui.chat.severityColor
@@ -34,8 +31,6 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalPageLeaving
-import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
-import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -148,12 +143,6 @@ private sealed interface AccountsOverlay {
     data class Relay(val target: OpenTarget) : AccountsOverlay
 }
 
-internal fun canOpenAddAccount(adding: Boolean, editing: OpenTarget?): Boolean =
-    !adding && editing == null
-
-internal fun canOpenEditRelay(adding: Boolean, editing: OpenTarget?): Boolean =
-    !adding && editing == null
-
 @Composable
 internal fun AccountsScreen(
     backend: String,
@@ -174,32 +163,35 @@ internal fun AccountsScreen(
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
-    val settledOverlays = remember { SettledPageSet<AccountsOverlay>() }
-    var shownOverlays by remember { mutableStateOf<List<AccountsOverlay>>(emptyList()) }
-    val overlayPages =
-        listOfNotNull(
-            if (adding) AccountsOverlay.Login else editing?.let(AccountsOverlay::Relay),
-        )
-    LaunchedEffect(overlayPages) { settledOverlays.retainOnly(overlayPages) }
-    val dismissAdding = {
-        prepareLoginEpoch.incrementAndGet()
-        adding = false
+    val canOpenOverlay = { !adding && editing == null }
+    fun runAccountAction(action: (Int) -> Unit) {
+        if (!latestLeaving) action(prepareLoginEpoch.incrementAndGet())
     }
     val closeAdding = {
         service.login.cancel()
-        dismissAdding()
+        prepareLoginEpoch.incrementAndGet()
+        adding = false
     }
-    SideEffect { if (leaving) prepareLoginEpoch.incrementAndGet() }
+    if (leaving) {
+        DisposableEffect(Unit) {
+            prepareLoginEpoch.incrementAndGet()
+            onDispose {}
+        }
+    }
     DisposableEffect(backend, harness) { onDispose { prepareLoginEpoch.incrementAndGet() } }
     LaunchedEffect(backend, harness) {
         service.refresh()
         quota.refresh()
     }
-    Box(Modifier.fillMaxSize()) {
-        ProvidePageOcclusion(
-            occluded = { settledOverlays.anySettledIn(overlayPages) },
-            isolateNavigation = { overlayPages.isNotEmpty() || shownOverlays.isNotEmpty() },
-        ) {
+    SlideInSubPageHost(
+        page = { if (adding) AccountsOverlay.Login else editing?.let(AccountsOverlay::Relay) },
+        onClose = { entry ->
+            when (entry) {
+                AccountsOverlay.Login -> if (adding) closeAdding()
+                is AccountsOverlay.Relay -> if (editing == entry.target) editing = null
+            }
+        },
+        base = {
             MiuixPage(
                 title = Strings.settingsAccountsTitle(),
                 onBack = onBack,
@@ -269,53 +261,33 @@ internal fun AccountsScreen(
                 item(key = "accounts") {
                     AccountsGroup(
                         service = service,
-                        onSwitch = {
-                            if (!latestLeaving) {
-                                prepareLoginEpoch.incrementAndGet()
-                                confirming = it
-                            }
-                        },
-                        onRemove = {
-                            if (!latestLeaving) {
-                                prepareLoginEpoch.incrementAndGet()
-                                removing = it
-                            }
-                        },
+                        onSwitch = { account -> runAccountAction { confirming = account } },
+                        onRemove = { account -> runAccountAction { removing = account } },
                         onAdd = {
-                            if (!latestLeaving && canOpenAddAccount(adding, editing)) {
-                                val epoch = prepareLoginEpoch.incrementAndGet()
-                                service.prepareLogin {
-                                    if (
-                                        epoch == prepareLoginEpoch.get() &&
-                                            !latestLeaving &&
-                                            canOpenAddAccount(adding, editing)
-                                    ) {
-                                        adding = true
+                            if (canOpenOverlay()) {
+                                runAccountAction { epoch ->
+                                    service.prepareLogin {
+                                        if (
+                                            epoch == prepareLoginEpoch.get() &&
+                                                !latestLeaving &&
+                                                canOpenOverlay()
+                                        ) {
+                                            adding = true
+                                        }
                                     }
                                 }
                             }
                         },
-                        onLogout = {
-                            if (!latestLeaving) {
-                                prepareLoginEpoch.incrementAndGet()
-                                confirmingLogout = true
-                            }
-                        },
+                        onLogout = { runAccountAction { confirmingLogout = true } },
                     )
                 }
                 item(key = "relays") {
                     RelaysGroup(
                         service = service,
-                        onSwitch = {
-                            if (!latestLeaving) {
-                                prepareLoginEpoch.incrementAndGet()
-                                switchingRelay = it
-                            }
-                        },
-                        onEdit = {
-                            if (!latestLeaving && canOpenEditRelay(adding, editing)) {
-                                prepareLoginEpoch.incrementAndGet()
-                                editing = OpenTarget(++nextOpenId, it?.name)
+                        onSwitch = { relay -> runAccountAction { switchingRelay = relay } },
+                        onEdit = { relay ->
+                            if (canOpenOverlay()) {
+                                runAccountAction { editing = OpenTarget(++nextOpenId, relay?.name) }
                             }
                         },
                     )
@@ -326,19 +298,14 @@ internal fun AccountsScreen(
                     }
                 }
             }
-        }
-        SlideInPageStack(
-            pages = overlayPages,
-            onBack = { if (adding) closeAdding() else editing = null },
-            onSettledChange = settledOverlays::setSettled,
-            onShownChange = { shownOverlays = it },
-        ) { entry ->
+        },
+        overlay = { entry, closeEntry ->
             when (entry) {
                 AccountsOverlay.Login ->
                     LoginScreen(
                         backend = backend,
                         harness = harness,
-                        onBack = { if (adding) dismissAdding() },
+                        onBack = closeEntry,
                     )
                 is AccountsOverlay.Relay ->
                     RelayScreen(
@@ -347,11 +314,11 @@ internal fun AccountsScreen(
                             entry.target.id?.let { name ->
                                 service.state?.relays?.firstOrNull { it.name == name }
                             },
-                        onBack = { if (editing == entry.target) editing = null },
+                        onBack = closeEntry,
                     )
             }
-        }
-    }
+        },
+    )
     DisposableEffect(service) { onDispose { service.dismissProblem() } }
 }
 

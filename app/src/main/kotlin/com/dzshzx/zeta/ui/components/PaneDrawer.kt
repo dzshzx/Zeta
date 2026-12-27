@@ -103,8 +103,8 @@ internal class PaneDrawerState(initiallyOpen: Boolean, private val scope: Corout
         private set
 
     /** 是否处于预测性返回手势持久化拖曳中。 */
-    var scrubbingBack by mutableStateOf(false)
-        private set
+    val scrubbingBack: Boolean
+        get() = backScrubJob?.isActive == true
 
     /** 松手甩动期间锁存的目标停靠点；非甩动期为 null。 */
     var flingingTo by mutableStateOf<PaneStop?>(null)
@@ -215,7 +215,6 @@ internal class PaneDrawerState(initiallyOpen: Boolean, private val scope: Corout
                 0f
             }
         val startFraction = (startOffset / openPos).coerceIn(0f, 1f)
-        scrubbingBack = true
         var job: Job? = null
         job =
             scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -236,7 +235,6 @@ internal class PaneDrawerState(initiallyOpen: Boolean, private val scope: Corout
                 } finally {
                     if (job != null && backScrubJob === job) {
                         backScrubJob = null
-                        scrubbingBack = false
                     }
                     if (job != null) {
                         cancellingBackScrubJobs.remove(job)
@@ -245,8 +243,6 @@ internal class PaneDrawerState(initiallyOpen: Boolean, private val scope: Corout
             }
         if (job.isActive) {
             backScrubJob = job
-        } else {
-            scrubbingBack = false
         }
     }
 
@@ -254,7 +250,6 @@ internal class PaneDrawerState(initiallyOpen: Boolean, private val scope: Corout
     fun endBackScrub() {
         val job = backScrubJob
         backScrubJob = null
-        scrubbingBack = false
         if (job != null && !job.isCompleted) {
             cancellingBackScrubJobs.addLast(job)
             job.cancel()

@@ -11,6 +11,7 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.ComposeUiTest
+import com.dzshzx.zeta.ui.createTestNavInput
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.currentCoroutineContext
@@ -23,18 +24,6 @@ import org.junit.experimental.categories.Category
 
 @Category(RobolectricTests::class)
 class PredictiveBackHandlerTest : ComposeUiTest() {
-    private fun createDispatcher():
-        Pair<NavigationEventDispatcherOwner, DirectNavigationEventInput> {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
-        return owner to input
-    }
-
     private data class HierarchicalDispatcher(
         val root: NavigationEventDispatcher,
         val parent: NavigationEventDispatcher,
@@ -62,7 +51,7 @@ class PredictiveBackHandlerTest : ComposeUiTest() {
 
     @Test
     fun disablingMidGestureDoesNotFireOnCancelAndCancelsSuspendedProgress() {
-        val (owner, input) = createDispatcher()
+        val (owner, input) = createTestNavInput()
         var enabled by mutableStateOf(true)
         var cancels = 0
         var backs = 0
@@ -193,7 +182,7 @@ class PredictiveBackHandlerTest : ComposeUiTest() {
 
     @Test
     fun isolatingPageNavigationMidGestureSuppressesCancelAndBackUntilReenabled() {
-        val (owner, input) = createDispatcher()
+        val (owner, input) = createTestNavInput()
         var isolated by mutableStateOf(false)
         var cancels = 0
         var backs = 0
@@ -518,7 +507,7 @@ class PredictiveBackHandlerTest : ComposeUiTest() {
 
     @Test
     fun leavingCompositionMidGestureDoesNotFireOnCancelAndCancelsSuspendedProgress() {
-        val (owner, input) = createDispatcher()
+        val (owner, input) = createTestNavInput()
         var mounted by mutableStateOf(true)
         var cancels = 0
         var activeProgressJob: Job? = null
@@ -567,7 +556,7 @@ class PredictiveBackHandlerTest : ComposeUiTest() {
 
     @Test
     fun completedAndCancelledSynchronouslyCancelSuspendedProgressJob() {
-        val (owner, input) = createDispatcher()
+        val (owner, input) = createTestNavInput()
         var cancels = 0
         var backs = 0
         var activeProgressJob: Job? = null
@@ -632,7 +621,7 @@ class PredictiveBackHandlerTest : ComposeUiTest() {
 
     @Test
     fun subsequentInProgressCancelsPreviousSuspendedProgressJob() {
-        val (owner, input) = createDispatcher()
+        val (owner, input) = createTestNavInput()
         val jobs = mutableListOf<Job>()
         val progressSeen = mutableListOf<Float>()
 

@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui
 
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -16,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
@@ -359,6 +362,47 @@ fun <T : Any> SlideInPageStack(
     }
     // 栈顶退场动画期间仍留在 shown 中，保活守门吸收二次返回，避免穿透关闭底层抽屉或下层页（SC-02）。
     BackHandler(enabled = plan.exitingBackGuardEnabled) {}
+}
+
+/**
+ * 单子页滑入宿主：统一包裹底页遮挡/导航隔离与单元素 [SlideInPageStack]。通过延迟 lambda [page]
+ * 读取当前子页，避免调用方在顶层订阅子页状态导致底页随开关子页整页重组； [stackKey] 变化时重建隔离栈状态。
+ */
+@Composable
+fun <T : Any> SlideInSubPageHost(
+    page: () -> T?,
+    onClose: (T) -> Unit,
+    stackKey: Any = Unit,
+    base: @Composable () -> Unit,
+    overlay: @Composable (entry: T, close: () -> Unit) -> Unit,
+) {
+    val currentPage = page()
+    val pages = remember(currentPage) { listOfNotNull(currentPage) }
+    val latestPage by rememberUpdatedState(page)
+    val latestOnClose by rememberUpdatedState(onClose)
+    val settled = remember(stackKey) { SettledPageSet<T>() }
+    var shown by remember(stackKey) { mutableStateOf<List<T>>(emptyList()) }
+    LaunchedEffect(stackKey, pages) { settled.retainOnly(pages) }
+    Box(Modifier.fillMaxSize()) {
+        ProvidePageOcclusion(
+            occluded = { settled.anySettledIn(pages) },
+            isolateNavigation = { pages.isNotEmpty() || shown.isNotEmpty() },
+        ) {
+            base()
+        }
+        key(stackKey) {
+            SlideInPageStack(
+                pages = pages,
+                onBack = remember { { latestPage()?.let(latestOnClose) } },
+                onSettledChange = settled::setSettled,
+                onShownChange = { shown = it },
+            ) { entry ->
+                val closeEntry =
+                    remember(entry) { { if (latestPage() == entry) latestOnClose(entry) } }
+                overlay(entry, closeEntry)
+            }
+        }
+    }
 }
 
 @Composable

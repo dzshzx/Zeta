@@ -30,9 +30,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -59,6 +56,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.topBarScrim
 import com.dzshzx.zeta.ui.components.rememberRetainedWhile
+import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
@@ -76,11 +74,6 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
     transition.targetState = targetVisible
     val activeScreen =
         rememberRetainedWhile(screen, keepWhenNull = transition.isVisibleOrTransitioning)
-    val activeTitle =
-        rememberRetainedWhile(
-            phone.agentDisplayApp,
-            keepWhenNull = !targetVisible && transition.isVisibleOrTransitioning,
-        )
     val latestOnDismiss by rememberUpdatedState(onDismiss)
     val latestTargetVisible by rememberUpdatedState(targetVisible)
     val dismissIfVisible = {
@@ -110,11 +103,7 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                 enter = fadeIn(ZetaMotion.EffectsStandard),
                 exit = fadeOut(ZetaMotion.EffectsFast),
             ) {
-                Box(
-                    Modifier.fillMaxSize().pointerInput(leaving) {
-                        if (leaving) swallowAll()
-                    },
-                ) {
+                Box(Modifier.fillMaxSize().swallowPointerWhen(leaving)) {
                     Column(
                         modifier =
                             Modifier.fillMaxSize()
@@ -168,7 +157,8 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                         )
                     }
                     AgentDisplayTopBar(
-                        title = activeTitle ?: Strings.chatNoAppOpen(),
+                        phone = phone,
+                        leaving = leaving,
                         onDismiss = dismissIfVisible,
                         modifier = Modifier.align(Alignment.TopCenter),
                     )
@@ -180,12 +170,14 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
 
 @Composable
 private fun AgentDisplayTopBar(
-    title: String,
+    phone: PhoneTools,
+    leaving: Boolean,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val activeTitle = rememberRetainedWhile(phone.agentDisplayApp, keepWhenNull = leaving)
     PageTopBar(
-        title = title,
+        title = activeTitle ?: Strings.chatNoAppOpen(),
         isContentScrolled = true,
         modifier = modifier.fillMaxWidth().topBarScrim(midAlpha = 0.35f, edgeAlpha = 0.7f),
         band = SolidColor(Color.Transparent),
@@ -211,11 +203,5 @@ internal fun LiveScreen(
     val frame = screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     Canvas(modifier.background(Color.Black)) {
         frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
-    }
-}
-
-private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
-    while (true) {
-        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

@@ -13,10 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.height
-import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
@@ -49,6 +46,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.whileStarted
+import com.dzshzx.zeta.ui.createTestNavInput
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -100,18 +98,6 @@ class SubagentScreenTest : ComposeUiTest() {
                 call.params.str("id").orEmpty() to
                     ((call.params["on"] as? JsonPrimitive)?.boolean == true)
             }
-
-    private fun createBackOwner():
-        Pair<NavigationEventDispatcherOwner, DirectNavigationEventInput> {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
-        return owner to input
-    }
 
     @Test
     fun errorTextFollowsPriorityOrder() {
@@ -663,7 +649,7 @@ class SubagentScreenTest : ComposeUiTest() {
             runtime.bridge.flush()
             transport.clearCalls()
 
-            val (backOwner, backInput) = createBackOwner()
+            val (backOwner, backInput) = createTestNavInput()
             var screenBackCount = 0
             compose.setContent {
                 CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides backOwner) {
@@ -825,7 +811,7 @@ class SubagentScreenTest : ComposeUiTest() {
             runtime.bridge.flush()
             transport.clearCalls()
 
-            val (backOwner, backInput) = createBackOwner()
+            val (backOwner, backInput) = createTestNavInput()
             var rootBackCount = 0
             compose.setContent {
                 CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides backOwner) {

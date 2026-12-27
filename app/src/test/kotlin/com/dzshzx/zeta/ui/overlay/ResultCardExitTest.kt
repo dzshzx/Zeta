@@ -1,9 +1,7 @@
 package com.dzshzx.zeta.ui.overlay
 
-import android.animation.ValueAnimator
 import android.os.Looper
 import android.view.WindowManager
-import android.view.inspector.WindowInspector
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -21,6 +19,7 @@ import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -61,17 +60,17 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        advance(600)
+        advanceUi(600)
 
         visible = false
-        advance(16)
+        advanceUi(16)
         compose.onNodeWithText(Strings.overlayPhaseFinished()).assertExists()
 
         // 退场期触摸点击被 Initial 阶段 swallowAll 吞噬
         compose.onNodeWithText(Strings.commonDone()).performClick()
         compose.onNodeWithText(Strings.overlayOpenScreen()).performClick()
         compose.onNodeWithText(Strings.overlayBackToConversation()).performClick()
-        advance(16)
+        advanceUi(16)
 
         // 退场期无障碍直接触发 OnClick 同样被 !shown 守卫拦截
         compose
@@ -83,7 +82,7 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
         compose
             .onNodeWithText(Strings.overlayBackToConversation())
             .performSemanticsAction(SemanticsActions.OnClick)
-        advance(16)
+        advanceUi(16)
 
         assertEquals("退场期完成按钮不得触发 onDismiss", 0, dismissed)
         assertEquals("退场期顶栏回到对话按钮不得触发 onOpen", 0, openedChat)
@@ -110,10 +109,10 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        advance(600)
+        advanceUi(600)
 
         compose.onNodeWithText(Strings.commonDone()).performClick()
-        advance(16)
+        advanceUi(16)
         assertEquals(1, dismissed)
 
         compose.onNodeWithText(Strings.overlayBackToConversation()).performClick()
@@ -124,7 +123,7 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
         compose
             .onNodeWithText(Strings.commonDone())
             .performSemanticsAction(SemanticsActions.OnClick)
-        advance(16)
+        advanceUi(16)
 
         assertEquals("点完成后退场期内不得再触发回到对话", 0, openedChat)
         assertEquals("退场期内不得重复触发 onDismiss", 1, dismissed)
@@ -150,20 +149,20 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        advance(600)
+        advanceUi(600)
         val restTop =
             compose.onNodeWithText(Strings.overlayPhaseFinished()).getUnclippedBoundsInRoot().top
 
         visible = false
-        advance(16)
+        advanceUi(16)
         compose.onNodeWithText(Strings.overlayPhaseFinished()).performTouchInput {
             swipeDown(startY = centerY, endY = centerY + 240.dp.toPx(), durationMillis = 80)
         }
-        advance(16)
+        advanceUi(16)
         assertEquals("退场期下拉拖拽应被禁用并吞噬，不得触发 onDismiss", 0, dismissed)
 
         visible = true
-        advance(600)
+        advanceUi(600)
         val reopenedTop =
             compose.onNodeWithText(Strings.overlayPhaseFinished()).getUnclippedBoundsInRoot().top
         assertTrue(
@@ -174,7 +173,7 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
         compose.onNodeWithText(Strings.overlayPhaseFinished()).performTouchInput {
             swipeDown(startY = centerY, endY = centerY + 240.dp.toPx(), durationMillis = 150)
         }
-        advance(16)
+        advanceUi(16)
         assertEquals("复显后正常下拉拖拽仍可关闭", 1, dismissed)
     }
 
@@ -202,7 +201,7 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        advance(600)
+        advanceUi(600)
         val restTop =
             compose.onNodeWithText(Strings.overlayPhaseFinished()).getUnclippedBoundsInRoot().top
 
@@ -210,13 +209,13 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
         compose.onNodeWithText(Strings.overlayPhaseFinished()).performTouchInput {
             swipeDown(startY = centerY, endY = centerY + 240.dp.toPx(), durationMillis = 150)
         }
-        advance(16)
+        advanceUi(16)
         assertEquals(1, dismissed)
         compose.onNodeWithText(Strings.overlayPhaseFinished()).assertExists()
 
         // 退场途中复显：LaunchedEffect(visible) 须复位 leaving = false 与 card.reset()
         visible = true
-        advance(600)
+        advanceUi(600)
         compose.onNodeWithText(Strings.overlayPhaseFinished()).assertExists()
         val reopenedTop =
             compose.onNodeWithText(Strings.overlayPhaseFinished()).getUnclippedBoundsInRoot().top
@@ -226,7 +225,7 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
         )
 
         compose.onNodeWithText(Strings.overlayBackToConversation()).performClick()
-        advance(16)
+        advanceUi(16)
         assertEquals("复显复位 leaving 后按钮必须恢复可点", 1, opened)
         assertEquals("复显后再次操作应正常触发 onDismiss", 2, dismissed)
     }
@@ -237,11 +236,11 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
         assertEquals(0, base and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         assertTrue(OverlayWindowPolicy.isResultCardNonFocusable(base))
 
-        val exiting = ResultCardHost.resultCardTouchableFlags(base, touchable = false)
+        val exiting = OverlayWindowPolicy.resultCardFlags(base, touchable = false)
         assertTrue((exiting and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0)
         assertTrue(OverlayWindowPolicy.isResultCardNonFocusable(exiting))
 
-        val restored = ResultCardHost.resultCardTouchableFlags(exiting, touchable = true)
+        val restored = OverlayWindowPolicy.resultCardFlags(exiting, touchable = true)
         assertEquals(0, restored and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
         assertTrue(OverlayWindowPolicy.isResultCardNonFocusable(restored))
     }
@@ -260,20 +259,12 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
             ZetaAccessibilityService::class.java.getDeclaredField("instance").apply {
                 isAccessible = true
             }
-        val setDurationScale =
-            ValueAnimator::class.java.getMethod("setDurationScale", Float::class.javaPrimitiveType)
         field.set(null, service)
-        setDurationScale.invoke(null, 1f)
+        setPlatformMotionScale(1f)
         SnapshotNotifier.ensureStarted()
         ResultCardHost.attach(service)
         try {
-            val conversation = conversations.current
-            conversation.phone.engage()
-            awaitUi { conversation.phone.engagedThisTurn }
-            conversations.onTurnEnding(conversation, "已完成")
-            conversation.phone.onTurnEnded()
-            awaitUi { !conversation.phone.engagedThisTurn }
-            conversations.onTurnFinished(conversation)
+            finishPhoneTurn(runtime, "已完成")
             settleOverlayMotion()
 
             val attached = resultCardWindows().single()
@@ -300,12 +291,7 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
             assertTrue(OverlayWindowPolicy.isResultCardNonFocusable(exitingFlags))
 
             // 退场收尾前再次展示：show() 复用旧窗口并清除 FLAG_NOT_TOUCHABLE + update()
-            conversation.phone.engage()
-            awaitUi { conversation.phone.engagedThisTurn }
-            conversations.onTurnEnding(conversation, "再次完成")
-            conversation.phone.onTurnEnded()
-            awaitUi { !conversation.phone.engagedThisTurn }
-            conversations.onTurnFinished(conversation)
+            finishPhoneTurn(runtime, "再次完成")
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
 
             val reused = resultCardWindows().single()
@@ -325,26 +311,21 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
             assertTrue("退场动画收尾后应移除结果卡窗口", resultCardWindows().isEmpty())
         } finally {
             ResultCardHost.detach()
-            setDurationScale.invoke(null, 0f)
+            setPlatformMotionScale(0f)
             field.set(null, null)
         }
     }
 
-    private fun resultCardWindows() =
-        WindowInspector.getGlobalWindowViews().filter {
-            (it.layoutParams as? WindowManager.LayoutParams)?.title == ResultCardHost.WINDOW_TITLE
-        }
-
-    private fun settleOverlayMotion() {
-        repeat(12) {
-            Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
-            advanceUi(60)
-        }
+    private fun finishPhoneTurn(runtime: ZetaRuntime, summary: String) {
+        val conversations = runtime.conversations
+        val conversation = conversations.current
+        conversation.phone.engage()
+        awaitUi { conversation.phone.engagedThisTurn }
+        conversations.onTurnEnding(conversation, summary)
+        conversation.phone.onTurnEnded()
+        awaitUi { !conversation.phone.engagedThisTurn }
+        conversations.onTurnFinished(conversation)
     }
 
-    private fun advance(ms: Long) {
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(ms)
-        compose.waitForIdle()
-    }
+    private fun resultCardWindows() = overlayWindows(ResultCardHost.WINDOW_TITLE)
 }

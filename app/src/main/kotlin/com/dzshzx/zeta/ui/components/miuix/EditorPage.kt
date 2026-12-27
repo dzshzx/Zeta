@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
-import com.dzshzx.zeta.ui.components.LocalPageLeaving
 
 /**
  * 通用表单编辑页帧：统一顶栏保存按钮、未保存改动时的返回键/顶栏返回拦截，以及 [DiscardChangesDialog] 确认框。
@@ -30,10 +29,7 @@ fun EditorPage(
 ) {
     var confirmLeave by remember { mutableStateOf(false) }
     val leave = { if (dirty) confirmLeave = true else onBack() }
-    val leaving = LocalPageLeaving.current
-    BackHandler(enabled = interceptBack && dirty && !confirmLeave && !leaving) {
-        confirmLeave = true
-    }
+    BackHandler(enabled = interceptBack && dirty && !confirmLeave) { confirmLeave = true }
     MiuixPage(
         title = title,
         onBack = leave,

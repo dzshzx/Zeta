@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.activity.ComponentDialog
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,7 +10,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -51,7 +49,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.shadows.ShadowDialog
 
 class FilePreviewConsumersTest : ComposeUiTest() {
     private val bridges = mutableListOf<HubBridge>()
@@ -176,7 +173,7 @@ class FilePreviewConsumersTest : ComposeUiTest() {
         // 打开包内文档后动态挂载底层 BackHandler，返回键应先关包内文档且不被压缩包层劫持
         compose.runOnIdle { armArchiveBack = true }
         advanceUi(200)
-        back()
+        pressDialogOrActivityBack()
         awaitNodes(hasText("Archive Entry Body"), present = false)
         advanceUi(500)
         assertEquals(0, archiveBackHits)
@@ -185,7 +182,7 @@ class FilePreviewConsumersTest : ComposeUiTest() {
         assertTrue(archiveLifecycle.isAtLeast(Lifecycle.State.STARTED))
 
         // 非空转校验：恢复后压缩包层 BackHandler 正常生效
-        back()
+        pressDialogOrActivityBack()
         advanceUi(200)
         assertEquals(1, archiveBackHits)
 
@@ -193,12 +190,12 @@ class FilePreviewConsumersTest : ComposeUiTest() {
         compose.runOnIdle { armArchiveBack = false }
         advanceUi(200)
         compose.onNodeWithText("photo.png").performClick()
-        awaitUi { viewerOpen() }
+        awaitUi { isImageViewerOpen() }
         advanceUi(400)
         assertFalse("包内图片查看器不得遮挡 ArchivePreviewPage 自身骨架", archiveOccluded)
         assertTrue("包内图片查看器必须隔离 ArchivePreviewPage 导航", archiveNavIsolated)
-        back()
-        awaitUi { !viewerOpen() }
+        pressDialogOrActivityBack()
+        awaitUi { !isImageViewerOpen() }
         advanceUi(400)
         assertFalse(archiveOccluded)
         assertFalse(archiveNavIsolated)
@@ -348,16 +345,4 @@ class FilePreviewConsumersTest : ComposeUiTest() {
             )
             .assertCountEquals(1)
     }
-
-    private fun back() = compose.runOnUiThread {
-        val dialog = ShadowDialog.getLatestDialog() as? ComponentDialog
-        if (dialog?.isShowing == true) dialog.onBackPressedDispatcher.onBackPressed()
-        else compose.activity.onBackPressedDispatcher.onBackPressed()
-    }
-
-    private fun viewerOpen() =
-        compose
-            .onAllNodesWithContentDescription(Strings.chatSaveToGallery())
-            .fetchSemanticsNodes()
-            .isNotEmpty()
 }

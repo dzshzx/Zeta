@@ -9,7 +9,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -90,15 +89,10 @@ class OverlayBackHandlerTest : ComposeUiTest() {
     @Test
     fun disablingOrDisposingDuringGestureDoesNotEmitOnCancel() {
         val dispatcher = FakeOverlayBackDispatcher(cancelOnUnregister = true)
-        var focused by mutableStateOf(true)
         var enabled by mutableStateOf(true)
         var mounted by mutableStateOf(true)
         val owner = MutableLifecycleOwner(Lifecycle.State.RESUMED)
-        val windowInfo =
-            object : WindowInfo {
-                override val isWindowFocused: Boolean
-                    get() = focused
-            }
+        val windowInfo = FakeWindowInfo()
         val seen = mutableListOf<Float>()
         var cancels = 0
         var backs = 0
@@ -138,7 +132,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
 
         // 禁用后遇失焦与生命周期事件也不得误发 onCancel
         compose.runOnUiThread {
-            focused = false
+            windowInfo.isWindowFocused = false
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         }
@@ -147,7 +141,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
 
         // 重新启用并进入手势后直接离树：同样仅清状态与注销，不得误发 onCancel
         compose.runOnUiThread {
-            focused = true
+            windowInfo.isWindowFocused = true
             owner.registry.currentState = Lifecycle.State.RESUMED
             enabled = true
         }
@@ -169,13 +163,8 @@ class OverlayBackHandlerTest : ComposeUiTest() {
     @Test
     fun windowBlurAndLifecycleEventsFallbackCancelActiveGestureOnlyOnceWhenEnabled() {
         val dispatcher = FakeOverlayBackDispatcher()
-        var focused by mutableStateOf(true)
         val owner = MutableLifecycleOwner(Lifecycle.State.RESUMED)
-        val windowInfo =
-            object : WindowInfo {
-                override val isWindowFocused: Boolean
-                    get() = focused
-            }
+        val windowInfo = FakeWindowInfo()
         var cancels = 0
         var backs = 0
 
@@ -197,7 +186,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
 
         // 非手势进行中遇失焦与生命周期事件不得误发 onCancel
         compose.runOnUiThread {
-            focused = false
+            windowInfo.isWindowFocused = false
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         }
@@ -206,7 +195,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
 
         // 恢复获焦与 RESUMED：手势进行中窗口失焦应兜底触发一次 onCancel，后续迟到 onBackCancelled 不重复
         compose.runOnUiThread {
-            focused = true
+            windowInfo.isWindowFocused = true
             owner.registry.currentState = Lifecycle.State.RESUMED
         }
         compose.waitForIdle()
@@ -214,7 +203,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
             callback.onBackStarted(BackEvent(0f, 100f, 0.3f, BackEvent.EDGE_LEFT))
         }
         compose.waitForIdle()
-        compose.runOnUiThread { focused = false }
+        compose.runOnUiThread { windowInfo.isWindowFocused = false }
         compose.waitForIdle()
         assertEquals("手势进行中失焦应兜底触发一次 onCancel", 1, cancels)
         compose.runOnUiThread { callback.onBackCancelled() }
@@ -223,7 +212,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
 
         // ON_PAUSE 兜底（且随后的 ON_STOP 不重复）
         compose.runOnUiThread {
-            focused = true
+            windowInfo.isWindowFocused = true
             callback.onBackStarted(BackEvent(0f, 100f, 0.3f, BackEvent.EDGE_LEFT))
         }
         compose.waitForIdle()
@@ -243,7 +232,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
         compose.runOnUiThread {
             callback.onBackStarted(BackEvent(0f, 100f, 0.8f, BackEvent.EDGE_LEFT))
             callback.onBackInvoked()
-            focused = false
+            windowInfo.isWindowFocused = false
         }
         compose.waitForIdle()
         assertEquals(1, backs)
@@ -251,7 +240,7 @@ class OverlayBackHandlerTest : ComposeUiTest() {
 
         // ON_DESTROY 兜底（从 CREATED 进入 DESTROYED）
         compose.runOnUiThread {
-            focused = true
+            windowInfo.isWindowFocused = true
             callback.onBackStarted(BackEvent(0f, 100f, 0.4f, BackEvent.EDGE_LEFT))
             owner.registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         }

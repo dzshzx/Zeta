@@ -1,27 +1,21 @@
 package com.dzshzx.zeta.ui.settings
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.SlideInPageStack
+import com.dzshzx.zeta.ui.SlideInSubPageHost
 import com.dzshzx.zeta.ui.chat.KeepWatchedQuotasCurrent
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
-import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
-import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchPreference
@@ -46,6 +40,31 @@ private sealed interface HostOverlay {
     data class Page(val page: HostPage) : HostOverlay
 }
 
+private val HostOverlaySaver: Saver<HostOverlay?, String> =
+    Saver(
+        save = { overlay ->
+            when (overlay) {
+                null -> ""
+                is HostOverlay.Harness -> "h:${overlay.harness}"
+                is HostOverlay.Page -> "p:${overlay.page.name}"
+            }
+        },
+        restore = { saved ->
+            when {
+                saved.startsWith("h:") ->
+                    saved
+                        .removePrefix("h:")
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { HostOverlay.Harness(Harnesses.resolveOrDefault(it)) }
+                saved.startsWith("p:") ->
+                    runCatching { HostPage.valueOf(saved.removePrefix("p:")) }
+                        .getOrNull()
+                        ?.let(HostOverlay::Page)
+                else -> null
+            }
+        },
+    )
+
 @Composable
 internal fun HostSettingsScreen(
     backend: String,
@@ -55,38 +74,22 @@ internal fun HostSettingsScreen(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val bridge = LocalHubBridge.current
-    var page by rememberSaveable(backend) { mutableStateOf<HostPage?>(null) }
-    var harness by
-        rememberSaveable(backend) {
-            mutableStateOf(initialHarness?.let(Harnesses::resolveOrDefault))
+    var overlay by
+        rememberSaveable(backend, stateSaver = HostOverlaySaver) {
+            mutableStateOf<HostOverlay?>(
+                initialHarness?.let { HostOverlay.Harness(Harnesses.resolveOrDefault(it)) },
+            )
         }
-    var harnessPage by rememberSaveable(backend) { mutableStateOf<HarnessPage?>(null) }
-    val overlayPages =
-        listOfNotNull(harness?.let(HostOverlay::Harness) ?: page?.let(HostOverlay::Page))
-    val settledOverlays = remember(backend) { SettledPageSet<HostOverlay>() }
-    var shownOverlays by remember(backend) { mutableStateOf<List<HostOverlay>>(emptyList()) }
-    LaunchedEffect(backend, overlayPages) { settledOverlays.retainOnly(overlayPages) }
-    val openHarness = { target: String, sub: HarnessPage? ->
-        if (page == null && harness == null) {
-            harness = Harnesses.resolveOrDefault(target)
-            harnessPage = sub
+    val openOverlay: (HostOverlay) -> Unit = { target ->
+        if (overlay == null) {
+            overlay = target
         }
     }
-    val openPage = { target: HostPage ->
-        if (harness == null && page == null) {
-            page = target
-        }
-    }
-    val closeHarness = {
-        harness = null
-        harnessPage = null
-    }
-    val close = { page = null }
     val ready = deviceSettings.usable(backend)
     val problem = hostProblem(deviceSettings, backend)
     LaunchedEffect(backend, bridge) { bridge?.config?.refreshLocalHarness(backend) }
-    // KeepWatchedQuotasCurrent 必须留在 ProvidePageOcclusion 外侧，确保打开 HarnessSettingsScreen 后其
-    // AccountsEntry 仍持续收到 60s 配额轮询。
+    // KeepWatchedQuotasCurrent 必须留在 SlideInSubPageHost（ProvidePageOcclusion）外侧，确保打开
+    // HarnessSettingsScreen 后其 AccountsEntry 仍持续收到 60s 配额轮询。
     if (ready) KeepWatchedQuotasCurrent()
     val versions = Harnesses.DISPLAY.associateWith { rememberCliVersion(backend, it, ready) }
     val items: LazyListScope.() -> Unit = {
@@ -95,68 +98,55 @@ internal fun HostSettingsScreen(
             ready = ready,
             problem = problem,
             versions = versions,
-            onOpenHarness = { openHarness(it, null) },
-            onOpen = openPage,
+            onOpenHarness = { openOverlay(HostOverlay.Harness(Harnesses.resolveOrDefault(it))) },
+            onOpen = { openOverlay(HostOverlay.Page(it)) },
         )
     }
-    Box(Modifier.fillMaxSize()) {
-        ProvidePageOcclusion(
-            occluded = { settledOverlays.anySettledIn(overlayPages) },
-            isolateNavigation = { overlayPages.isNotEmpty() || shownOverlays.isNotEmpty() },
-        ) {
-            RemoteHostScreen(backend, onBack, items)
-        }
-        val setup: (() -> Unit)? =
-            if (ready) null
-            else {
-                {
-                    close()
-                    closeHarness()
-                }
-            }
-        key(backend) {
-            SlideInPageStack(
-                pages = overlayPages,
-                onBack = { if (harness != null) closeHarness() else close() },
-                onSettledChange = settledOverlays::setSettled,
-                onShownChange = { shownOverlays = it },
-            ) { entry ->
-                when (entry) {
-                    is HostOverlay.Harness -> {
-                        val isCurrent = harness == entry.harness
-                        HarnessSettingsScreen(
-                            backend = backend,
-                            harness = entry.harness,
-                            page = if (isCurrent) harnessPage else null,
-                            onOpen = { next ->
-                                if (isCurrent && harness == entry.harness) {
-                                    if (next == null) {
-                                        harnessPage = null
-                                    } else if (page == null && harnessPage == null) {
-                                        harnessPage = next
-                                    }
-                                }
-                            },
-                            onBack = { if (isCurrent && harness == entry.harness) closeHarness() },
-                            ready = ready,
-                            problem = problem,
-                            cliVersion =
-                                versions.getValue(Harnesses.resolveOrDefault(entry.harness)),
-                            onOpenSetup = setup,
-                        )
+    SlideInSubPageHost(
+        page = { overlay },
+        onClose = { entry -> if (overlay == entry) overlay = null },
+        stackKey = backend,
+        base = { RemoteHostScreen(backend, onBack, items) },
+        overlay = { entry, closeEntry ->
+            when (entry) {
+                is HostOverlay.Harness -> {
+                    var harnessPage by
+                        rememberSaveable(backend, entry.harness) {
+                            mutableStateOf<HarnessPage?>(null)
+                        }
+                    val closeHarness = {
+                        if (overlay == entry) {
+                            harnessPage = null
+                            closeEntry()
+                        }
                     }
-                    is HostOverlay.Page ->
-                        HostSubPage(
-                            backend = backend,
-                            shown = entry.page,
-                            close = { if (page == entry.page) close() },
-                            onShowChat = onShowChat,
-                            onOpenSetup = setup,
-                        )
+                    HarnessSettingsScreen(
+                        backend = backend,
+                        harness = entry.harness,
+                        page = harnessPage,
+                        onOpen = { next ->
+                            if (overlay == entry && (next == null || harnessPage == null)) {
+                                harnessPage = next
+                            }
+                        },
+                        onBack = closeHarness,
+                        ready = ready,
+                        problem = problem,
+                        cliVersion = versions.getValue(Harnesses.resolveOrDefault(entry.harness)),
+                        onOpenSetup = if (ready) null else closeHarness,
+                    )
                 }
+                is HostOverlay.Page ->
+                    HostSubPage(
+                        backend = backend,
+                        shown = entry.page,
+                        close = closeEntry,
+                        onShowChat = onShowChat,
+                        onOpenSetup = if (ready) null else closeEntry,
+                    )
             }
-        }
-    }
+        },
+    )
 }
 
 @Composable

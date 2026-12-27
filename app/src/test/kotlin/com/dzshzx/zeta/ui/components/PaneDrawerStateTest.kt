@@ -5,7 +5,7 @@ import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.snapshots.Snapshot
-import androidx.compose.ui.MotionDurationScale
+import com.dzshzx.zeta.ui.FixedMotion
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -23,8 +23,6 @@ import org.junit.Test
 
 /** 纯 JVM 测试：覆盖 [PaneDrawerState] 持久化返回拖曳、中途改宽、锁交接、显式目标取消、退场弹簧与甩动目标锁存。 */
 class PaneDrawerStateTest {
-    private class FixedScale(override val scaleFactor: Float) : MotionDurationScale
-
     private class SteppingFrameClock(private val stepNanos: Long = 16_000_000L) :
         MonotonicFrameClock {
         private var nowNanos = 0L
@@ -84,7 +82,7 @@ class PaneDrawerStateTest {
         assertEquals(800f * (1f - 0.55f * 0.95f), drawer.anchored.offset, 0.01f)
 
         drawer.endBackScrub()
-        withContext(FixedScale(0f)) { drawer.settleBackCancel(PaneStop.Open) }
+        withContext(FixedMotion(0f)) { drawer.settleBackCancel(PaneStop.Open) }
         assertEquals(800f, drawer.anchored.offset, 0.01f)
     }
 
@@ -99,7 +97,7 @@ class PaneDrawerStateTest {
         // 活跃拖曳期间 Default 优先级 settleTo 不得误打断活跃手势
         var settleCancelled = false
         try {
-            withContext(FixedScale(0f)) { drawer.settleTo(PaneStop.Open, takeOver = false) }
+            withContext(FixedMotion(0f)) { drawer.settleTo(PaneStop.Open, takeOver = false) }
         } catch (_: CancellationException) {
             settleCancelled = true
         }
@@ -110,7 +108,7 @@ class PaneDrawerStateTest {
         // 调用 endBackScrub 后立刻 settleBackCancel(Closed)：joinCancelledBackScrub 须等释锁并完整归位
         drawer.endBackScrub()
         assertFalse(drawer.scrubbingBack)
-        withContext(FixedScale(0f)) { drawer.settleBackCancel(PaneStop.Closed) }
+        withContext(FixedMotion(0f)) { drawer.settleBackCancel(PaneStop.Closed) }
         assertEquals(0f, drawer.anchored.offset, 0.01f)
         assertFalse(drawer.revealed)
     }
@@ -121,12 +119,12 @@ class PaneDrawerStateTest {
         drawer.updateWidth(1000)
 
         drawer.anchored.anchoredDrag { dragTo(400f, 0f) }
-        withContext(FixedScale(0f)) { drawer.settleBackCancel(PaneStop.Closed) }
+        withContext(FixedMotion(0f)) { drawer.settleBackCancel(PaneStop.Closed) }
         assertEquals(0f, drawer.anchored.offset, 0.01f)
         assertEquals(PaneStop.Closed, drawer.anchored.settledValue)
 
         drawer.anchored.anchoredDrag { dragTo(400f, 0f) }
-        withContext(FixedScale(0f)) { drawer.settleBackCancel(PaneStop.Open) }
+        withContext(FixedMotion(0f)) { drawer.settleBackCancel(PaneStop.Open) }
         assertEquals(1000f, drawer.anchored.offset, 0.01f)
         assertEquals(PaneStop.Open, drawer.anchored.settledValue)
     }
@@ -136,13 +134,13 @@ class PaneDrawerStateTest {
         val closeClock = SteppingFrameClock()
         val closeDrawer = PaneDrawerState(initiallyOpen = true, scope = this)
         closeDrawer.updateWidth(1000)
-        withContext(FixedScale(1f) + closeClock) { closeDrawer.settleTo(PaneStop.Closed) }
+        withContext(FixedMotion(1f) + closeClock) { closeDrawer.settleTo(PaneStop.Closed) }
         assertEquals(0f, closeDrawer.anchored.offset, PaneRestTolerancePx)
 
         val openClock = SteppingFrameClock()
         val openDrawer = PaneDrawerState(initiallyOpen = false, scope = this)
         openDrawer.updateWidth(1000)
-        withContext(FixedScale(1f) + openClock) { openDrawer.settleTo(PaneStop.Open) }
+        withContext(FixedMotion(1f) + openClock) { openDrawer.settleTo(PaneStop.Open) }
         assertEquals(1000f, openDrawer.anchored.offset, PaneRestTolerancePx)
 
         assertTrue(
@@ -345,7 +343,7 @@ class PaneDrawerStateTest {
             assertEquals(PaneStop.Open, drawer.flingingTo)
             assertTrue(drawer.anchored.offset < PaneRestTolerancePx)
 
-            withContext(FixedScale(1f) + SteppingFrameClock()) { drawer.settleTo(PaneStop.Closed) }
+            withContext(FixedMotion(1f) + SteppingFrameClock()) { drawer.settleTo(PaneStop.Closed) }
             yield()
 
             assertTrue("settleTo(Closed) 必须抢占并取消初帧高速右甩", flingJob.isCancelled)
@@ -378,7 +376,7 @@ class PaneDrawerStateTest {
                         return onFrame(nowNanos)
                     }
                 }
-            withContext(FixedScale(1f) + normalClock) { normalDrawer.settleTo(PaneStop.Closed) }
+            withContext(FixedMotion(1f) + normalClock) { normalDrawer.settleTo(PaneStop.Closed) }
             assertFalse("正常关闭动画全程 isAnimationRunning 须保持 false", sawRunningInNormalClose)
             assertFalse(normalDrawer.anchored.isAnimationRunning)
             assertEquals(0f, normalDrawer.anchored.offset, PaneRestTolerancePx)
@@ -407,7 +405,7 @@ class PaneDrawerStateTest {
                         return onFrame(nowNanos)
                     }
                 }
-            withContext(FixedScale(1f) + resizeClock) { resizedDrawer.settleTo(PaneStop.Closed) }
+            withContext(FixedMotion(1f) + resizeClock) { resizedDrawer.settleTo(PaneStop.Closed) }
             assertTrue("关闭中途改宽应触发 updateAnchors 写入 dragTarget", sawRunningAfterResize)
             assertFalse(
                 "关闭结束后必须清空残留的 isAnimationRunning",

@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,18 +47,15 @@ import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.SlideInSubPageHost
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalNotifyRules
 import com.dzshzx.zeta.ui.components.LocalSchedules
 import com.dzshzx.zeta.ui.components.LocalSettings
-import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SelectableText
-import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
-import com.dzshzx.zeta.ui.components.isSettledVisible
-import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
@@ -80,7 +76,6 @@ import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardListGroup
 import com.dzshzx.zeta.ui.components.miuix.textBlock
-import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -103,11 +98,6 @@ private sealed interface DiagPage {
 
     data class HubExitDetail(val exit: HubExit) : DiagPage
 }
-
-internal fun shouldIsolateDiagnosticsNavigation(
-    hasSubPage: Boolean,
-    transitionVisibleOrTransitioning: Boolean,
-): Boolean = hasSubPage || transitionVisibleOrTransitioning
 
 @Composable
 internal fun DiagnosticsScreen(
@@ -146,8 +136,6 @@ internal fun DiagnosticsScreen(
         DiagLog.revision.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     val entries = remember(revision) { DiagLog.entries() }
     var page by remember { mutableStateOf<DiagPage?>(null) }
-    val pageTransition = remember { MutableTransitionState(false) }
-    pageTransition.targetState = page != null
     var exporting by remember { mutableStateOf(false) }
 
     val exportLauncher =
@@ -180,96 +168,88 @@ internal fun DiagnosticsScreen(
     val loadedFiles = filesState?.getOrNull()
     val grouped = remember(loadedFiles) { loadedFiles?.partition { it.kind == LogKind.Debug } }
     val filesError = filesState?.exceptionOrNull()?.message
-    var pageScrubbing by remember { mutableStateOf(false) }
-    ProvidePageOcclusion(
-        occluded = { page != null && pageTransition.isSettledVisible && !pageScrubbing },
-        isolateNavigation = {
-            shouldIsolateDiagnosticsNavigation(
-                hasSubPage = page != null,
-                transitionVisibleOrTransitioning = pageTransition.isVisibleOrTransitioning,
-            )
-        },
-    ) {
-        val hubRevision by
-            HubExitLog.shared.revision.collectAsStateWithLifecycle(
-                minActiveState = Lifecycle.State.STARTED,
-            )
-        val hubExits = remember(hubRevision) { HubExitLog.shared.snapshot() }
-        val snapshot = rememberPermissionSnapshot()
-        MiuixPage(
-            title = Strings.diagTitle(),
-            onBack = onBack,
-            actions = {
-                IconActionButton(
-                    MiuixSymbolIcons.Refresh,
-                    Strings.diagReload(),
-                    enabled = !loadingFiles,
-                ) {
-                    reloads++
-                }
-            },
-        ) {
-            item(key = "log") { RunLogGroup(entries) { page = DiagPage.Log } }
-            item(key = "hub") { HubExitsGroup(hubExits) { page = DiagPage.HubExitDetail(it) } }
-            item(key = "environment") { EnvironmentGroup(hasRoot) }
-            item(key = "permissions") { PermissionsGroup(snapshot, hasRoot) }
-            if (backends.size > 1) {
-                item(key = "log-device") {
-                    LogDeviceGroup(backends, selectedBackend) { selectedBackend = it }
-                }
-            }
-            item(key = "stderr") {
-                LogFilesGroup(
-                    title = Strings.diagStderrTitle(),
-                    footer = Strings.diagStderrFooter(DiagScripts.FINISHED_LIMIT),
-                    files = grouped?.second,
-                    loading = loadingFiles,
-                    unavailable = filesError ?: Strings.diagStderrUnavailable(),
-                    empty = Strings.diagStderrEmpty() to Strings.diagStderrEmptyHint(),
-                ) {
-                    page = DiagPage.File(selectedBackend, it)
-                }
-            }
-            item(key = "debug") {
-                LogFilesGroup(
-                    title = Strings.diagDebugTitle(),
-                    footer = Strings.diagDebugFooter(DiagScripts.DEBUG_LIMIT),
-                    files = grouped?.first,
-                    loading = loadingFiles,
-                    unavailable = filesError,
-                    empty = Strings.diagDebugEmpty() to null,
-                ) {
-                    page = DiagPage.File(selectedBackend, it)
-                }
-            }
-            item(key = "export") {
-                ExportDiagGroup(exporting) {
-                    val stamp =
-                        LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
-                    runCatching { exportLauncher.launch("zeta-diag-$stamp.zip") }
-                }
-            }
-        }
-    }
-
-    val shownPage = rememberRetained(page)
-    SlideInPage(
-        state = pageTransition,
-        onBack = { page = null },
-        onBackScrubChange = { pageScrubbing = it },
-    ) {
-        when (val shown = shownPage) {
-            DiagPage.Log -> DiagLogPage(entries = entries, onBack = { page = null })
-            is DiagPage.HubExitDetail -> HubExitPage(shown.exit, onBack = { page = null })
-            is DiagPage.File ->
-                LogTailPage(
-                    shown.file,
-                    load = { loadTail(shown.backend, it) },
-                    onBack = { page = null },
+    val openPage: (DiagPage) -> Unit = { if (page == null) page = it }
+    SlideInSubPageHost(
+        page = { page },
+        onClose = { if (page == it) page = null },
+        base = {
+            val hubRevision by
+                HubExitLog.shared.revision.collectAsStateWithLifecycle(
+                    minActiveState = Lifecycle.State.STARTED,
                 )
-            null -> Unit
-        }
-    }
+            val hubExits = remember(hubRevision) { HubExitLog.shared.snapshot() }
+            val snapshot = rememberPermissionSnapshot()
+            MiuixPage(
+                title = Strings.diagTitle(),
+                onBack = onBack,
+                actions = {
+                    IconActionButton(
+                        MiuixSymbolIcons.Refresh,
+                        Strings.diagReload(),
+                        enabled = !loadingFiles,
+                    ) {
+                        reloads++
+                    }
+                },
+            ) {
+                item(key = "log") { RunLogGroup(entries) { openPage(DiagPage.Log) } }
+                item(key = "hub") {
+                    HubExitsGroup(hubExits) { openPage(DiagPage.HubExitDetail(it)) }
+                }
+                item(key = "environment") { EnvironmentGroup(hasRoot) }
+                item(key = "permissions") { PermissionsGroup(snapshot, hasRoot) }
+                if (backends.size > 1) {
+                    item(key = "log-device") {
+                        LogDeviceGroup(backends, selectedBackend) { selectedBackend = it }
+                    }
+                }
+                item(key = "stderr") {
+                    LogFilesGroup(
+                        title = Strings.diagStderrTitle(),
+                        footer = Strings.diagStderrFooter(DiagScripts.FINISHED_LIMIT),
+                        files = grouped?.second,
+                        loading = loadingFiles,
+                        unavailable = filesError ?: Strings.diagStderrUnavailable(),
+                        empty = Strings.diagStderrEmpty() to Strings.diagStderrEmptyHint(),
+                    ) {
+                        openPage(DiagPage.File(selectedBackend, it))
+                    }
+                }
+                item(key = "debug") {
+                    LogFilesGroup(
+                        title = Strings.diagDebugTitle(),
+                        footer = Strings.diagDebugFooter(DiagScripts.DEBUG_LIMIT),
+                        files = grouped?.first,
+                        loading = loadingFiles,
+                        unavailable = filesError,
+                        empty = Strings.diagDebugEmpty() to null,
+                    ) {
+                        openPage(DiagPage.File(selectedBackend, it))
+                    }
+                }
+                item(key = "export") {
+                    ExportDiagGroup(exporting) {
+                        val stamp =
+                            LocalDateTime.now()
+                                .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+                        runCatching { exportLauncher.launch("zeta-diag-$stamp.zip") }
+                    }
+                }
+            }
+        },
+        overlay = { shown, close ->
+            when (shown) {
+                DiagPage.Log -> DiagLogPage(entries = entries, onBack = close)
+                is DiagPage.HubExitDetail -> HubExitPage(shown.exit, onBack = close)
+                is DiagPage.File ->
+                    LogTailPage(
+                        shown.file,
+                        load = { loadTail(shown.backend, it) },
+                        onBack = close,
+                    )
+            }
+        },
+    )
 }
 
 @Composable

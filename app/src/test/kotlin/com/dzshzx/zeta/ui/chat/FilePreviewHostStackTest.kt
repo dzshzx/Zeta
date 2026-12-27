@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
@@ -11,9 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
-import com.dzshzx.zeta.core.DiffHunk
-import com.dzshzx.zeta.core.DiffKind
-import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.withTestDir
@@ -28,40 +24,13 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 import top.yukonga.miuix.kmp.basic.Text
 
 class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
-    private fun stepClock(ms: Long) {
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(ms)
-        shadowOf(Looper.getMainLooper()).idle()
-        compose.waitForIdle()
-    }
-
     private fun settleClock() {
-        stepClock(1200)
-        stepClock(32)
+        advanceUi(1200)
+        advanceUi(32)
     }
-
-    private fun sampleDiff(path: String = "/srv/a.kt"): FileDiff =
-        FileDiff(
-            created = false,
-            path = path,
-            numbered = true,
-            hunks =
-                listOf(
-                    DiffHunk(
-                        listOf(
-                            DiffLine(
-                                kind = DiffKind.Added,
-                                text = "val diffLine = 1",
-                                newLine = 1,
-                            ),
-                        ),
-                    ),
-                ),
-        )
 
     @Test
     fun reopeningSameSlotMidExitShowsNewPayloadImmediatelyAndNeverFlashesOldPayload() {
@@ -97,7 +66,7 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
                     }
                 }
             }
-            stepClock(200)
+            advanceUi(200)
 
             compose.runOnIdle { host.openDocument = targetA }
             awaitNodes(hasText("AlphaOldContent"))
@@ -106,7 +75,7 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
 
             // 触发关闭并推进到退场动画中段：旧载荷在 exitingPayloads 中保活，同时立即解除底层遮挡
             compose.runOnIdle { host.openDocument = null }
-            stepClock(32)
+            advanceUi(32)
             assertNull(host.openDocument)
             assertFalse(host.hasOverlayOpen)
             assertTrue("退场中段应仍处于可见覆层", host.hasVisibleOverlay)
@@ -125,7 +94,7 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
 
             // 退场途中用新载荷重开同槽：立刻切换为新载荷，绝不闪旧载荷
             compose.runOnIdle { host.openDocument = targetB }
-            stepClock(16)
+            advanceUi(16)
             assertEquals(
                 "new.txt",
                 host.displayPayload<RemoteDocumentTarget>(PreviewKind.Document)?.title,
@@ -157,10 +126,10 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
                 Box(Modifier.fillMaxSize()) { FilePreviewOverlays(host) }
             }
         }
-        stepClock(200)
+        advanceUi(200)
 
-        compose.runOnIdle { host.openDiff = sampleDiff() }
-        stepClock(16)
+        compose.runOnIdle { host.openDiff = samplePreviewDiff("/srv/a.kt", "val diffLine = 1") }
+        advanceUi(16)
         assertTrue(host.hasOverlayOpen)
         assertTrue(host.hasVisibleOverlay)
         assertFalse("常驻 SlideInPageStack 首次打开应进入滑入动画而非跳过直达静止态", host.occludesUnderlying)
@@ -193,11 +162,11 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
                     }
                 }
             }
-            stepClock(200)
+            advanceUi(200)
 
             // 从未进入 shownPages 的槽位开关不得残留 exitingPayloads
             compose.runOnIdle {
-                host.openDiff = sampleDiff("/srv/never-shown.kt")
+                host.openDiff = samplePreviewDiff("/srv/never-shown.kt", "val diffLine = 1")
                 host.openDiff = null
             }
             assertNull(host.displayPayload<FileDiff>(PreviewKind.Diff))
@@ -206,7 +175,7 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
             // 宿主离树（DisposableEffect.onDispose）应清空 shownPages、exitingPayloads 与
             // settledOpaquePages
             compose.runOnIdle {
-                host.openDiff = sampleDiff("/srv/active.kt")
+                host.openDiff = samplePreviewDiff("/srv/active.kt", "val diffLine = 1")
                 host.openDocument = docTarget
             }
             awaitNodes(hasText("ActiveDoc"))
@@ -214,7 +183,7 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
             assertTrue(host.occludesUnderlying)
 
             compose.runOnIdle { host.openDocument = null }
-            stepClock(32)
+            advanceUi(32)
             assertEquals(
                 "doc.txt",
                 host.displayPayload<RemoteDocumentTarget>(PreviewKind.Document)?.title,
@@ -222,7 +191,7 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
             assertTrue("下层 Diff 仍静止可见，应继续遮挡底层", host.occludesUnderlying)
 
             compose.runOnIdle { overlaysMounted = false }
-            stepClock(32)
+            advanceUi(32)
             assertTrue(host.shownPages.isEmpty())
             assertNull(host.displayPayload<RemoteDocumentTarget>(PreviewKind.Document))
             assertFalse("离树后应清空 settledOpaquePages，即使 openDiff 仍在状态对象中", host.occludesUnderlying)
@@ -245,7 +214,7 @@ class FilePreviewHostStackTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        stepClock(200)
+        advanceUi(200)
         compose.onNodeWithText("InnerContent").assertIsDisplayed()
         assertEquals(
             "嵌套 MiuixPageScaffold 不得重复渲染 LocalScaffoldExtraDialogs",

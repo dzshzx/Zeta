@@ -19,10 +19,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Compaction
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.DiffHunk
-import com.dzshzx.zeta.core.DiffKind
-import com.dzshzx.zeta.core.DiffLine
-import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.NoticeCode
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UserItem
@@ -71,25 +67,6 @@ class CompactionDownloadDialogTest : ComposeUiTest(motionScale = 1f) {
     private fun back() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
     }
-
-    private fun sampleDiff(path: String = "/srv/stacked.kt"): FileDiff =
-        FileDiff(
-            created = false,
-            path = path,
-            numbered = true,
-            hunks =
-                listOf(
-                    DiffHunk(
-                        listOf(
-                            DiffLine(
-                                kind = DiffKind.Added,
-                                text = "val stackedPreviewLine = 1",
-                                newLine = 1,
-                            ),
-                        ),
-                    ),
-                ),
-        )
 
     @Test
     fun chatScreenCompactionDownloadDialogIsVisibleInteractiveDismissesOnBackAndHandlesFallback() {
@@ -446,7 +423,9 @@ class CompactionDownloadDialogTest : ComposeUiTest(motionScale = 1f) {
         assertEquals("/srv/direct.apk", savedCalls[0].path)
 
         // 2. 叠加 FilePreviewOverlays 后触发 promptDownload：仅预览栈顶单挂，零双挂
-        compose.runOnIdle { host.openDiff = sampleDiff() }
+        compose.runOnIdle {
+            host.openDiff = samplePreviewDiff("/srv/stacked.kt", "val stackedPreviewLine = 1")
+        }
         awaitNodes(hasText("stacked.kt"))
         settleUi()
         assertTrue(host.hasVisibleOverlay)

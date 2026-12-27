@@ -29,15 +29,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -62,6 +58,7 @@ import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
@@ -215,9 +212,7 @@ fun PageBottomSheet(
     val fill = SolidSurface.panelFill()
     val stroke = SolidSurface.panelStrokeColor()
     val dimColor = MiuixTheme.colorScheme.windowDimming
-    val latestShow by rememberUpdatedState(show)
-    val latestDismiss by rememberUpdatedState(onDismissRequest)
-    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
+    val guardedDismiss = rememberGuardedAction(show, onDismissRequest)
     val startSlot = rememberPanelHeaderAction(startAction)
     val endSlot = rememberPanelHeaderAction(endAction)
     val headerBottom: (@Composable () -> Unit)? =
@@ -254,7 +249,7 @@ fun PageBottomSheet(
             renderInRootScaffold = true,
         ) {
             BackHandler(enabled = show) { if (allowDismiss) guardedDismiss() }
-            Box(Modifier.fillMaxSize().pointerInput(show) { if (!show) swallowAll() }) {
+            Box(Modifier.fillMaxSize().swallowPointerWhen(!show)) {
                 if (allowDismiss) {
                     Box(
                         Modifier.fillMaxSize().pointerInput(Unit) {
@@ -342,7 +337,7 @@ fun PageBottomSheet(
         show = show,
         modifier =
             modifier
-                .pointerInput(show) { if (!show) swallowAll() }
+                .swallowPointerWhen(!show)
                 .sheetFrameLayout(
                     SheetFrameRole.SheetContainer,
                     show,
@@ -540,11 +535,5 @@ fun SheetSectionCard(
         ) {
             content()
         }
-    }
-}
-
-internal suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
-    while (true) {
-        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

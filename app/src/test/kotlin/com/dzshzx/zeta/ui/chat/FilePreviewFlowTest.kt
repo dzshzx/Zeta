@@ -26,10 +26,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ApkOpenBlockedException
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.DiffHunk
-import com.dzshzx.zeta.core.DiffKind
-import com.dzshzx.zeta.core.DiffLine
-import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.FileExport
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileLinkTarget
@@ -654,24 +650,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
         awaitNodes(hasText("UnderlyingRoot"))
         advanceUi()
 
-        val diff =
-            FileDiff(
-                created = false,
-                path = "/srv/sample.kt",
-                numbered = true,
-                hunks =
-                    listOf(
-                        DiffHunk(
-                            listOf(
-                                DiffLine(
-                                    kind = DiffKind.Added,
-                                    text = "val addedInDiff = 42",
-                                    newLine = 1,
-                                ),
-                            ),
-                        ),
-                    ),
-            )
+        val diff = samplePreviewDiff("/srv/sample.kt", "val addedInDiff = 42")
         compose.runOnIdle { host.openDiff = diff }
         awaitNodes(hasText("sample.kt"))
         advanceUi()
@@ -779,24 +758,7 @@ class FilePreviewFlowTest : ComposeUiTest() {
     fun downloadConfirmationInsideStackedPreviewMountsOnceViaScaffoldExtraDialogs() {
         withTestDir("stacked-preview-download") { dir ->
             val docFile = java.io.File(dir, "readme.txt").apply { writeText("Preview doc body") }
-            val diff =
-                FileDiff(
-                    created = false,
-                    path = "/srv/change.kt",
-                    numbered = true,
-                    hunks =
-                        listOf(
-                            DiffHunk(
-                                listOf(
-                                    DiffLine(
-                                        kind = DiffKind.Added,
-                                        text = "val x = 1",
-                                        newLine = 1,
-                                    ),
-                                ),
-                            ),
-                        ),
-                )
+            val diff = samplePreviewDiff("/srv/change.kt", "val x = 1")
 
             lateinit var host: FilePreviewHostState
             compose.mainClock.autoAdvance = false

@@ -16,6 +16,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -159,15 +160,19 @@ fun ChatScreen(
                     val remoteDirScrubbing = remember(conversation) { mutableStateOf(false) }
                     val reloginScrubbing = remember(conversation) { mutableStateOf(false) }
                     val compactionScrubbing = remember(conversation) { mutableStateOf(false) }
-                    val hasFullScreenPreview =
-                        hasFullScreenChatOverlay(
-                            filePreviewVisible = filePreview.hasVisibleOverlay,
-                            overlay = flow.overlay,
-                            remoteDirVisibleOrTransitioning =
-                                remoteDirTransition.isVisibleOrTransitioning,
-                            reloginVisibleOrTransitioning =
-                                reloginTransition.isVisibleOrTransitioning,
-                        )
+                    val hasFullScreenPreviewState =
+                        remember(filePreview, flow, remoteDirTransition, reloginTransition) {
+                            derivedStateOf {
+                                hasFullScreenChatOverlay(
+                                    filePreviewVisible = filePreview.hasVisibleOverlay,
+                                    overlay = flow.overlay,
+                                    remoteDirVisibleOrTransitioning =
+                                        remoteDirTransition.isVisibleOrTransitioning,
+                                    reloginVisibleOrTransitioning =
+                                        reloginTransition.isVisibleOrTransitioning,
+                                )
+                            }
+                        }
                     val visibleCompaction = whileStarted {
                         if (flow.overlay !is ChatOverlay.Compaction) {
                             null
@@ -178,19 +183,24 @@ fun ChatScreen(
                                     paneOpen = paneOpen,
                                     pending = conversation.pending,
                                     pagesOpen = pagesOpen,
-                                    hasFullScreenPreview = hasFullScreenPreview,
+                                    hasFullScreenPreview = hasFullScreenPreviewState.value,
                                     findBarOpen = find.active,
                                 ) as? ChatOverlay.Compaction)
                                 ?.notice
                         }
                     }
-                    val blocksChatSheets =
-                        shouldBlockChatSheets(
-                            hasFullScreenPreview = hasFullScreenPreview,
-                            compactionVisible = visibleCompaction != null,
-                            compactionVisibleOrTransitioning =
-                                compactionTransition.isVisibleOrTransitioning,
-                        )
+                    val compactionVisibleState = rememberUpdatedState(visibleCompaction != null)
+                    val blocksChatSheets by
+                        remember(hasFullScreenPreviewState, compactionTransition) {
+                            derivedStateOf {
+                                shouldBlockChatSheets(
+                                    hasFullScreenPreview = hasFullScreenPreviewState.value,
+                                    compactionVisible = compactionVisibleState.value,
+                                    compactionVisibleOrTransitioning =
+                                        compactionTransition.isVisibleOrTransitioning,
+                                )
+                            }
+                        }
                     ProvidePageOcclusion(
                         occluded = {
                             (flow.overlay is ChatOverlay.RemoteDirPicker &&

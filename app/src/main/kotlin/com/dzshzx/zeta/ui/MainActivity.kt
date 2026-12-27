@@ -49,7 +49,6 @@ import com.dzshzx.zeta.ui.chat.LocalChatShortcutHost
 import com.dzshzx.zeta.ui.chat.SessionSearchFocus
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.chat.chatKeyboardShortcuts
-import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -417,9 +416,6 @@ internal fun ZetaApp(conversationRequests: Int) {
             }
         }
     }
-    // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键；
-    // 退场动画期间仍保持启用（由 PageStack 的退出守门拦截连按），防止穿透到底层工作区或退出应用。
-    BackHandler(enabled = pages.hasVisiblePages) { pages.popIfNotExiting() }
     PageStackHost(pages) { page ->
         when (page) {
             AppPage.Settings ->

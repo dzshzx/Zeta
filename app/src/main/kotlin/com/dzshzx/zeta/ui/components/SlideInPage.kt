@@ -125,7 +125,7 @@ fun SlideInPage(
     }
 
     PredictiveBackHandler(
-        enabled = state.targetState && onBack != null && !parentLeaving,
+        enabled = state.targetState && onBack != null,
         onEvent = { event ->
             pendingReset.cancel()
             val starting = !gestureInProgress
@@ -499,7 +499,10 @@ private class CachedScrubCardShape {
     }
 }
 
-private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
+internal fun Modifier.swallowPointerWhen(enabled: Boolean): Modifier =
+    pointerInput(enabled) { if (enabled) swallowAll() }
+
+internal suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
     while (true) {
         awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }

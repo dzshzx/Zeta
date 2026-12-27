@@ -13,22 +13,17 @@ import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.UriHandler
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
@@ -39,6 +34,8 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.ui.app.ZetaWindowRoot
+import com.dzshzx.zeta.ui.components.BackGestureInterruptionEffect
+import com.dzshzx.zeta.ui.components.clampBackProgress
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 
 /**
@@ -224,9 +221,6 @@ private class OverlayBackTracker {
     }
 }
 
-private fun clampOverlayBackProgress(value: Float): Float =
-    if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
-
 internal fun overlayBackAnimationCallback(
     onProgress: (Float) -> Unit,
     onCancel: () -> Unit,
@@ -234,11 +228,11 @@ internal fun overlayBackAnimationCallback(
 ): OnBackAnimationCallback =
     object : OnBackAnimationCallback {
         override fun onBackStarted(backEvent: BackEvent) {
-            onProgress(clampOverlayBackProgress(backEvent.progress))
+            onProgress(clampBackProgress(backEvent.progress))
         }
 
         override fun onBackProgressed(backEvent: BackEvent) {
-            onProgress(clampOverlayBackProgress(backEvent.progress))
+            onProgress(clampBackProgress(backEvent.progress))
         }
 
         override fun onBackCancelled() {
@@ -262,62 +256,31 @@ internal fun OverlayBackHandler(
     onCancel: () -> Unit = {},
     onBack: () -> Unit,
 ) {
+    if (!enabled) return
     val view = LocalView.current
     val overrideDispatcher = LocalOverlayBackDispatcher.current
-    val latestEnabled by rememberUpdatedState(enabled)
     val progress by rememberUpdatedState(onProgress)
     val cancel by rememberUpdatedState(onCancel)
     val back by rememberUpdatedState(onBack)
     val tracker = remember { OverlayBackTracker() }
-    if (enabled) {
-        val windowInfo = LocalWindowInfo.current
-        LaunchedEffect(windowInfo) {
-            snapshotFlow { windowInfo.isWindowFocused }
-                .collect { focused ->
-                    if (!focused && latestEnabled) {
-                        tracker.cancelIfActive(cancel)
-                    }
-                }
-        }
-        val lifecycleOwner = LocalLifecycleOwner.current
-        DisposableEffect(lifecycleOwner) {
-            val observer = LifecycleEventObserver { _, event ->
-                if (
-                    (event == Lifecycle.Event.ON_PAUSE ||
-                        event == Lifecycle.Event.ON_STOP ||
-                        event == Lifecycle.Event.ON_DESTROY) && latestEnabled
-                ) {
-                    tracker.cancelIfActive(cancel)
-                }
-            }
-            lifecycleOwner.lifecycle.addObserver(observer)
-            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-        }
-    }
-    DisposableEffect(view, overrideDispatcher, enabled) {
-        if (!enabled) {
-            tracker.reset()
-            return@DisposableEffect onDispose {}
-        }
+    BackGestureInterruptionEffect(enabled = true) { tracker.cancelIfActive(cancel) }
+    DisposableEffect(view, overrideDispatcher) {
         var active = true
         val dispatcher = overrideDispatcher ?: view.findOnBackInvokedDispatcher()
         val callback =
             overlayBackAnimationCallback(
                 onProgress = { value ->
-                    if (!active || !latestEnabled) return@overlayBackAnimationCallback
+                    if (!active) return@overlayBackAnimationCallback
                     tracker.inProgress = true
                     progress(value)
                 },
                 onCancel = {
-                    if (!active || !latestEnabled) {
-                        tracker.reset()
-                        return@overlayBackAnimationCallback
-                    }
+                    if (!active) return@overlayBackAnimationCallback
                     tracker.cancelIfActive(cancel)
                 },
                 onBack = {
+                    if (!active) return@overlayBackAnimationCallback
                     tracker.reset()
-                    if (!active || !latestEnabled) return@overlayBackAnimationCallback
                     back()
                 },
             )

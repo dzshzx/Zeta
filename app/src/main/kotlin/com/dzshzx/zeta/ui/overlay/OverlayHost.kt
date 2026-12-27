@@ -1018,15 +1018,17 @@ object OverlayHost {
         val height =
             if (compactForm == WindowForm.EdgePeek) px(heightDp)
             else maxOf(px(heightDp), contentHeightPx + windowBleedV)
-        var flags = lp.flags
-        flags = flags.with(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, !state.inputMode)
-        flags =
-            flags.with(
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
-                state.yielded || state.materializing || !state.shown,
-            )
-        flags =
-            flags.with(WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH, state.windowExpanded)
+        val flags =
+            lp.flags
+                .withWindowFlag(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, !state.inputMode)
+                .withWindowFlag(
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                    state.yielded || state.materializing || !state.shown,
+                )
+                .withWindowFlag(
+                    WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                    state.windowExpanded,
+                )
         // 拖着、正滑向停靠处时位置归它们管；拖曳期间若虚拟屏变化则实时同步尺寸与锚点
         val activeDrag = drag
         val at =
@@ -1061,8 +1063,6 @@ object OverlayHost {
         publishBounds()
         updateGestureExclusion()
     }
-
-    private fun Int.with(flag: Int, on: Boolean) = if (on) this or flag else this and flag.inv()
 
     /** 胶囊窗口在屏上的范围（整个窗口：透明的部分也吞触摸）；没显示、在放大动画里时为 null。可见态边沿由 PlatformCoordinator 触发焦点同步。 */
     private fun publishBounds() {
@@ -1620,15 +1620,12 @@ object OverlayHost {
                 clearTransientMotion(bumpDragReset = false)
                 if (waitMorphShrink) {
                     pendingShrink = true
-                    morphSettled = false
-                    applyWindow()
                     main.postDelayed(
                         shrinkFallback,
                         scaledPlatformDelayMs(DragCancelShrinkFallbackMs),
                     )
-                } else {
-                    applyWindow()
                 }
+                applyWindow()
                 syncAutoDock()
             }
 

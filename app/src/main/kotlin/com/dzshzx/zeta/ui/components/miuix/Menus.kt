@@ -86,6 +86,7 @@ import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
@@ -413,9 +414,7 @@ private fun AnchoredPopupOverlay(
 
     val hostVisible = remember { mutableStateOf(true) }
     val progress = remember { Animatable(if (startExpanded) 1f else 0f) }
-    val latestShow by rememberUpdatedState(show)
-    val latestDismiss by rememberUpdatedState(onDismissRequest)
-    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
+    val guardedDismiss = rememberGuardedAction(show, onDismissRequest)
     val latestDismissFinished by rememberUpdatedState(onDismissFinished)
     val latestAnchorBounds by rememberUpdatedState(anchorBounds)
     val latestBottomMarginState = rememberUpdatedState(bottomMarginPx)
@@ -456,11 +455,9 @@ private fun AnchoredPopupOverlay(
         BackHandler(enabled = show) { guardedDismiss() }
         var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
         Box(
-            Modifier.fillMaxSize()
-                .pointerInput(show) { if (!show) swallowAll() }
-                .onGloballyPositioned { coords ->
-                    if (coords.isAttached) overlayOrigin = coords.positionInWindow()
-                },
+            Modifier.fillMaxSize().swallowPointerWhen(!show).onGloballyPositioned { coords ->
+                if (coords.isAttached) overlayOrigin = coords.positionInWindow()
+            },
         ) {
             if (enableWindowDim) {
                 Box(

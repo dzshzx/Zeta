@@ -36,7 +36,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -167,8 +166,9 @@ fun SubagentScreen(
         onDispose { conversation.clearSubagent(toolUseId) }
     }
     var nested by remember(conversationKey, toolUseId) { mutableStateOf<String?>(null) }
-    var nestedOccludes by remember(conversationKey, toolUseId) { mutableStateOf(false) }
-    var nestedVisible by remember(conversationKey, toolUseId) { mutableStateOf(false) }
+    val nestedTransition = remember(conversationKey, toolUseId) { MutableTransitionState(false) }
+    nestedTransition.targetState = nested != null
+    val nestedScrubbing = remember(conversationKey, toolUseId) { mutableStateOf(false) }
     val parentAncestors = LocalSubagentAncestors.current
     var selfAliases by remember(conversation, toolUseId) { mutableStateOf<Set<String>>(emptySet()) }
     val ancestorsForNested =
@@ -206,10 +206,15 @@ fun SubagentScreen(
                 ) {
                     ProvidePageOcclusion(
                         occluded = {
-                            filePreview.occludesUnderlying || (nested != null && nestedOccludes)
+                            filePreview.occludesUnderlying ||
+                                (nested != null &&
+                                    nestedTransition.isSettledVisible &&
+                                    !nestedScrubbing.value)
                         },
                         isolateNavigation = {
-                            filePreview.hasVisibleOverlay || nested != null || nestedVisible
+                            filePreview.hasVisibleOverlay ||
+                                nested != null ||
+                                nestedTransition.isVisibleOrTransitioning
                         },
                     ) {
                         val log =
@@ -241,14 +246,6 @@ fun SubagentScreen(
                         SideEffect {
                             if (selfAliases != resolvedAliases) selfAliases = resolvedAliases
                         }
-                        val openAncestors =
-                            remember(parentAncestors, toolUseId, resolvedAliases) {
-                                buildSet {
-                                    addAll(parentAncestors)
-                                    if (toolUseId.isNotBlank()) add(toolUseId)
-                                    addAll(resolvedAliases)
-                                }
-                            }
                         val canStopTask = whileStarted {
                             task != null && conversation.canStopSubagent(task.id, task.toolUseId)
                         }
@@ -305,11 +302,10 @@ fun SubagentScreen(
                                 if (
                                     nested == null &&
                                         targetId.isNotBlank() &&
-                                        targetId !in openAncestors
+                                        targetId != toolUseId &&
+                                        targetId !in parentAncestors &&
+                                        targetId !in resolvedAliases
                                 ) {
-                                    if (selfAliases != resolvedAliases) {
-                                        selfAliases = resolvedAliases
-                                    }
                                     nested = targetId
                                 }
                             },
@@ -360,8 +356,14 @@ fun SubagentScreen(
                         )
                     }
                     ProvidePageOcclusion(
-                        occluded = { nested != null && nestedOccludes },
-                        isolateNavigation = { nested != null || nestedVisible },
+                        occluded = {
+                            nested != null &&
+                                nestedTransition.isSettledVisible &&
+                                !nestedScrubbing.value
+                        },
+                        isolateNavigation = {
+                            nested != null || nestedTransition.isVisibleOrTransitioning
+                        },
                     ) {
                         FilePreviewOverlays(filePreview)
                     }
@@ -374,10 +376,8 @@ fun SubagentScreen(
                 agentId = nested,
                 onBack = { nested = null },
                 onOpenConversation = onOpenConversation,
-                onStateChange = { occludes, visible ->
-                    nestedOccludes = occludes
-                    nestedVisible = visible
-                },
+                state = nestedTransition,
+                onBackScrubChange = { nestedScrubbing.value = it },
             )
         }
     }
@@ -390,30 +390,15 @@ internal fun SubagentOverlay(
     agentId: String?,
     onBack: () -> Unit,
     onOpenConversation: ((String) -> Unit)?,
-    onStateChange: ((occludes: Boolean, visible: Boolean) -> Unit)? = null,
+    state: MutableTransitionState<Boolean> = remember { MutableTransitionState(agentId != null) },
+    onBackScrubChange: ((Boolean) -> Unit)? = null,
 ) {
-    val transition = remember { MutableTransitionState(agentId != null) }
-    transition.targetState = agentId != null
-    val shown = rememberRetainedWhile(agentId, keepWhenNull = transition.isVisibleOrTransitioning)
-    var scrubbing by remember { mutableStateOf(false) }
-    val occludes = agentId != null && transition.isSettledVisible && !scrubbing
-    val visible = agentId != null || transition.isVisibleOrTransitioning
-    val latestVisible by rememberUpdatedState(visible)
-    val latestOnStateChange by rememberUpdatedState(onStateChange)
-    SideEffect { latestOnStateChange?.invoke(occludes, visible) }
-    DisposableEffect(Unit) { onDispose { latestOnStateChange?.invoke(false, false) } }
+    state.targetState = agentId != null
+    val shown = rememberRetainedWhile(agentId, keepWhenNull = state.isVisibleOrTransitioning)
     SlideInPage(
-        state = transition,
+        state = state,
         onBack = onBack,
-        onBackScrubChange = { active ->
-            scrubbing = active
-            if (active) {
-                latestOnStateChange?.invoke(
-                    false,
-                    latestVisible || transition.isVisibleOrTransitioning,
-                )
-            }
-        },
+        onBackScrubChange = onBackScrubChange,
     ) {
         shown?.let { id ->
             key(conversationKey, id) {

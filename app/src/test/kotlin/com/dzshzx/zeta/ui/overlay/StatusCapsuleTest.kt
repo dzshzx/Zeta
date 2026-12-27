@@ -24,7 +24,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
@@ -705,12 +704,7 @@ class StatusCapsuleTest : ComposeUiTest() {
     @Test
     fun supplementInputPreservesDraftOnFocusLossAndClearsOnCancel() {
         Fixtures.readyRuntime(app)
-        var focused by mutableStateOf(true)
-        val fakeWindowInfo =
-            object : WindowInfo {
-                override val isWindowFocused: Boolean
-                    get() = focused
-            }
+        val fakeWindowInfo = FakeWindowInfo()
         val state =
             CapsuleState().apply {
                 focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
@@ -737,13 +731,13 @@ class StatusCapsuleTest : ComposeUiTest() {
         compose.waitForIdle()
 
         // 窗口失焦退出输入态，但不得清空未发出的草稿
-        compose.runOnUiThread { focused = false }
+        compose.runOnUiThread { fakeWindowInfo.isWindowFocused = false }
         advanceUi(200)
         assertEquals(false, state.inputMode)
 
         // 再次进入补充输入时，先前输入的草稿应完整保留
         compose.runOnUiThread {
-            focused = true
+            fakeWindowInfo.isWindowFocused = true
             state.inputMode = true
         }
         advanceUi(300)
@@ -761,12 +755,7 @@ class StatusCapsuleTest : ComposeUiTest() {
     @Test
     fun supplementBlurWithin80msAllowsSendAndCancelWithoutRestartingDelayAndPreventsDoubleSend() {
         Fixtures.readyRuntime(app)
-        var focused by mutableStateOf(true)
-        val fakeWindowInfo =
-            object : WindowInfo {
-                override val isWindowFocused: Boolean
-                    get() = focused
-            }
+        val fakeWindowInfo = FakeWindowInfo()
         val sent = mutableListOf<String>()
         val focus =
             object :
@@ -807,7 +796,7 @@ class StatusCapsuleTest : ComposeUiTest() {
         compose.waitForIdle()
 
         // 路径 A：失焦启动 80ms 退场窗口后，窗口内点发送必须生效且防双击重发，同时不重开第二个 delay(80)
-        compose.runOnUiThread { focused = false }
+        compose.runOnUiThread { fakeWindowInfo.isWindowFocused = false }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(16)
         compose.waitForIdle()
@@ -836,14 +825,14 @@ class StatusCapsuleTest : ComposeUiTest() {
 
         // 路径 B：失焦启动 80ms 窗口后，窗口内点取消必须清空草稿且同样不重开第二个 delay(80)
         compose.runOnUiThread {
-            focused = true
+            fakeWindowInfo.isWindowFocused = true
             state.inputMode = true
         }
         advanceUi(300)
         compose.onNode(hasSetTextAction()).performTextInput("失焦窗口内取消")
         compose.waitForIdle()
 
-        compose.runOnUiThread { focused = false }
+        compose.runOnUiThread { fakeWindowInfo.isWindowFocused = false }
         compose.waitForIdle()
         compose.mainClock.advanceTimeBy(20)
         compose.waitForIdle()
@@ -860,7 +849,7 @@ class StatusCapsuleTest : ComposeUiTest() {
         assertEquals("点取消后也不应存在第二个 delay(80)", 2, clearInputModeCount)
 
         compose.runOnUiThread {
-            focused = true
+            fakeWindowInfo.isWindowFocused = true
             state.inputMode = true
         }
         advanceUi(300)
@@ -871,12 +860,7 @@ class StatusCapsuleTest : ComposeUiTest() {
     fun supplementInputDisablesOverlayBackHandlerWhileLeaving() {
         Fixtures.readyRuntime(app)
         val dispatcher = FakeOverlayBackDispatcher(cancelOnUnregister = true)
-        var focused by mutableStateOf(true)
-        val fakeWindowInfo =
-            object : WindowInfo {
-                override val isWindowFocused: Boolean
-                    get() = focused
-            }
+        val fakeWindowInfo = FakeWindowInfo()
         val state =
             CapsuleState().apply {
                 focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "执行中", thought = "")
@@ -922,7 +906,7 @@ class StatusCapsuleTest : ComposeUiTest() {
 
         // 重新进入补充输入，手势拖动中点击取消也应立即禁用注销 OverlayBackHandler
         compose.runOnUiThread {
-            focused = true
+            fakeWindowInfo.isWindowFocused = true
             state.inputMode = true
         }
         advanceUi(300)

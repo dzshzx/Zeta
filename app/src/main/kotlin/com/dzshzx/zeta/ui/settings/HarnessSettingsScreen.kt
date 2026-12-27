@@ -1,28 +1,20 @@
 package com.dzshzx.zeta.ui.settings
 
-import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.rememberUpdatedState
 import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.SlideInSubPageHost
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
-import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.isSettledVisible
-import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
+import com.dzshzx.zeta.ui.components.LocalPageLeaving
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.setup.AgyHooksScreen
 import com.dzshzx.zeta.ui.setup.AgyPluginsScreen
 import com.dzshzx.zeta.ui.setup.AgySettingsScreen
@@ -64,24 +56,20 @@ internal fun HarnessSettingsScreen(
     val resolvedHarness = Harnesses.resolveOrDefault(harness)
     val desc = deviceSettings.harnessDescription(backend, resolvedHarness)
     val caps = desc.caps
-    val pageTransition = remember(backend, resolvedHarness) { MutableTransitionState(page != null) }
-    pageTransition.targetState = page != null
-    var pageScrubbing by remember(backend, resolvedHarness) { mutableStateOf(false) }
-    val retainedPage =
-        rememberRetainedWhile(
-            value = page,
-            keepWhenNull = pageTransition.isVisibleOrTransitioning,
-        )
-    val openSubPage: (HarnessPage) -> Unit = { target -> if (page == null) onOpen(target) }
-    val closeSubPage: () -> Unit = { onOpen(null) }
+    val latestPage by rememberUpdatedState(page)
+    val latestLeaving by rememberUpdatedState(LocalPageLeaving.current)
+    val latestOnOpen by rememberUpdatedState(onOpen)
+    val openSubPage: (HarnessPage) -> Unit = remember {
+        { target -> if (!latestLeaving && latestPage == null) latestOnOpen(target) }
+    }
     LaunchedEffect(backend, resolvedHarness, ready) {
         if (ready) deviceSettings.refreshHarnessDefaults(backend, resolvedHarness)
     }
-    Box(Modifier.fillMaxSize()) {
-        ProvidePageOcclusion(
-            occluded = { page != null && pageTransition.isSettledVisible && !pageScrubbing },
-            isolateNavigation = { page != null || pageTransition.isVisibleOrTransitioning },
-        ) {
+    SlideInSubPageHost(
+        page = { page },
+        onClose = { if (page == it) onOpen(null) },
+        stackKey = backend to resolvedHarness,
+        base = {
             MiuixPage(title = desc.title, onBack = onBack) {
                 item(key = "account-cli") {
                     accountAndCliGroup(
@@ -103,23 +91,17 @@ internal fun HarnessSettingsScreen(
                     hostConfigGroup(backend, resolvedHarness, ready, openSubPage)
                 }
             }
-        }
-        SlideInPage(
-            state = pageTransition,
-            onBack = closeSubPage,
-            onBackScrubChange = { pageScrubbing = it },
-        ) {
-            retainedPage?.let { shown ->
-                HarnessSubPage(
-                    backend = backend,
-                    harness = resolvedHarness,
-                    shown = shown,
-                    close = closeSubPage,
-                    onOpenSetup = onOpenSetup,
-                )
-            }
-        }
-    }
+        },
+        overlay = { shown, close ->
+            HarnessSubPage(
+                backend = backend,
+                harness = resolvedHarness,
+                shown = shown,
+                close = close,
+                onOpenSetup = onOpenSetup,
+            )
+        },
+    )
 }
 
 @Composable

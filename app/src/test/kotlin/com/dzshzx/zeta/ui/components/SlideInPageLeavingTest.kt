@@ -27,14 +27,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
+import com.dzshzx.zeta.ui.advanceUi
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.createTestNavInput
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -86,14 +85,6 @@ class SlideInPageLeavingTest {
         compose.waitForIdle()
     }
 
-    private fun step(ms: Long = 16L) {
-        compose.waitForIdle()
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        compose.mainClock.advanceTimeBy(ms)
-        Shadows.shadowOf(Looper.getMainLooper()).idle()
-        compose.waitForIdle()
-    }
-
     @Test
     fun tapsDuringTheExitDoNothing() {
         show()
@@ -136,13 +127,7 @@ class SlideInPageLeavingTest {
 
     @Test
     fun freshTouchPassivelySelfHealsStuckPredictiveBackWithoutSwallowingClick() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         var scrubbing = false
         val pageState = MutableTransitionState(true)
         compose.setContent {
@@ -182,13 +167,7 @@ class SlideInPageLeavingTest {
 
     @Test
     fun bidirectionalPredictiveBackShiftsWithFingerAndStaysInsideViewport() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         val pageState = MutableTransitionState(true)
         compose.setContent {
             ZetaTheme {
@@ -324,13 +303,7 @@ class SlideInPageLeavingTest {
 
     @Test
     fun predictiveBackDuringEnterDoesNotFlashScrubCardAndStillCloses() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         val pageState = MutableTransitionState(false)
         val scrubEvents = mutableListOf<Boolean>()
         var backCalls = 0
@@ -351,12 +324,12 @@ class SlideInPageLeavingTest {
                 }
             }
         }
-        step(16)
+        compose.advanceUi(16)
         val root = compose.onRoot().getUnclippedBoundsInRoot()
 
         // 开始进场动画并在尚未落定（currentState == false）时发起预测性返回
         compose.runOnUiThread { pageState.targetState = true }
-        step(32)
+        compose.advanceUi(32)
         assertFalse("进场动画中段 currentState 应仍为 false", pageState.currentState)
         assertTrue("进场动画中段 targetState 应为 true", pageState.targetState)
         compose.onNodeWithTag("content").assertExists()
@@ -369,7 +342,7 @@ class SlideInPageLeavingTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.7f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
 
         val duringEnter = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue(
@@ -384,14 +357,14 @@ class SlideInPageLeavingTest {
         )
 
         // 即使进场动画在手势中途落定，起点锁存的 scrubAllowed=false 仍应保持不闪出缩卡
-        step(600)
+        compose.advanceUi(600)
         assertTrue("进场动画现已落定", pageState.currentState)
         compose.runOnUiThread {
             input.backProgressed(
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.85f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         val afterEnterSettledMidGesture =
             compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue("同一手势中途落定也不得突变为缩卡：events=$scrubEvents", scrubEvents.none { it })
@@ -404,13 +377,13 @@ class SlideInPageLeavingTest {
 
         // 提交手势仍可正常触发 onBack 关闭页面
         compose.runOnUiThread { input.backCompleted() }
-        step(16)
+        compose.advanceUi(16)
         assertEquals("进场中提交返回手势仍须触发 onBack", 1, backCalls)
         assertFalse("onBack 应已将页面切为退场", pageState.targetState)
 
         // 正向对照：重开并等待进场完全落定后，新一轮手势应正常触发缩卡与 onBackScrubChange(true)
         compose.runOnUiThread { pageState.targetState = true }
-        step(600)
+        compose.advanceUi(600)
         assertTrue("重开后进场应已落定", pageState.currentState)
         compose.runOnUiThread {
             input.backStarted(
@@ -420,7 +393,7 @@ class SlideInPageLeavingTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.7f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         val settledSwipe = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue("落定后新一轮手势应触发 onBackScrubChange(true)：events=$scrubEvents", scrubEvents.last())
         assertTrue(
@@ -428,18 +401,12 @@ class SlideInPageLeavingTest {
             settledSwipe.top > root.top + 5.dp,
         )
         compose.runOnUiThread { input.backCancelled() }
-        step(600)
+        compose.advanceUi(600)
     }
 
     @Test
     fun reopenMidExitReboundsSmoothlyAndNextNormalCloseExitsRight() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         val pageState = MutableTransitionState(true)
         var scrubbing = false
         compose.mainClock.autoAdvance = false
@@ -456,7 +423,7 @@ class SlideInPageLeavingTest {
                 }
             }
         }
-        step(16)
+        compose.advanceUi(16)
         val idle = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
 
         // 1. 右缘预测性返回提交：卡片左滑退场
@@ -468,7 +435,7 @@ class SlideInPageLeavingTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.8f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         val scrubBounds = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue("右缘拖曳后应进入缩放态", scrubbing)
         assertTrue(
@@ -476,7 +443,7 @@ class SlideInPageLeavingTest {
             scrubBounds.top > idle.top + 10.dp,
         )
         compose.runOnUiThread { input.backCompleted() }
-        step(48)
+        compose.advanceUi(48)
         assertFalse(pageState.targetState)
         val exitingLeft = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue(
@@ -486,7 +453,7 @@ class SlideInPageLeavingTest {
 
         // 2. 退场中途重开：应通过弹簧平滑回弹（首帧仍处于缩放态而非瞬移满屏）
         compose.runOnUiThread { pageState.targetState = true }
-        step(16)
+        compose.advanceUi(16)
         val reopenFirstFrame = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue("退场中途重开首帧应仍处于平滑回弹中", scrubbing)
         assertTrue(
@@ -496,7 +463,7 @@ class SlideInPageLeavingTest {
 
         // 3. 在回弹尚未完全归零时立刻点普通关闭：必须向右退场，不得残留上次右缘手势的左滑方向
         compose.runOnUiThread { pageState.targetState = false }
-        step(120)
+        compose.advanceUi(120)
         val normalCloseMidRebound = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue(
             "重开回弹中点普通关闭应向右滑出而非残留左滑：idle.left=${idle.left} actual.left=${normalCloseMidRebound.left}",
@@ -505,30 +472,24 @@ class SlideInPageLeavingTest {
 
         // 4. 退场中途再次重开并等回弹彻底归位后，再点普通关闭也必须向右滑出
         compose.runOnUiThread { pageState.targetState = true }
-        step(600)
+        compose.advanceUi(600)
         assertFalse("回弹归位后 scrubbing 应为 false", scrubbing)
         val settledAfterReopen = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertEquals(idle.top.value, settledAfterReopen.top.value, 0.5f)
 
         compose.runOnUiThread { pageState.targetState = false }
-        step(96)
+        compose.advanceUi(96)
         val normalCloseAfterSettle = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue(
             "回弹归位后普通关闭应向右滑出：idle.left=${idle.left} actual.left=${normalCloseAfterSettle.left}",
             normalCloseAfterSettle.left > idle.left,
         )
-        step(500)
+        compose.advanceUi(500)
     }
 
     @Test
     fun externalCloseAndClearingOnBackDuringExitDoNotFightExitPosture() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         val pageState = MutableTransitionState(true)
         var hasOnBack by mutableStateOf(true)
         compose.mainClock.autoAdvance = false
@@ -544,7 +505,7 @@ class SlideInPageLeavingTest {
                 }
             }
         }
-        step(16)
+        compose.advanceUi(16)
         val idle = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
 
         // 场景 A：手势取消触发 settleToZero 回弹中段被外部关闭 -> back.cancel() 立即停掉回弹，退场姿态不反向撑回满屏
@@ -556,9 +517,9 @@ class SlideInPageLeavingTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.85f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         compose.runOnUiThread { input.backCancelled() }
-        step(16)
+        compose.advanceUi(16)
         val topAfterCancel = compose.onNodeWithTag("content").getUnclippedBoundsInRoot().top
         assertTrue(
             "取消后首帧仍应处于缩放态：top=$topAfterCancel idle.top=${idle.top}",
@@ -566,13 +527,13 @@ class SlideInPageLeavingTest {
         )
 
         compose.runOnUiThread { pageState.targetState = false }
-        step(16)
+        compose.advanceUi(16)
         val topAtExitStart = compose.onNodeWithTag("content").getUnclippedBoundsInRoot().top
         assertTrue(
             "外部关闭瞬间应停留在缩放态：top=$topAtExitStart idle.top=${idle.top}",
             topAtExitStart > idle.top + 5.dp,
         )
-        step(96)
+        compose.advanceUi(96)
         val topDuringExitAfterCancel =
             compose.onNodeWithTag("content").getUnclippedBoundsInRoot().top
         assertEquals(
@@ -584,7 +545,7 @@ class SlideInPageLeavingTest {
 
         // 重开并稳定，进入场景 B：手势退场中段再把 onBack 置空 -> LaunchedEffect(onBack == null) 守卫不反向回弹
         compose.runOnUiThread { pageState.targetState = true }
-        step(600)
+        compose.advanceUi(600)
         assertEquals(
             idle.top.value,
             compose.onNodeWithTag("content").getUnclippedBoundsInRoot().top.value,
@@ -599,7 +560,7 @@ class SlideInPageLeavingTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.8f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         val topAtScrub = compose.onNodeWithTag("content").getUnclippedBoundsInRoot().top
         assertTrue(
             "二轮手势应处于缩放态：top=$topAtScrub idle.top=${idle.top}",
@@ -607,9 +568,9 @@ class SlideInPageLeavingTest {
         )
 
         compose.runOnUiThread { pageState.targetState = false }
-        step(16)
+        compose.advanceUi(16)
         compose.runOnUiThread { hasOnBack = false }
-        step(96)
+        compose.advanceUi(96)
         val topDuringExitWithNullOnBack =
             compose.onNodeWithTag("content").getUnclippedBoundsInRoot().top
         assertEquals(
@@ -618,7 +579,7 @@ class SlideInPageLeavingTest {
             topDuringExitWithNullOnBack.value,
             0.5f,
         )
-        step(500)
+        compose.advanceUi(500)
     }
 
     @Test
@@ -636,48 +597,42 @@ class SlideInPageLeavingTest {
                 }
             }
         }
-        step(16)
+        compose.advanceUi(16)
 
         // 打开时子 BackHandler 正常接管返回键
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(16)
+        compose.advanceUi(16)
         assertEquals(1, childBacks)
         assertEquals(0, outerBacks)
 
         // 退场期间：子 BackHandler 立刻断电，同时 SlideInPage 退场守门吸收返回不穿透到外层
         compose.runOnUiThread { pageState.targetState = false }
-        step(32)
+        compose.advanceUi(32)
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(16)
+        compose.advanceUi(16)
         assertEquals("退场期子 BackHandler 必须断电", 1, childBacks)
         assertEquals("退场期外层 BackHandler 不得被穿透", 0, outerBacks)
 
         // 退场中途重开：子 BackHandler 立即恢复接管
         compose.runOnUiThread { pageState.targetState = true }
-        step(32)
+        compose.advanceUi(32)
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(16)
+        compose.advanceUi(16)
         assertEquals("退场中途重开后子 BackHandler 应恢复生效", 2, childBacks)
         assertEquals(0, outerBacks)
 
         // 彻底退场结束后，返回键交还外层
         compose.runOnUiThread { pageState.targetState = false }
-        step(600)
+        compose.advanceUi(600)
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(16)
+        compose.advanceUi(16)
         assertEquals(2, childBacks)
         assertEquals("彻底退场结束后外层应恢复收到返回键", 1, outerBacks)
     }
 
     @Test
     fun navigationIsolationMidPredictiveBackResetsScrubCardDirectionAndCallback() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         val pageState = MutableTransitionState(true)
         var isolated by mutableStateOf(false)
         val scrubEvents = mutableListOf<Boolean>()
@@ -700,7 +655,7 @@ class SlideInPageLeavingTest {
                 }
             }
         }
-        step(16)
+        compose.advanceUi(16)
         val idle = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertFalse(contentIsolated)
         assertFalse(scrubEvents.last())
@@ -714,7 +669,7 @@ class SlideInPageLeavingTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.6f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         val scrubbed = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue("拖到 0.6f 应上报 scrubbing=true：events=$scrubEvents", scrubEvents.last())
         assertTrue(
@@ -724,9 +679,9 @@ class SlideInPageLeavingTest {
 
         // 2. 手势中途外部置 LocalPageNavigationIsolated = true（模拟上层压页，BackHandler 不派发 onCancel）
         compose.runOnUiThread { isolated = true }
-        step(16)
+        compose.advanceUi(16)
         assertTrue("外部导航隔离须向内容透传 LocalPageNavigationIsolated", contentIsolated)
-        step(600)
+        compose.advanceUi(600)
         val afterIsolation = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertEquals(
             "外部导航隔离后应取消缩卡回弹至满屏",
@@ -739,33 +694,27 @@ class SlideInPageLeavingTest {
             scrubEvents.last(),
         )
         compose.runOnUiThread { input.backCancelled() }
-        step(16)
+        compose.advanceUi(16)
 
         // 3. 解除隔离后普通关闭：必须向右滑出（scrubbedSinceOpen 已清除，不得残留左滑方向）
         compose.runOnUiThread { isolated = false }
-        step(16)
+        compose.advanceUi(16)
         assertFalse("解除隔离后内容应恢复非隔离态", contentIsolated)
 
         compose.runOnUiThread { pageState.targetState = false }
-        step(96)
+        compose.advanceUi(96)
         val normalClose = compose.onNodeWithTag("content").getUnclippedBoundsInRoot()
         assertTrue(
             "隔离复位后普通关闭应向右滑出而非左滑：idle.left=${idle.left} actual.left=${normalClose.left}",
             normalClose.left > idle.left,
         )
         assertTrue("退场期间 SlideInPage 内部须向内容下传 LocalPageNavigationIsolated=true", contentIsolated)
-        step(500)
+        compose.advanceUi(500)
     }
 
     @Test
     fun nestedChildSlideInPageFreezesOnParentLeavingAndReboundsSmoothlyOnReopen() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         val parentState = MutableTransitionState(true)
         val childState = MutableTransitionState(true)
         val childScrubEvents = mutableListOf<Boolean>()
@@ -794,7 +743,7 @@ class SlideInPageLeavingTest {
                 }
             }
         }
-        step(16)
+        compose.advanceUi(16)
         val idleParent = compose.onNodeWithTag("parent").getUnclippedBoundsInRoot()
         val idleChild = compose.onNodeWithTag("child").getUnclippedBoundsInRoot()
         assertFalse(childSawLeaving)
@@ -809,7 +758,7 @@ class SlideInPageLeavingTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.6f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         val scrubbedChild = compose.onNodeWithTag("child").getUnclippedBoundsInRoot()
         assertTrue("子页拖到 0.6f 应上报 scrubbing=true：events=$childScrubEvents", childScrubEvents.last())
         assertTrue(
@@ -825,7 +774,7 @@ class SlideInPageLeavingTest {
 
         // 2. 父页开始退场（LocalPageLeaving = true）：子卡冻结当前缩进姿态随父页滑出，不反向撑回满屏
         compose.runOnUiThread { parentState.targetState = false }
-        step(16)
+        compose.advanceUi(16)
         assertTrue("父页退场时子页须收到 LocalPageLeaving=true", childSawLeaving)
         assertTrue("父页退场时子页须收到 LocalPageNavigationIsolated=true", childSawNavIsolated)
         val topAtParentExitStart = compose.onNodeWithTag("child").getUnclippedBoundsInRoot().top
@@ -836,7 +785,7 @@ class SlideInPageLeavingTest {
             0.5f,
         )
         compose.runOnUiThread { input.backCancelled() }
-        step(64)
+        compose.advanceUi(64)
         val parentMidExit = compose.onNodeWithTag("parent").getUnclippedBoundsInRoot()
         val childMidParentExit = compose.onNodeWithTag("child").getUnclippedBoundsInRoot()
         assertTrue(
@@ -853,7 +802,7 @@ class SlideInPageLeavingTest {
 
         // 3. 父页退场中途重开：子卡先平滑回弹（首帧仍缩卡、中段回弹、最终归零并上报 false）
         compose.runOnUiThread { parentState.targetState = true }
-        step(16)
+        compose.advanceUi(16)
         assertFalse("父页重开后子页 LocalPageLeaving 应恢复 false", childSawLeaving)
         assertFalse("父页重开后子页 LocalPageNavigationIsolated 应恢复 false", childSawNavIsolated)
         val childReopenFirstFrame = compose.onNodeWithTag("child").getUnclippedBoundsInRoot()
@@ -862,14 +811,14 @@ class SlideInPageLeavingTest {
             "父页重开不得单帧瞬移回满屏：firstFrame.top=${childReopenFirstFrame.top} idle.top=${idleChild.top}",
             childReopenFirstFrame.top > idleChild.top + 5.dp,
         )
-        step(64)
+        compose.advanceUi(64)
         val childMidRebound = compose.onNodeWithTag("child").getUnclippedBoundsInRoot()
         assertTrue(
             "父页重开中段子卡应向满屏平滑回弹：mid=${childMidRebound.top} frozen=${scrubbedChild.top}",
             childMidRebound.top < scrubbedChild.top - 2.dp &&
                 childMidRebound.top > idleChild.top + 2.dp,
         )
-        step(600)
+        compose.advanceUi(600)
         val childSettled = compose.onNodeWithTag("child").getUnclippedBoundsInRoot()
         assertEquals(
             "父页重开回弹结束后子卡应完全归零恢复满屏",
@@ -884,24 +833,18 @@ class SlideInPageLeavingTest {
 
         // 4. 恢复后子页普通关闭须向右滑出（scrubbedSinceOpen 已在父页退场时清除）
         compose.runOnUiThread { childState.targetState = false }
-        step(96)
+        compose.advanceUi(96)
         val childNormalClose = compose.onNodeWithTag("child").getUnclippedBoundsInRoot()
         assertTrue(
             "父页重开复位后子页普通关闭应向右滑出：idle.left=${idleChild.left} actual.left=${childNormalClose.left}",
             childNormalClose.left > idleChild.left,
         )
-        step(500)
+        compose.advanceUi(500)
     }
 
     @Test
     fun sameFrameLowProgressBackAlwaysPairsScrubChangeFalseWithoutLeaking() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         val pageState = MutableTransitionState(true)
         var closeOnBack = false
         val scrubEvents = mutableListOf<Boolean>()
@@ -923,7 +866,7 @@ class SlideInPageLeavingTest {
                 }
             }
         }
-        step(16)
+        compose.advanceUi(16)
         assertEquals(listOf(false), scrubEvents)
 
         fun startLowProgressBeforeRecomposition() {
@@ -943,8 +886,8 @@ class SlideInPageLeavingTest {
         startLowProgressBeforeRecomposition()
         compose.runOnUiThread { input.backCancelled() }
         assertEquals("同帧低进度取消须立即补发配对 false", listOf(true, false), scrubEvents)
-        step(16)
-        step(600)
+        compose.advanceUi(16)
+        compose.advanceUi(600)
         assertEquals("同帧低进度取消重组后不得重复上报或泄漏 true", listOf(true, false), scrubEvents)
 
         // 2. 同帧低进度 backStarted(0f) -> backCompleted()（onBack 未关页，如弹出未保存确认框）
@@ -958,8 +901,8 @@ class SlideInPageLeavingTest {
             eventsSnapshotInOnBack,
         )
         assertEquals("同帧低进度提交（未关页）须立即补发配对 false", listOf(true, false), scrubEvents)
-        step(16)
-        step(600)
+        compose.advanceUi(16)
+        compose.advanceUi(600)
         assertEquals("同帧低进度提交（未关页）重组后不得泄漏 true", listOf(true, false), scrubEvents)
 
         // 3. 同帧低进度 backStarted(0f) -> backCompleted()（onBack 关闭常驻 SlideInPage）
@@ -972,19 +915,19 @@ class SlideInPageLeavingTest {
             listOf(true, false),
             eventsSnapshotInOnBack,
         )
-        step(16)
-        step(600)
+        compose.advanceUi(16)
+        compose.advanceUi(600)
         assertFalse("页面应已完成退场", pageState.currentState)
         assertEquals("同帧低进度提交关页后不得永久泄漏 true", listOf(true, false), scrubEvents)
 
         // 4. 重开落定后：同帧低进度 backStarted(0f) -> 外部直接关闭（state.targetState = false）
         compose.runOnUiThread { pageState.targetState = true }
-        step(600)
+        compose.advanceUi(600)
         assertTrue("重开后应已落定显示", pageState.currentState)
         startLowProgressBeforeRecomposition()
         compose.runOnUiThread { pageState.targetState = false }
-        step(16)
-        step(600)
+        compose.advanceUi(16)
+        compose.advanceUi(600)
         assertFalse("外部关闭后页面应已完成退场", pageState.currentState)
         assertEquals("同帧低进度起手后外部关闭须收到配对 false 不泄漏 true", listOf(true, false), scrubEvents)
     }

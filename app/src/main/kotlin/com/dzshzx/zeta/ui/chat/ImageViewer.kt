@@ -83,6 +83,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.topBarScrim
+import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
@@ -139,11 +140,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
                 enter = fadeIn(ZetaMotion.EffectsStandard),
                 exit = fadeOut(ZetaMotion.EffectsStandard),
             ) {
-                Box(
-                    Modifier.fillMaxSize().pointerInput(leaving) {
-                        if (leaving) swallowAll()
-                    },
-                ) {
+                Box(Modifier.fillMaxSize().swallowPointerWhen(leaving)) {
                     Box(
                         Modifier.fillMaxSize()
                             .background(MiuixTheme.colorScheme.surface)
@@ -436,11 +433,5 @@ private fun PageDots(pager: PagerState, modifier: Modifier = Modifier) {
                     ),
             )
         }
-    }
-}
-
-private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
-    while (true) {
-        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }

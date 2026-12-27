@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.activity.ComponentDialog
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -57,7 +56,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.shadows.ShadowDialog
 
 class ArtifactsFlowTest : ComposeUiTest() {
     private val bridges = mutableListOf<HubBridge>()
@@ -169,7 +167,7 @@ class ArtifactsFlowTest : ComposeUiTest() {
             "implementation_plan.md",
             transport.calls("chat.artifact_read").single().params.str("name"),
         )
-        back()
+        pressDialogOrActivityBack()
         awaitMain(10_000) { !shown("ZETA-END", 1, substring = true) }
         assertTrue(shown(Strings.chatArtifactsTitle(), 1))
 
@@ -180,11 +178,11 @@ class ArtifactsFlowTest : ComposeUiTest() {
                 .isNotEmpty()
         }
         compose.onNodeWithText("mockup.png").performClick()
-        awaitMain(10_000) { viewerOpen() }
-        back()
-        awaitMain(10_000) { !viewerOpen() }
+        awaitMain(10_000) { isImageViewerOpen() }
+        pressDialogOrActivityBack()
+        awaitMain(10_000) { !isImageViewerOpen() }
         assertTrue(shown(Strings.chatArtifactsTitle(), 1))
-        back()
+        pressDialogOrActivityBack()
         awaitMain(10_000) { !shown(Strings.chatArtifactsTitle(), 1) }
         compose.onAllNodesWithText("trace.bin").assertCountEquals(0)
         compose.onNodeWithText("Artifacts ready.").assertExists()
@@ -358,7 +356,7 @@ class ArtifactsFlowTest : ComposeUiTest() {
         advanceUi(400)
 
         // 3. 返回关闭顶层远端预览后，本地 openDocument 恢复承载下载确认且依然单挂
-        back()
+        pressDialogOrActivityBack()
         awaitNodes(hasText("Remote Doc Body"), present = false)
         advanceUi(500)
         compose.runOnIdle {
@@ -372,7 +370,7 @@ class ArtifactsFlowTest : ComposeUiTest() {
         advanceUi(400)
 
         // 4. 返回关闭本地 openDocument 后，外层 ArtifactsPage 列表恢复承载下载确认且单挂
-        back()
+        pressDialogOrActivityBack()
         awaitNodes(hasText("Local Plan Body"), present = false)
         advanceUi(500)
         compose.onNodeWithText("trace.bin").performClick()
@@ -513,12 +511,12 @@ class ArtifactsFlowTest : ComposeUiTest() {
 
         // 多图查看器（viewingImage）仅隔离第一层导航，绝不标记遮挡（避免淡入淡出露黑）
         compose.onNodeWithText("mockup.png").performClick()
-        awaitUi { viewerOpen() }
+        awaitUi { isImageViewerOpen() }
         advanceUi(400)
         assertFalse("多图 viewingImage 不得遮挡底层 Artifacts 列表", listOccluded)
         assertTrue("多图 viewingImage 必须隔离底层 Artifacts 列表导航", listNavIsolated)
-        back()
-        awaitUi { !viewerOpen() }
+        pressDialogOrActivityBack()
+        awaitUi { !isImageViewerOpen() }
         advanceUi(400)
         assertFalse(listOccluded)
         assertFalse(listNavIsolated)
@@ -554,7 +552,7 @@ class ArtifactsFlowTest : ComposeUiTest() {
             armDocBack = true
         }
         advanceUi(200)
-        back()
+        pressDialogOrActivityBack()
         awaitNodes(hasText("Layer Three Body"), present = false)
         advanceUi(500)
         assertEquals(0, listBackHits)
@@ -571,18 +569,18 @@ class ArtifactsFlowTest : ComposeUiTest() {
         compose.runOnIdle {
             requireNotNull(docOpenFileLink).invoke(FileLinkTarget("/srv/photo.png"))
         }
-        awaitUi { viewerOpen() }
+        awaitUi { isImageViewerOpen() }
         advanceUi(400)
         assertFalse("filePreview.viewingImage 不得遮挡第二层 openDocument", docOccluded)
         assertTrue("filePreview.viewingImage 必须隔离第二层 openDocument 导航", docNavIsolated)
-        back()
-        awaitUi { !viewerOpen() }
+        pressDialogOrActivityBack()
+        awaitUi { !isImageViewerOpen() }
         advanceUi(400)
         assertFalse(docOccluded)
         assertFalse(docNavIsolated)
 
         // 关闭第二层：第一层动态 BackHandler 不得劫持，关闭后第一层恢复未遮挡与导航能力
-        back()
+        pressDialogOrActivityBack()
         awaitNodes(hasText("Layer Two Body"), present = false)
         advanceUi(500)
         assertEquals(0, listBackHits)
@@ -591,27 +589,15 @@ class ArtifactsFlowTest : ComposeUiTest() {
         assertTrue(listLifecycle.isAtLeast(Lifecycle.State.STARTED))
 
         // 非空转校验：恢复后第一层 BackHandler 正常接收返回事件
-        back()
+        pressDialogOrActivityBack()
         advanceUi(200)
         assertEquals(1, listBackHits)
-    }
-
-    private fun back() = compose.runOnUiThread {
-        val dialog = ShadowDialog.getLatestDialog() as? ComponentDialog
-        if (dialog?.isShowing == true) dialog.onBackPressedDispatcher.onBackPressed()
-        else compose.activity.onBackPressedDispatcher.onBackPressed()
     }
 
     private fun pageList() =
         compose.onNode(
             hasScrollToNodeAction() and hasAnyDescendant(hasText("build.log")),
         )
-
-    private fun viewerOpen() =
-        compose
-            .onAllNodesWithContentDescription(Strings.chatSaveToGallery())
-            .fetchSemanticsNodes()
-            .isNotEmpty()
 
     private fun shown(text: String, atLeast: Int, substring: Boolean = false) =
         compose.onAllNodesWithText(text, substring = substring).fetchSemanticsNodes().size >=

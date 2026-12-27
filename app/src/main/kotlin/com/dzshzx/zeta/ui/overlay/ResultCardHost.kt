@@ -137,19 +137,12 @@ object ResultCardHost {
     }
 
     private fun setWindowTouchable(window: OverlayWindow, touchable: Boolean) {
-        val nextFlags = resultCardTouchableFlags(window.params.flags, touchable)
+        val nextFlags = OverlayWindowPolicy.resultCardFlags(window.params.flags, touchable)
         if (window.params.flags != nextFlags) {
             window.params.flags = nextFlags
             window.update()
         }
     }
-
-    internal fun resultCardTouchableFlags(flags: Int, touchable: Boolean): Int =
-        if (touchable) {
-            flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-        } else {
-            flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-        }
 
     internal fun windowParams(): WindowManager.LayoutParams =
         OverlayWindow.params(

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
+import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LoginState
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -37,12 +38,64 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.Shadows.shadowOf
 
-class AccountsScreenTransitionTest : ComposeUiTest() {
+private fun encodeAccounts(wire: AccountsWire): JsonObject =
+    HubWireJson.encodeObject(AccountsWire.serializer(), wire)
+
+private fun accountsLoginTransport(
+    onAccountsRead: (() -> Unit)? = null,
+): InMemoryHubTransport {
+    val reply = AtomicReference(encodeAccounts(AccountsWire(loaded = true)))
+    return InMemoryHubTransport()
+        .onCall("accounts") {
+            onAccountsRead?.invoke()
+            reply.get()
+        }
+        .onCall("accounts.login") {
+            reply.set(
+                encodeAccounts(
+                    AccountsWire(
+                        loaded = true,
+                        login =
+                            AccountLoginWire(
+                                url = "https://auth.example.com/oauth?code=true",
+                            ),
+                    ),
+                ),
+            )
+            JsonObject(emptyMap())
+        }
+        .onCall("accounts.cancel") {
+            reply.set(encodeAccounts(AccountsWire(loaded = true)))
+            JsonObject(emptyMap())
+        }
+}
+
+private fun ComposeUiTest.clearWorkingPatch(runtime: ZetaRuntime): AccountService {
+    val service = runtime.accounts.accounts(Fixtures.workstation.id)
+    compose.runOnUiThread {
+        service.applyHubPatch(
+            HubAccountsPatch(
+                loaded = true,
+                state = service.state,
+                working = null,
+                problem = null,
+                loginUrl = null,
+                loginNotice = null,
+                relay = null,
+                quota = null,
+            ),
+        )
+    }
+    compose.waitForIdle()
+    return service
+}
+
+abstract class AccountsScreenTransitionTestBase(motionScale: Float = 0f) :
+    ComposeUiTest(motionScale) {
     private val transports = mutableListOf<InMemoryHubTransport>()
 
     @After
@@ -55,9 +108,13 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         transports.clear()
     }
 
-    private fun encodeAccounts(wire: AccountsWire): JsonObject =
-        HubWireJson.encodeObject(AccountsWire.serializer(), wire)
+    internal fun registerTransport(transport: InMemoryHubTransport): InMemoryHubTransport =
+        transport.also {
+            transports += it
+        }
+}
 
+class AccountsScreenTransitionTest : AccountsScreenTransitionTestBase() {
     private fun settle(runtime: ZetaRuntime) {
         compose.waitForIdle()
         runtime.bridge.flush()
@@ -66,23 +123,6 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         runtime.bridge.flush()
         shadowOf(Looper.getMainLooper()).idle()
         compose.waitForIdle()
-    }
-
-    @Test
-    fun addingAndEditingGuardsEnforceMutualExclusion() {
-        val target = OpenTarget(openId = 1, id = "gw")
-
-        assertTrue(canOpenAddAccount(adding = false, editing = null))
-        assertTrue(canOpenEditRelay(adding = false, editing = null))
-
-        assertFalse(canOpenAddAccount(adding = true, editing = null))
-        assertFalse(canOpenEditRelay(adding = true, editing = null))
-
-        assertFalse(canOpenAddAccount(adding = false, editing = target))
-        assertFalse(canOpenEditRelay(adding = false, editing = target))
-
-        assertFalse(canOpenAddAccount(adding = true, editing = target))
-        assertFalse(canOpenEditRelay(adding = true, editing = target))
     }
 
     @Test
@@ -103,12 +143,13 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
                     ),
             )
         val transport =
-            InMemoryHubTransport().onCall("accounts") {
-                entered.get()?.countDown()
-                release.get()?.await(5, TimeUnit.SECONDS)
-                encodeAccounts(baseWire)
-            }
-        transports += transport
+            registerTransport(
+                InMemoryHubTransport().onCall("accounts") {
+                    entered.get()?.countDown()
+                    release.get()?.await(5, TimeUnit.SECONDS)
+                    encodeAccounts(baseWire)
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         var outerBackCount = 0
@@ -136,22 +177,7 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         assertTrue(prepareEntered.await(5, TimeUnit.SECONDS))
 
         // 模拟中枢下发 working=null 补丁后用户抢先打开中转编辑页
-        val service = runtime.accounts.accounts(Fixtures.workstation.id)
-        compose.runOnUiThread {
-            service.applyHubPatch(
-                HubAccountsPatch(
-                    loaded = true,
-                    state = service.state,
-                    working = null,
-                    problem = null,
-                    loginUrl = null,
-                    loginNotice = null,
-                    relay = null,
-                    quota = null,
-                ),
-            )
-        }
-        compose.waitForIdle()
+        clearWorkingPatch(runtime)
 
         compose.onNodeWithText(Strings.settingsRelaysAdd()).performClick()
         compose.waitForIdle()
@@ -177,29 +203,7 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
 
     @Test
     fun loginSlideInPageBackCancelsActiveLoginFlowAndReturnsToAccounts() {
-        val reply = AtomicReference(encodeAccounts(AccountsWire(loaded = true)))
-        val transport =
-            InMemoryHubTransport()
-                .onCall("accounts") { reply.get() }
-                .onCall("accounts.login") {
-                    reply.set(
-                        encodeAccounts(
-                            AccountsWire(
-                                loaded = true,
-                                login =
-                                    AccountLoginWire(
-                                        url = "https://auth.example.com/oauth?code=true",
-                                    ),
-                            ),
-                        ),
-                    )
-                    JsonObject(emptyMap())
-                }
-                .onCall("accounts.cancel") {
-                    reply.set(encodeAccounts(AccountsWire(loaded = true)))
-                    JsonObject(emptyMap())
-                }
-        transports += transport
+        val transport = registerTransport(accountsLoginTransport())
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         var outerBackCount = 0
@@ -218,6 +222,12 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.settingsAccountsAdd()).performClick()
         settle(runtime)
         compose.onNodeWithText(Strings.setupLoginStart()).assertExists()
+
+        // 登录页打开期间通过语义动作触发底层添加中转入口，验证 !adding 互斥守卫
+        compose
+            .onNodeWithText(Strings.settingsRelaysAdd())
+            .performSemanticsAction(SemanticsActions.OnClick)
+        compose.onAllNodesWithText(Strings.relayBaseUrl()).assertCountEquals(0)
 
         compose.onNodeWithText(Strings.setupLoginStart()).performClick()
         settle(runtime)
@@ -238,10 +248,11 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
     @Test
     fun relayOverlayOccludesUnderlyingQuotaPollingAndResumesAfterBack() {
         val transport =
-            InMemoryHubTransport().onCall("accounts") {
-                encodeAccounts(AccountsWire(loaded = true))
-            }
-        transports += transport
+            registerTransport(
+                InMemoryHubTransport().onCall("accounts") {
+                    encodeAccounts(AccountsWire(loaded = true))
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         runtime.bridge.accounts.setForeground(true)
@@ -284,12 +295,13 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         val release = AtomicReference<CountDownLatch?>(null)
         val baseWire = AccountsWire(loaded = true)
         val transport =
-            InMemoryHubTransport().onCall("accounts") {
-                entered.get()?.countDown()
-                release.get()?.await(5, TimeUnit.SECONDS)
-                encodeAccounts(baseWire)
-            }
-        transports += transport
+            registerTransport(
+                InMemoryHubTransport().onCall("accounts") {
+                    entered.get()?.countDown()
+                    release.get()?.await(5, TimeUnit.SECONDS)
+                    encodeAccounts(baseWire)
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         var leaving by mutableStateOf(false)
@@ -371,15 +383,16 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         val release = AtomicReference<CountDownLatch?>(null)
         val baseWire = AccountsWire(loaded = true)
         val transport =
-            InMemoryHubTransport().onCall("accounts") { params ->
-                val reqHarness = (params["harness"] as? JsonPrimitive)?.content
-                if (reqHarness != null && reqHarness == holdHarness.get()) {
-                    entered.get()?.countDown()
-                    release.get()?.await(5, TimeUnit.SECONDS)
-                }
-                encodeAccounts(baseWire)
-            }
-        transports += transport
+            registerTransport(
+                InMemoryHubTransport().onCall("accounts") { params ->
+                    val reqHarness = (params["harness"] as? JsonPrimitive)?.content
+                    if (reqHarness != null && reqHarness == holdHarness.get()) {
+                        entered.get()?.countDown()
+                        release.get()?.await(5, TimeUnit.SECONDS)
+                    }
+                    encodeAccounts(baseWire)
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         var mounted by mutableStateOf(true)
@@ -456,12 +469,13 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         val release = AtomicReference<CountDownLatch?>(null)
         val baseWire = AccountsWire(loaded = true)
         val transport =
-            InMemoryHubTransport().onCall("accounts") {
-                entered.get()?.countDown()
-                release.get()?.await(5, TimeUnit.SECONDS)
-                encodeAccounts(baseWire)
-            }
-        transports += transport
+            registerTransport(
+                InMemoryHubTransport().onCall("accounts") {
+                    entered.get()?.countDown()
+                    release.get()?.await(5, TimeUnit.SECONDS)
+                    encodeAccounts(baseWire)
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
@@ -485,22 +499,7 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         assertTrue(prepareEntered.await(5, TimeUnit.SECONDS))
 
         // 中枢推送 working=null 后用户先开后关 RelayScreen，使 editing 重新回到 null
-        val service = runtime.accounts.accounts(Fixtures.workstation.id)
-        compose.runOnUiThread {
-            service.applyHubPatch(
-                HubAccountsPatch(
-                    loaded = true,
-                    state = service.state,
-                    working = null,
-                    problem = null,
-                    loginUrl = null,
-                    loginNotice = null,
-                    relay = null,
-                    quota = null,
-                ),
-            )
-        }
-        compose.waitForIdle()
+        clearWorkingPatch(runtime)
 
         compose.onNodeWithText(Strings.settingsRelaysAdd()).performClick()
         compose.waitForIdle()
@@ -537,12 +536,13 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
                 accounts = listOf(current),
             )
         val transport =
-            InMemoryHubTransport().onCall("accounts") {
-                entered.get()?.countDown()
-                release.get()?.await(5, TimeUnit.SECONDS)
-                encodeAccounts(baseWire)
-            }
-        transports += transport
+            registerTransport(
+                InMemoryHubTransport().onCall("accounts") {
+                    entered.get()?.countDown()
+                    release.get()?.await(5, TimeUnit.SECONDS)
+                    encodeAccounts(baseWire)
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
@@ -566,22 +566,7 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         assertTrue(prepareEntered.await(5, TimeUnit.SECONDS))
 
         // 中枢推送 working=null 后用户点登出入口并取消确认框，epoch 同样应作废旧 prepareLogin
-        val service = runtime.accounts.accounts(Fixtures.workstation.id)
-        compose.runOnUiThread {
-            service.applyHubPatch(
-                HubAccountsPatch(
-                    loaded = true,
-                    state = service.state,
-                    working = null,
-                    problem = null,
-                    loginUrl = null,
-                    loginNotice = null,
-                    relay = null,
-                    quota = null,
-                ),
-            )
-        }
-        compose.waitForIdle()
+        clearWorkingPatch(runtime)
 
         compose.onNodeWithText(Strings.setupLogout()).performClick()
         compose.waitForIdle()
@@ -604,33 +589,13 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
     fun prepareLoginSupersedesEarlierPendingRequestAndClosingFirstLoginPreventsStaleReopen() {
         val entered = AtomicReference<CountDownLatch?>(null)
         val release = AtomicReference<CountDownLatch?>(null)
-        val reply = AtomicReference(encodeAccounts(AccountsWire(loaded = true)))
         val transport =
-            InMemoryHubTransport()
-                .onCall("accounts") {
+            registerTransport(
+                accountsLoginTransport {
                     entered.get()?.countDown()
                     release.get()?.await(5, TimeUnit.SECONDS)
-                    reply.get()
-                }
-                .onCall("accounts.login") {
-                    reply.set(
-                        encodeAccounts(
-                            AccountsWire(
-                                loaded = true,
-                                login =
-                                    AccountLoginWire(
-                                        url = "https://auth.example.com/oauth?code=true",
-                                    ),
-                            ),
-                        ),
-                    )
-                    JsonObject(emptyMap())
-                }
-                .onCall("accounts.cancel") {
-                    reply.set(encodeAccounts(AccountsWire(loaded = true)))
-                    JsonObject(emptyMap())
-                }
-        transports += transport
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         var outerBackCount = 0
@@ -656,22 +621,7 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
         assertTrue(firstEntered.await(5, TimeUnit.SECONDS))
 
         // 中枢推送 working=null 解锁后重复点击添加，生成新 epoch 并将第 2 次请求排入 readLane
-        val service = runtime.accounts.accounts(Fixtures.workstation.id)
-        compose.runOnUiThread {
-            service.applyHubPatch(
-                HubAccountsPatch(
-                    loaded = true,
-                    state = service.state,
-                    working = null,
-                    problem = null,
-                    loginUrl = null,
-                    loginNotice = null,
-                    relay = null,
-                    quota = null,
-                ),
-            )
-        }
-        compose.waitForIdle()
+        val service = clearWorkingPatch(runtime)
 
         compose.onNodeWithText(Strings.settingsAccountsAdd()).performClick()
         compose.waitForIdle()
@@ -712,10 +662,11 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
     @Test
     fun relayOverlaySurvivesSavedInstanceStateRestoration() {
         val transport =
-            InMemoryHubTransport().onCall("accounts") {
-                encodeAccounts(AccountsWire(loaded = true))
-            }
-        transports += transport
+            registerTransport(
+                InMemoryHubTransport().onCall("accounts") {
+                    encodeAccounts(AccountsWire(loaded = true))
+                },
+            )
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val restoration = StateRestorationTester(compose)
@@ -748,22 +699,7 @@ class AccountsScreenTransitionTest : ComposeUiTest() {
     }
 }
 
-class AccountsScreenTransitionMotionTest : ComposeUiTest(motionScale = 1f) {
-    private val transports = mutableListOf<InMemoryHubTransport>()
-
-    @After
-    fun cleanUpTransports() {
-        transports.forEach { transport ->
-            try {
-                transport.shutdown()
-            } catch (_: Throwable) {}
-        }
-        transports.clear()
-    }
-
-    private fun encodeAccounts(wire: AccountsWire): JsonObject =
-        HubWireJson.encodeObject(AccountsWire.serializer(), wire)
-
+class AccountsScreenTransitionMotionTest : AccountsScreenTransitionTestBase(motionScale = 1f) {
     private fun flushUi(runtime: ZetaRuntime) {
         compose.waitForIdle()
         runtime.bridge.flush()
@@ -786,29 +722,7 @@ class AccountsScreenTransitionMotionTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun openingLoginMidRelayExitKeepsLoginActiveAndBackCancelsLogin() {
-        val reply = AtomicReference(encodeAccounts(AccountsWire(loaded = true)))
-        val transport =
-            InMemoryHubTransport()
-                .onCall("accounts") { reply.get() }
-                .onCall("accounts.login") {
-                    reply.set(
-                        encodeAccounts(
-                            AccountsWire(
-                                loaded = true,
-                                login =
-                                    AccountLoginWire(
-                                        url = "https://auth.example.com/oauth?code=true",
-                                    ),
-                            ),
-                        ),
-                    )
-                    JsonObject(emptyMap())
-                }
-                .onCall("accounts.cancel") {
-                    reply.set(encodeAccounts(AccountsWire(loaded = true)))
-                    JsonObject(emptyMap())
-                }
-        transports += transport
+        val transport = registerTransport(accountsLoginTransport())
 
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         var outerBackCount = 0

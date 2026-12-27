@@ -7,11 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
@@ -42,8 +39,9 @@ import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.SyncDialogSystemBarsAppearance
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import com.dzshzx.zeta.ui.components.miuix.swallowAll as swallowOverlayTouches
+import com.dzshzx.zeta.ui.components.miuix.rememberGuardedAction
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Base64
@@ -293,12 +291,9 @@ internal fun IntakeChooserDialog(
 ) {
     val pending = conversations.pendingIntake
     val show = pending != null
-    val latestShow by rememberUpdatedState(show)
-    val latestDismiss by rememberUpdatedState(onDismissRequest)
-    val latestPlace by rememberUpdatedState(onPlace)
-    val guardedDismiss: () -> Unit = remember { { if (latestShow) latestDismiss() } }
-    val guardedContinue: () -> Unit = remember { { if (latestShow) latestPlace(false) } }
-    val guardedNewConversation: () -> Unit = remember { { if (latestShow) latestPlace(true) } }
+    val guardedDismiss = rememberGuardedAction(show, onDismissRequest)
+    val guardedContinue = rememberGuardedAction(show) { onPlace(false) }
+    val guardedNewConversation = rememberGuardedAction(show) { onPlace(true) }
     val message =
         rememberRetained(
             pending?.let {
@@ -311,7 +306,7 @@ internal fun IntakeChooserDialog(
         )
     WindowDialog(
         show = show,
-        modifier = Modifier.pointerInput(show) { if (!show) swallowOverlayTouches() },
+        modifier = Modifier.swallowPointerWhen(!show),
         title = Strings.composerIntakeTitle(),
         summary = message,
         onDismissRequest = guardedDismiss,

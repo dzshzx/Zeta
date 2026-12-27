@@ -7,8 +7,8 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -134,8 +134,8 @@ internal class FilePreviewHostState(
 
     internal val settledOpaquePages = SettledPageSet<PreviewKind>()
 
-    private val activePayloads = mutableStateMapOf<PreviewKind, Any>()
-    private val exitingPayloads = mutableStateMapOf<PreviewKind, Any>()
+    private val activePayloads = Array(PreviewKind.entries.size) { mutableStateOf<Any?>(null) }
+    private val exitingPayloads = Array(PreviewKind.entries.size) { mutableStateOf<Any?>(null) }
 
     var openDocument: RemoteDocumentTarget?
         get() = activePayload(PreviewKind.Document)
@@ -187,38 +187,45 @@ internal class FilePreviewHostState(
 
     private var probeJob: Job? = null
 
-    val topStackKind: PreviewKind?
-        get() = stackPages.lastOrNull()
+    val topStackKind: PreviewKind? by derivedStateOf { stackPages.lastOrNull() }
 
     /** `viewingImage` 走独立顶层 `Dialog`，淡入淡出期间不遮挡底层绘制，避免露黑。 */
-    val occludesUnderlying: Boolean
-        get() = settledOpaquePages.anySettledIn(stackPages)
+    val occludesUnderlying: Boolean by derivedStateOf {
+        settledOpaquePages.anySettledIn(stackPages)
+    }
 
-    val hasVisibleOverlay: Boolean
-        get() = hasOverlayOpen || shownPages.isNotEmpty()
+    val hasOverlayOpen: Boolean by derivedStateOf {
+        stackPages.isNotEmpty() || viewingImage != null
+    }
 
-    val hasOverlayOpen: Boolean
-        get() = stackPages.isNotEmpty() || viewingImage != null
+    val hasVisibleOverlay: Boolean by derivedStateOf { hasOverlayOpen || shownPages.isNotEmpty() }
 
     @Suppress("UNCHECKED_CAST")
-    private fun <T : Any> activePayload(kind: PreviewKind): T? = activePayloads[kind] as? T
+    private fun <T : Any> activePayload(kind: PreviewKind): T? =
+        activePayloads[kind.ordinal].value as? T
 
     @Suppress("UNCHECKED_CAST")
     internal fun <T : Any> displayPayload(kind: PreviewKind): T? =
-        (activePayloads[kind] ?: exitingPayloads[kind]) as? T
+        (activePayloads[kind.ordinal].value ?: exitingPayloads[kind.ordinal].value) as? T
 
     private fun setPayload(kind: PreviewKind, value: Any?) {
+        val idx = kind.ordinal
         if (value == null) {
-            val previous = activePayloads.remove(kind)
-            if (previous != null && kind in shownPages) {
-                exitingPayloads[kind] = previous
+            val previous = activePayloads[idx].value
+            if (previous != null) {
+                activePayloads[idx].value = null
+                if (kind in shownPages) {
+                    exitingPayloads[idx].value = previous
+                }
             }
             if (kind in stackPages) {
                 stackPages = stackPages.filterNot { it == kind }
             }
         } else {
-            exitingPayloads.remove(kind)
-            activePayloads[kind] = value
+            if (exitingPayloads[idx].value != null) {
+                exitingPayloads[idx].value = null
+            }
+            activePayloads[idx].value = value
             if (stackPages.lastOrNull() != kind) {
                 stackPages = stackPages.filterNot { it == kind } + kind
             }
@@ -235,14 +242,19 @@ internal class FilePreviewHostState(
 
     internal fun updateShownPages(order: List<PreviewKind>) {
         if (shownPages != order) shownPages = order
-        if (exitingPayloads.isNotEmpty()) {
-            exitingPayloads.keys.retainAll(order.toHashSet())
+        for (kind in PreviewKind.entries) {
+            val slot = exitingPayloads[kind.ordinal]
+            if (slot.value != null && kind !in order) {
+                slot.value = null
+            }
         }
     }
 
     internal fun clearOverlayTracking() {
         shownPages = emptyList()
-        exitingPayloads.clear()
+        for (slot in exitingPayloads) {
+            if (slot.value != null) slot.value = null
+        }
         settledOpaquePages.retainOnly(emptyList())
     }
 
@@ -485,6 +497,25 @@ internal fun ProvideFilePreviewMarkdownLocals(
     )
 }
 
+/** 为全屏子页按可见性与顶层状态单挂文件下载确认框，并始终覆写 [LocalScaffoldExtraDialogs] 防止外层透传。 */
+@Composable
+internal fun ProvideFilePreviewScaffoldDialogs(
+    filePreview: FilePreviewHostState?,
+    enabled: () -> Boolean = { filePreview != null && !filePreview.hasVisibleOverlay },
+    content: @Composable () -> Unit,
+) {
+    val extraDialogs: (@Composable () -> Unit)? =
+        remember(filePreview) {
+            filePreview?.let { host -> @Composable { FilePreviewDialogs(host) } }
+        }
+    val showExtraDialogs =
+        extraDialogs != null && !LocalPageLeaving.current && !LocalPageOccluded.current && enabled()
+    CompositionLocalProvider(
+        LocalScaffoldExtraDialogs provides if (showExtraDialogs) extraDialogs else null,
+        content = content,
+    )
+}
+
 @Composable
 internal fun FilePreviewDialogs(state: FilePreviewHostState) {
     val pending = state.pendingDownload
@@ -537,7 +568,6 @@ internal fun FilePreviewDialogs(state: FilePreviewHostState) {
 @Composable
 internal fun FilePreviewOverlays(state: FilePreviewHostState) {
     androidx.compose.runtime.key(state) {
-        val extraDialogs: @Composable () -> Unit = remember(state) { { FilePreviewDialogs(state) } }
         DisposableEffect(state) { onDispose { state.clearOverlayTracking() } }
         LaunchedEffect(state.stackPages) { state.settledOpaquePages.retainOnly(state.stackPages) }
         CompositionLocalProvider(LocalBackend provides state.backend) {
@@ -548,12 +578,9 @@ internal fun FilePreviewOverlays(state: FilePreviewHostState) {
                 onSettledChange = state.settledOpaquePages::setSettled,
                 onShownChange = state::updateShownPages,
             ) { kind ->
-                val showExtraDialogs =
-                    kind == state.topStackKind &&
-                        !LocalPageLeaving.current &&
-                        !LocalPageOccluded.current
-                CompositionLocalProvider(
-                    LocalScaffoldExtraDialogs provides if (showExtraDialogs) extraDialogs else null,
+                ProvideFilePreviewScaffoldDialogs(
+                    filePreview = state,
+                    enabled = { kind == state.topStackKind },
                 ) {
                     PreviewKindContent(state = state, kind = kind)
                 }

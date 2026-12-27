@@ -43,10 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -59,6 +56,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
+import com.dzshzx.zeta.ui.createTestNavInput
 import com.dzshzx.zeta.ui.layout.HeightClass
 import com.dzshzx.zeta.ui.layout.LocalWindowLayout
 import com.dzshzx.zeta.ui.layout.WidthClass
@@ -80,17 +78,6 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
     private var paneWidth: Dp = Dp.Unspecified
     private var revealed = false
     private var closingSeen = false
-
-    private fun createNavInput(): Pair<NavigationEventDispatcherOwner, DirectNavigationEventInput> {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
-        return owner to input
-    }
 
     private fun stepFrame(ms: Long = 16L) = advanceUi(ms)
 
@@ -590,7 +577,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun predictiveBackMidCloseIsSilentlyAbsorbedWithoutTeleportOrLeak() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         var chatClicks = 0
         var paneClicks = 0
         visible = true
@@ -741,7 +728,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun predictiveBackMidOpenScrubsLeftFromCurrentOffsetWithoutJumpingToFull() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         visible = false
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -836,7 +823,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun externalCloseOrDisposeDuringPredictiveBackDoesNotBounceToOpen() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         var mounted by mutableStateOf(true)
         visible = true
         compose.mainClock.autoAdvance = false
@@ -940,7 +927,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun predictiveBackPast91PercentSurvivesWithoutSelfCancel() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         visible = true
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -1097,7 +1084,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun leftFlingCloseMidFlightAbsorbsBackWithoutBouncingOpen() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         visible = true
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -1177,7 +1164,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun scrubBackRescalesProportionallyWhenPaneWidthChangesWithoutSnapping() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         var containerWidth by mutableStateOf(300.dp)
         visible = true
         compose.mainClock.autoAdvance = false
@@ -1255,7 +1242,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun chatFindBarHasNoLifoStealingAgainstDrawerOpenOrCloseGuard() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         val find = ChatFindState().apply { open() }
         visible = true
         compose.mainClock.autoAdvance = false
@@ -1343,7 +1330,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
     @Test
     @Config(qualifiers = "w960dp-h720dp-land-320dpi")
     fun permanentDualPaneCollapseKeepsDrawingOnFirstFrameAndImmediatelyIsolatesBack() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         val tabletLayout =
             ZetaWindowLayout(
                 widthDp = 960.dp,
@@ -1437,7 +1424,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun backDuringRightDragHoldIsSilentlyAbsorbedWithoutLeakingToOuter() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         var haptics = 0
         val fakeHaptic =
             object : HapticFeedback {
@@ -1515,7 +1502,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun backDuringRightFlingOpenInterruptsAndCollapsesWithoutCallingOnOpen() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         visible = false
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -1596,7 +1583,7 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun externalCloseDuringPredictiveBackEntersClosingAndIsolatesPaneOnSameFrame() {
-        val (owner, input) = createNavInput()
+        val (owner, input) = createTestNavInput()
         var paneNavIsolated = false
         var paneBackEnabled by mutableStateOf(false)
         var tornFrames = 0

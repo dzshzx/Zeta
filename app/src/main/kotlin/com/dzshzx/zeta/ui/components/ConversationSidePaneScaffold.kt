@@ -34,8 +34,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
@@ -233,7 +231,7 @@ private fun SidePaneDrawer(
 
     SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, releaseFocus)
     val revealed = drawer.revealed
-    val beyondCloseGuard by
+    val beyondCloseGuard =
         remember(drawer, closeGuardPx) {
             derivedStateOf {
                 val d = drawer.anchored.offset
@@ -242,7 +240,7 @@ private fun SidePaneDrawer(
         }
     val openingOrOpen = drawer.isOpeningOrOpen(visible)
     val closing = revealed && !openingOrOpen
-    val closeGuarded = closing && beyondCloseGuard
+    val closeGuarded = closing && beyondCloseGuard.value
     val chatBlocked = openingOrOpen || closeGuarded
     val backEnabled = visible && drawer.flingingTo != PaneStop.Closed && dragEnabled
     val currentVisible by rememberUpdatedState(visible)
@@ -269,13 +267,9 @@ private fun SidePaneDrawer(
             dismiss()
         },
     )
-    BackHandler(
-        enabled =
-            !visible && (drawer.dragging || drawer.flingingTo == PaneStop.Open) && dragEnabled,
-    ) {
+    BackHandler(enabled = chatBlocked && !backEnabled && dragEnabled) {
         if (drawer.flingingTo == PaneStop.Open) dismiss()
     }
-    BackHandler(enabled = closeGuarded && dragEnabled) {}
 
     val paneActive = visible || revealed || openingOrOpen
     PaneDrawerLayout(
@@ -386,15 +380,6 @@ private fun ChatStage(
         } else if (closeGuarded) {
             Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} })
         }
-    }
-}
-
-private fun Modifier.swallowPointerWhen(enabled: Boolean): Modifier =
-    pointerInput(enabled) { if (enabled) swallowAll() }
-
-private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
-    while (true) {
-        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

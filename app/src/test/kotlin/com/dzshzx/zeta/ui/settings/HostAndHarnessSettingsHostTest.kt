@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.settings
 
-import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,7 +10,6 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,7 +18,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.Harnesses
@@ -36,7 +33,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.Shadows.shadowOf
 
 class HostAndHarnessSettingsHostTest : ComposeUiTest() {
     @Test
@@ -134,11 +130,7 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
 
         // 2. 在 HarnessSettingsScreen 打开期间通过语义动作直接触发底层 HostPage（定时任务）回调，验证写入互斥真正拦截
         compose
-            .onAllNodes(hasScrollToNodeAction())
-            .onFirst()
-            .performScrollToNode(hasText(Strings.settingsTitleSchedules()))
-        compose
-            .onNodeWithText(Strings.settingsTitleSchedules())
+            .scrollListTo(Strings.settingsTitleSchedules())
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose
@@ -159,11 +151,7 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
 
         // 4. 在 HostPage 打开期间通过语义动作直接触发底层 Harness 回调，验证写入互斥真正拦截
         compose
-            .onAllNodes(hasScrollToNodeAction())
-            .onFirst()
-            .performScrollToNode(hasText(Harnesses.title(Harnesses.CODEX)))
-        compose
-            .onNodeWithText(Harnesses.title(Harnesses.CODEX))
+            .scrollListTo(Harnesses.title(Harnesses.CODEX))
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onAllNodesWithText(Strings.settingsHostAccountAndCli()).assertCountEquals(0)
@@ -263,11 +251,7 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
 
         // 子页覆盖期间通过语义动作直接触发底层 Rules 入口，验证 openSubPage 守卫不得覆盖当前子页
         compose
-            .onAllNodes(hasScrollToNodeAction())
-            .onFirst()
-            .performScrollToNode(hasText(Strings.settingsHostRules()))
-        compose
-            .onNodeWithText(Strings.settingsHostRules())
+            .scrollListTo(Strings.settingsHostRules())
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(HarnessPage.Accounts, page)
@@ -335,16 +319,9 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
 }
 
 class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
-    private fun stepClock(ms: Long) {
-        compose.waitForIdle()
-        compose.mainClock.advanceTimeBy(ms)
-        shadowOf(Looper.getMainLooper()).idle()
-        compose.waitForIdle()
-    }
-
     private fun settleClock() {
-        stepClock(1_200L)
-        stepClock(32L)
+        advanceUi(1_200L)
+        advanceUi(32L)
     }
 
     private fun harnessRowMatcher(harness: String) =
@@ -402,7 +379,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        stepClock(200L)
+        advanceUi(200L)
 
         // 第一轮：关闭 HostPage（定时任务）退场动画中段点击底层露出的 Codex，验证新页置顶且按返回关闭新页而非被旧退场页吞掉
         compose.scrollListTo(Strings.settingsTitleSchedules()).performClick()
@@ -413,10 +390,10 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
 
         // 预先将底层列表滚回 Codex 位置，确保定时任务退场右移后 Codex 行左侧直接露出
         compose.scrollListTo(Harnesses.title(Harnesses.CODEX))
-        stepClock(32L)
+        advanceUi(32L)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        stepClock(80L)
+        advanceUi(80L)
         compose
             .onAllNodes(hasContentDescription(Strings.settingsScheduleNew()))
             .assertCountEquals(1)
@@ -424,7 +401,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
         compose.onNode(harnessRowMatcher(Harnesses.CODEX)).performTouchInput {
             click(Offset(width * 0.15f, centerY))
         }
-        stepClock(32L)
+        advanceUi(32L)
 
         // 退场旧页仍在树中时，新开 HarnessSettingsScreen 必须位于其之上
         val exitingSchedule =
@@ -453,19 +430,19 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
         compose.scrollListTo(Strings.settingsTitleSchedules()).performClick()
         settleClock()
         compose.scrollListTo(Harnesses.title(Harnesses.CODEX))
-        stepClock(32L)
+        advanceUi(32L)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        stepClock(80L)
+        advanceUi(80L)
         compose.onNode(harnessRowMatcher(Harnesses.CODEX)).performTouchInput {
             click(Offset(width * 0.15f, centerY))
         }
-        stepClock(32L)
+        advanceUi(32L)
 
         compose
             .onNodeWithText(Strings.settingsAccountsTitle())
             .performSemanticsAction(SemanticsActions.OnClick)
-        stepClock(32L)
+        advanceUi(32L)
         compose
             .onAllNodes(hasContentDescription(Strings.settingsScheduleNew()))
             .assertCountEquals(1)
@@ -504,7 +481,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        stepClock(200L)
+        advanceUi(200L)
 
         // 打开 Codex 并等待进场落定
         compose.onNode(harnessRowMatcher(Harnesses.CODEX)).performClick()
@@ -513,13 +490,13 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
 
         // 关闭 Codex，在退场动画中段点击底层露出的 Antigravity
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        stepClock(80L)
+        advanceUi(80L)
         compose.onAllNodesWithText(Harnesses.cliName(Harnesses.CODEX)).assertCountEquals(1)
 
         compose.onNode(harnessRowMatcher(Harnesses.AGY)).performTouchInput {
             click(Offset(width * 0.15f, centerY))
         }
-        stepClock(32L)
+        advanceUi(32L)
 
         // 退场中的 Codex 与新开的 Antigravity 同时在树中，且 Antigravity 位于顶层
         val exitingCodex =
@@ -539,14 +516,14 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
             .onAllNodesWithText(Strings.settingsAccountsTitle())
             .onFirst()
             .performSemanticsAction(SemanticsActions.OnClick)
-        stepClock(16L)
+        advanceUi(16L)
         compose.onAllNodesWithText(Strings.settingsAccountsGroup()).assertCountEquals(0)
 
         // 退场中的 Codex 的 onBack 回调被 isCurrent 守卫拦截，不得误关新开的 Antigravity
         compose
             .onAllNodes(hasContentDescription(Strings.commonBack()))[1]
             .performSemanticsAction(SemanticsActions.OnClick)
-        stepClock(16L)
+        advanceUi(16L)
         compose.onAllNodesWithText(Harnesses.cliName(Harnesses.AGY)).assertCountEquals(1)
         compose.onAllNodesWithText(Harnesses.cliName(Harnesses.CODEX)).assertCountEquals(1)
 
@@ -555,7 +532,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
             .onAllNodesWithText(Strings.settingsAccountsTitle())
             .onLast()
             .performSemanticsAction(SemanticsActions.OnClick)
-        stepClock(32L)
+        advanceUi(32L)
         compose.onAllNodesWithText(Harnesses.cliName(Harnesses.CODEX)).assertCountEquals(1)
         compose.onAllNodesWithText(Strings.settingsAccountsGroup()).assertCountEquals(1)
         val accountsNode =
@@ -602,11 +579,11 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
                 }
             }
         }
-        stepClock(200L)
+        advanceUi(200L)
 
         // 滚到定时任务/通知触发相邻区域后打开定时任务并落定
         compose.scrollListTo(Strings.settingsTitleNotifyTriggers())
-        stepClock(32L)
+        advanceUi(32L)
         compose.onNodeWithText(Strings.settingsTitleSchedules()).performClick()
         settleClock()
         compose
@@ -615,7 +592,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
 
         // 关闭定时任务，在退场动画中段点击底层露出的通知触发
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        stepClock(80L)
+        advanceUi(80L)
         compose
             .onAllNodes(hasContentDescription(Strings.settingsScheduleNew()))
             .assertCountEquals(1)
@@ -623,7 +600,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
         compose
             .onNode(hasText(Strings.settingsTitleNotifyTriggers()) and hasClickAction())
             .performTouchInput { click(Offset(width * 0.15f, centerY)) }
-        stepClock(32L)
+        advanceUi(32L)
 
         val exitingSchedule =
             compose
@@ -642,7 +619,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
         compose
             .onAllNodes(hasContentDescription(Strings.commonBack()))[1]
             .performSemanticsAction(SemanticsActions.OnClick)
-        stepClock(16L)
+        advanceUi(16L)
         compose.onAllNodes(hasContentDescription(Strings.notifyNewRule())).assertCountEquals(1)
         compose
             .onAllNodes(hasContentDescription(Strings.settingsScheduleNew()))

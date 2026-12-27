@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui
 
 import android.app.Application
 import android.content.ComponentName
-import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -28,10 +27,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
-import androidx.navigationevent.NavigationEventDispatcher
-import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.RobolectricTests
@@ -291,12 +287,6 @@ class PageStackTest {
     fun exitingPageBackGuardAbsorbsRapidBackUntilAnimationCompletes() {
         val stack = PageStack()
         var drawerBackHits = 0
-        fun step(ms: Long) {
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(ms)
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            compose.waitForIdle()
-        }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false) {
@@ -314,17 +304,17 @@ class PageStackTest {
                 }
             }
         }
-        step(300)
+        compose.advanceUi(300)
 
         // 场景 A：双页栈弹出栈顶页，退场动画中段连按 Back 不应穿透弹出第二页
         compose.runOnIdle {
             stack.open(AppPage.Settings)
             stack.open(AppPage.RemoteHosts)
         }
-        step(400)
+        compose.advanceUi(400)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(100)
+        compose.advanceUi(100)
         assertEquals(
             "首按 Back 应弹出栈顶 RemoteHosts (shown=${stack.shownPages}, drawerBackHits=$drawerBackHits)",
             listOf<AppPage>(AppPage.Settings),
@@ -333,7 +323,7 @@ class PageStackTest {
         assertTrue("退场中段 RemoteHosts 仍在 shown 中", stack.hasExitingPages)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(50)
+        compose.advanceUi(50)
         assertEquals(
             "退场动画期间连按 Back 不得穿透弹出 Settings",
             listOf<AppPage>(AppPage.Settings),
@@ -342,24 +332,24 @@ class PageStackTest {
         assertEquals(0, drawerBackHits)
 
         // 等待退场动画结束，再按 Back 关闭 Settings
-        step(300)
+        compose.advanceUi(300)
         assertFalse(stack.hasExitingPages)
 
         // 场景 B：最后一页退场中段连按 Back 不应穿透关闭底层抽屉（SC-02）
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(100)
+        compose.advanceUi(100)
         assertEquals(emptyList<AppPage>(), stack.pages)
         assertTrue("Settings 退场中段应继续保有退出守门", stack.hasVisiblePages)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(50)
+        compose.advanceUi(50)
         assertEquals("Settings 退场中段连按 Back 不得穿透到底层抽屉", 0, drawerBackHits)
 
         // 退场彻底结束后，返回键重新归还底层抽屉
-        step(300)
+        compose.advanceUi(300)
         assertFalse(stack.hasVisiblePages)
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(100)
+        compose.advanceUi(100)
         assertEquals("退场完成后返回键应正常送达底层抽屉", 1, drawerBackHits)
     }
 
@@ -392,19 +382,13 @@ class PageStackTest {
     @Test
     fun topIsExitingAndHandleEscapeSwallowExitingTopWithoutDroppingNewPage() {
         val stack = PageStack()
-        fun step(ms: Long) {
-            compose.waitForIdle()
-            compose.mainClock.advanceTimeBy(ms)
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            compose.waitForIdle()
-        }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false) {
                 PageStackHost(stack) { Box(Modifier.fillMaxSize().background(Color.White)) }
             }
         }
-        step(200)
+        compose.advanceUi(200)
         assertFalse(stack.topIsExiting)
         assertFalse("空栈 Esc 不应被页面栈消费", stack.handleEscape())
 
@@ -413,11 +397,11 @@ class PageStackTest {
             stack.open(AppPage.Settings)
             stack.open(AppPage.RemoteHosts)
         }
-        step(400)
+        compose.advanceUi(400)
         assertFalse(stack.topIsExiting)
 
         compose.runOnIdle { stack.pop() }
-        step(64)
+        compose.advanceUi(64)
         assertEquals(listOf<AppPage>(AppPage.Settings), stack.pages)
         assertTrue("栈顶 RemoteHosts 退场中 topIsExiting 必为真", stack.topIsExiting)
         assertTrue("退场期 Esc 必须被消费", stack.handleEscape())
@@ -432,7 +416,7 @@ class PageStackTest {
         compose.runOnIdle { stack.open(artifacts) }
         assertTrue("旧退场页仍在 shownPages 中", stack.hasExitingPages)
         assertFalse("退场中途新开页后 topIsExiting 必须立即为假", stack.topIsExiting)
-        step(32)
+        compose.advanceUi(32)
         assertFalse("组合同步后新开页在顶，topIsExiting 仍为假", stack.topIsExiting)
         assertTrue("新开页在顶时 Esc 应被消费并关闭新页", stack.handleEscape())
         assertEquals(
@@ -442,16 +426,16 @@ class PageStackTest {
         )
 
         // 3. 等旧退场结束，再弹最后一层 Settings：最后一层退场期间 Esc 仍被吞，落定后交还底层
-        step(500)
+        compose.advanceUi(500)
         assertFalse(stack.topIsExiting)
         assertTrue(stack.handleEscape())
-        step(64)
+        compose.advanceUi(64)
         assertEquals(emptyList<AppPage>(), stack.pages)
         assertTrue("最后一层退场中 topIsExiting 必为真", stack.topIsExiting)
         assertTrue("最后一层退场中 hasVisiblePages 必为真", stack.hasVisiblePages)
         assertTrue("最后一层退场中 Esc 必须被吞掉以防穿透底层", stack.handleEscape())
 
-        step(500)
+        compose.advanceUi(500)
         assertFalse(stack.topIsExiting)
         assertFalse(stack.hasVisiblePages)
         assertFalse("退场彻底完成后 Esc 应交还底层工作区", stack.handleEscape())
@@ -461,13 +445,6 @@ class PageStackTest {
     fun sameFrameDoubleBackAndCloseOrEscapeBeforeRecompositionDoNotPenetrateLowerPage() {
         val stack = PageStack()
         var underlyingBackHits = 0
-        fun step(ms: Long) {
-            compose.waitForIdle()
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            compose.mainClock.advanceTimeBy(ms)
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            compose.waitForIdle()
-        }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false) {
@@ -483,7 +460,7 @@ class PageStackTest {
                 }
             }
         }
-        step(200)
+        compose.advanceUi(200)
         assertFalse("空栈 popIfNotExiting 应返回 false", stack.popIfNotExiting())
 
         // 场景 1：双页栈 [Settings, RemoteHosts] 同帧重组前连续两次系统返回，只关 RemoteHosts 不穿透关闭 Settings
@@ -491,7 +468,7 @@ class PageStackTest {
             stack.open(AppPage.Settings)
             stack.open(AppPage.RemoteHosts)
         }
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.topIsExiting)
 
         compose.runOnUiThread {
@@ -505,15 +482,15 @@ class PageStackTest {
             listOf<AppPage>(AppPage.Settings),
             stack.pages,
         )
-        step(64)
+        compose.advanceUi(64)
         assertEquals(listOf<AppPage>(AppPage.Settings), stack.pages)
         assertEquals(0, underlyingBackHits)
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.topIsExiting)
 
         // 场景 2：pages.close(RemoteHosts) 后下帧重组前立即按系统返回，只关 RemoteHosts 不穿透关闭 Settings
         compose.runOnIdle { stack.open(AppPage.RemoteHosts) }
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.topIsExiting)
 
         compose.runOnUiThread {
@@ -527,15 +504,15 @@ class PageStackTest {
             listOf<AppPage>(AppPage.Settings),
             stack.pages,
         )
-        step(64)
+        compose.advanceUi(64)
         assertEquals(listOf<AppPage>(AppPage.Settings), stack.pages)
         assertEquals(0, underlyingBackHits)
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.topIsExiting)
 
         // 场景 3：pages.handleEscape() 后下帧重组前立即按系统返回，只关 RemoteHosts 不穿透关闭 Settings
         compose.runOnIdle { stack.open(AppPage.RemoteHosts) }
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.topIsExiting)
 
         compose.runOnUiThread {
@@ -549,15 +526,15 @@ class PageStackTest {
             listOf<AppPage>(AppPage.Settings),
             stack.pages,
         )
-        step(64)
+        compose.advanceUi(64)
         assertEquals(listOf<AppPage>(AppPage.Settings), stack.pages)
         assertEquals(0, underlyingBackHits)
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.topIsExiting)
 
         // 场景 4：关闭非顶页不影响栈顶 popIfNotExiting；随后栈顶退场中 popIfNotExiting 返回 false
         compose.runOnIdle { stack.open(AppPage.RemoteHosts) }
-        step(600)
+        compose.advanceUi(600)
         compose.runOnUiThread {
             stack.close(AppPage.Settings)
             assertFalse("关闭非顶页时栈顶仍活跃，topIsExiting 应为 false", stack.topIsExiting)
@@ -567,35 +544,22 @@ class PageStackTest {
             assertFalse("栈顶退场中 popIfNotExiting 必须返回 false", stack.popIfNotExiting())
             compose.activity.onBackPressedDispatcher.onBackPressed()
         }
-        step(64)
+        compose.advanceUi(64)
         assertEquals("最后一层退场同帧连返不得穿透到底层", 0, underlyingBackHits)
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.hasVisiblePages)
 
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        step(64)
+        compose.advanceUi(64)
         assertEquals("退场彻底完成后返回键应归还底层", 1, underlyingBackHits)
     }
 
     @Test
     fun slideInPageStackPropagatesNavigationIsolationAndResetsLowerScrubOnPush() {
-        val dispatcher = NavigationEventDispatcher()
-        val input = DirectNavigationEventInput()
-        dispatcher.addInput(input)
-        val owner =
-            object : NavigationEventDispatcherOwner {
-                override val navigationEventDispatcher = dispatcher
-            }
+        val (owner, input) = createTestNavInput()
         var parentIsolated by mutableStateOf(false)
         val stack = PageStack()
         val isolatedByPage = mutableMapOf<AppPage, Boolean>()
-        fun step(ms: Long) {
-            compose.waitForIdle()
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            compose.mainClock.advanceTimeBy(ms)
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            compose.waitForIdle()
-        }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false) {
@@ -612,10 +576,10 @@ class PageStackTest {
                 }
             }
         }
-        step(200)
+        compose.advanceUi(200)
 
         compose.runOnIdle { stack.open(AppPage.Settings) }
-        step(600)
+        compose.advanceUi(600)
         assertEquals(
             "单页栈顶条目的 LocalPageNavigationIsolated 应为 false",
             false,
@@ -626,14 +590,14 @@ class PageStackTest {
 
         // 父级导航隔离须单调下传至栈顶条目，不得被 !backDispatcherEnabled 冲回 false
         compose.runOnUiThread { parentIsolated = true }
-        step(16)
+        compose.advanceUi(16)
         assertEquals(
             "父级 LocalPageNavigationIsolated=true 时栈顶条目也必须保持 true",
             true,
             isolatedByPage[AppPage.Settings],
         )
         compose.runOnUiThread { parentIsolated = false }
-        step(16)
+        compose.advanceUi(16)
         assertEquals(
             "父级解除导航隔离后栈顶条目应恢复 false",
             false,
@@ -649,7 +613,7 @@ class PageStackTest {
                 NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.6f),
             )
         }
-        step(16)
+        compose.advanceUi(16)
         val scrubBounds = compose.onNodeWithTag("page-settings").getUnclippedBoundsInRoot()
         assertTrue(
             "拖曳至 0.6f 后应进入缩卡态：top=${scrubBounds.top} idle.top=${idleBounds.top}",
@@ -659,7 +623,7 @@ class PageStackTest {
 
         // 手势拖曳中途压入新页：首帧（RemoteHosts 尚未落定遮挡前）下层 LocalPageNavigationIsolated 立即同步变真
         compose.runOnUiThread { stack.open(AppPage.RemoteHosts) }
-        step(16)
+        compose.advanceUi(16)
         assertEquals(
             "压入新页首帧下层条目的 LocalPageNavigationIsolated 必须同步变为 true",
             true,
@@ -673,11 +637,11 @@ class PageStackTest {
 
         // 系统随后取消该被中断手势（因下层已隔离，BackHandler 不派发 onCancel），下层仍须靠导航隔离复位缩卡
         compose.runOnUiThread { input.backCancelled() }
-        step(600)
+        compose.advanceUi(600)
 
         // 弹出顶页 RemoteHosts：退场期间下层与退场顶页均保持隔离，退场彻底结束后下层恢复 false 且不卡死缩卡
         compose.runOnUiThread { stack.pop() }
-        step(32)
+        compose.advanceUi(32)
         assertTrue(stack.topIsExiting)
         assertEquals(
             "顶页退场动画期间下层条目必须保持 LocalPageNavigationIsolated=true",
@@ -690,7 +654,7 @@ class PageStackTest {
             isolatedByPage[AppPage.RemoteHosts],
         )
 
-        step(600)
+        compose.advanceUi(600)
         assertFalse(stack.topIsExiting)
         assertEquals(listOf<AppPage>(AppPage.Settings), stack.pages)
         assertEquals(
@@ -709,13 +673,13 @@ class PageStackTest {
 
         // 随后普通关闭下层页：应向右滑出而非残留中断右缘手势的左滑方向
         compose.runOnUiThread { stack.close(AppPage.Settings) }
-        step(64)
+        compose.advanceUi(64)
         val exitingBounds = compose.onNodeWithTag("page-settings").getUnclippedBoundsInRoot()
         assertTrue(
             "复位后普通关闭应向右滑出：idle.left=${idleBounds.left} exiting.left=${exitingBounds.left}",
             exitingBounds.left > idleBounds.left,
         )
-        step(600)
+        compose.advanceUi(600)
     }
 
     @Composable

@@ -39,6 +39,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -52,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
@@ -66,7 +68,6 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -76,6 +77,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -127,12 +129,13 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
-import com.dzshzx.zeta.ui.components.miuix.swallowAll
 import com.dzshzx.zeta.ui.components.rememberPredictiveBackProgress
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.scaledDelay
+import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import com.dzshzx.zeta.ui.components.tonalFill
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -145,37 +148,52 @@ private enum class HeaderTrailing {
     TitlePill,
 }
 
-@Composable
-internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
-    val focus = state.focus ?: return
-    val phase = focus.phase
-    val screen = focus.screen
-    val expanded = state.expanded
-    val scope = rememberCoroutineScope()
-    val keyboard = LocalSoftwareKeyboardController.current
-    val focusManager = LocalFocusManager.current
-    val supplement = remember(focus) { mutableStateOf("") }
-    var supplementText by supplement
-    var leavingInput by remember(focus) { mutableStateOf(false) }
-    var leaveDispatched by remember(focus) { mutableStateOf(false) }
+private enum class InputLeavePhase {
+    Idle,
+    Implicit,
+    Explicit,
+}
 
-    fun leaveInput(
-        clearDraft: Boolean = true,
-        explicit: Boolean = clearDraft,
-        then: () -> Unit = {},
-    ) {
-        if (leavingInput) {
-            if (!explicit || leaveDispatched) return
-            leaveDispatched = true
-            if (clearDraft) supplementText = ""
-            then()
-            return
+@Stable
+private class SupplementSession(
+    private val focus: OverlayFocus,
+    private val scope: CoroutineScope,
+    private val controls: State<CapsuleControls>,
+    private val focusManager: State<FocusManager>,
+    private val keyboard: State<SoftwareKeyboardController?>,
+) {
+    var text by mutableStateOf("")
+    private var leavePhase by mutableStateOf(InputLeavePhase.Idle)
+
+    val leaving: Boolean
+        get() = leavePhase != InputLeavePhase.Idle
+
+    fun blur() = leave(explicit = false)
+
+    fun cancel() = leave(explicit = true)
+
+    fun send() {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
+        leave(explicit = true) { focus.supplement(trimmed) }
+    }
+
+    private fun leave(explicit: Boolean, then: () -> Unit = {}) {
+        when (leavePhase) {
+            InputLeavePhase.Explicit -> return
+            InputLeavePhase.Implicit -> {
+                if (!explicit) return
+                leavePhase = InputLeavePhase.Explicit
+                text = ""
+                then()
+                return
+            }
+            InputLeavePhase.Idle -> Unit
         }
-        leavingInput = true
-        leaveDispatched = explicit
-        if (clearDraft) supplementText = ""
-        focusManager.clearFocus(force = true)
-        keyboard?.hide()
+        leavePhase = if (explicit) InputLeavePhase.Explicit else InputLeavePhase.Implicit
+        if (explicit) text = ""
+        focusManager.value.clearFocus(force = true)
+        keyboard.value?.hide()
         then()
         scope.launch {
             try {
@@ -183,14 +201,36 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 // 动效时长，不随动画倍速归零）。
                 delay(80)
             } finally {
-                controls.setInputMode(false)
-                leavingInput = false
-                leaveDispatched = false
+                controls.value.setInputMode(false)
+                leavePhase = InputLeavePhase.Idle
             }
         }
     }
+}
+
+@Composable
+internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
+    val focus = state.focus ?: return
+    val phase = focus.phase
+    val screen = focus.screen
+    val expanded = state.expanded
+    val scope = rememberCoroutineScope()
+    val latestControls = rememberUpdatedState(controls)
+    val latestFocusManager = rememberUpdatedState(LocalFocusManager.current)
+    val latestKeyboard = rememberUpdatedState(LocalSoftwareKeyboardController.current)
+    val supplement =
+        remember(focus, scope) {
+            SupplementSession(
+                focus = focus,
+                scope = scope,
+                controls = latestControls,
+                focusManager = latestFocusManager,
+                keyboard = latestKeyboard,
+            )
+        }
+    val latestSupplement by rememberUpdatedState(supplement)
     LaunchedEffect(expanded, state.inputMode) {
-        if (!expanded && state.inputMode) leaveInput(clearDraft = false, explicit = false)
+        if (!expanded && state.inputMode) latestSupplement.blur()
     }
     val configuration = LocalConfiguration.current
     LaunchedEffect(
@@ -228,16 +268,7 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             hasScreen = screen != null,
             collapsedWidth = collapsedWidth,
         )
-    val latestOnCollapsedSettled by rememberUpdatedState(controls::onCollapsedSettled)
-    val collapsedSettled by
-        remember(state, motion) {
-            derivedStateOf {
-                state.windowExpanded && !state.expanded && motion.expansion <= 0.001f
-            }
-        }
-    LaunchedEffect(collapsedSettled) {
-        if (collapsedSettled) latestOnCollapsedSettled()
-    }
+    CollapsedSettledEffect(state, motion, controls::onCollapsedSettled)
     val accent =
         animateColorAsState(
             phaseAccent(phase),
@@ -305,15 +336,27 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 headerSource = headerSource,
                 toggle = toggle,
                 controls = controls,
-                leavingInput = leavingInput,
-                onCancelInput = { leaveInput(clearDraft = true, explicit = true) },
-                onBlurInput = { leaveInput(clearDraft = false, explicit = false) },
-                onSendInput = { text ->
-                    leaveInput(clearDraft = true, explicit = true) { focus.supplement(text) }
-                },
                 supplement = supplement,
             )
         }
+    }
+}
+
+@Composable
+private fun CollapsedSettledEffect(
+    state: CapsuleState,
+    motion: CapsuleMotion,
+    onCollapsedSettled: () -> Unit,
+) {
+    val latestOnCollapsedSettled by rememberUpdatedState(onCollapsedSettled)
+    val collapsedSettled by
+        remember(state, motion) {
+            derivedStateOf {
+                state.windowExpanded && !state.expanded && motion.expansion <= 0.001f
+            }
+        }
+    if (collapsedSettled) {
+        LaunchedEffect(Unit) { latestOnCollapsedSettled() }
     }
 }
 
@@ -409,12 +452,8 @@ private fun CapsulePanelFold(
     motion: CapsuleMotion,
     touches: ActiveTouchFeed,
     accent: State<Color>,
-    supplement: MutableState<String>,
+    supplement: SupplementSession,
     controls: CapsuleControls,
-    leavingInput: Boolean,
-    onCancelInput: () -> Unit,
-    onBlurInput: () -> Unit,
-    onSendInput: (String) -> Unit,
 ) {
     val expanded = state.expanded
     val panelAlpha =
@@ -427,7 +466,7 @@ private fun CapsulePanelFold(
     if (!expanded && !keepPanel) return
     Box(
         modifier =
-            Modifier.pointerInput(expanded) { if (!expanded) swallowAll() }
+            Modifier.swallowPointerWhen(!expanded)
                 .capsuleFoldReveal({ motion.expansion }, { panelAlpha.value }),
     ) {
         CapsulePanel(
@@ -438,10 +477,6 @@ private fun CapsulePanelFold(
             accent = accent,
             supplement = supplement,
             controls = controls,
-            leavingInput = leavingInput,
-            onCancelInput = onCancelInput,
-            onBlurInput = onBlurInput,
-            onSendInput = onSendInput,
         )
     }
 }
@@ -548,11 +583,7 @@ private fun CapsuleCard(
     headerSource: MutableInteractionSource,
     toggle: Modifier,
     controls: CapsuleControls,
-    leavingInput: Boolean,
-    supplement: MutableState<String>,
-    onCancelInput: () -> Unit,
-    onBlurInput: () -> Unit,
-    onSendInput: (String) -> Unit,
+    supplement: SupplementSession,
 ) {
     val expanded = state.expanded
     val screen = focus.screen
@@ -749,10 +780,6 @@ private fun CapsuleCard(
                 accent = accent,
                 supplement = supplement,
                 controls = controls,
-                leavingInput = leavingInput,
-                onCancelInput = onCancelInput,
-                onBlurInput = onBlurInput,
-                onSendInput = onSendInput,
             )
         }
     }
@@ -1085,12 +1112,8 @@ private fun CapsulePanel(
     motion: CapsuleMotion,
     touches: ActiveTouchFeed,
     accent: State<Color>,
-    supplement: MutableState<String>,
+    supplement: SupplementSession,
     controls: CapsuleControls,
-    leavingInput: Boolean,
-    onCancelInput: () -> Unit,
-    onBlurInput: () -> Unit,
-    onSendInput: (String) -> Unit,
 ) {
     val screen = focus.screen
     Column(
@@ -1117,17 +1140,7 @@ private fun CapsulePanel(
             Spacer(Modifier.height(10.dp))
         }
         if (state.inputMode) {
-            SupplementInput(
-                value = supplement.value,
-                leavingInput = leavingInput,
-                onValueChange = { supplement.value = it },
-                onCancel = onCancelInput,
-                onBlur = onBlurInput,
-                onSend = {
-                    val text = supplement.value.trim()
-                    if (text.isNotEmpty()) onSendInput(text)
-                },
-            )
+            SupplementInput(supplement)
         } else {
             val resumeFocus = (focus as? NeedsUserQuickResume)?.takeIf { it.needsUserResume }
             if (resumeFocus != null) {
@@ -1259,39 +1272,29 @@ private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick
 }
 
 @Composable
-private fun SupplementInput(
-    value: String,
-    leavingInput: Boolean,
-    onValueChange: (String) -> Unit,
-    onCancel: () -> Unit,
-    onBlur: () -> Unit,
-    onSend: () -> Unit,
-) {
+private fun SupplementInput(session: SupplementSession) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val cancel by rememberUpdatedState(onCancel)
-    val blur by rememberUpdatedState(onBlur)
-    val latestLeaving by rememberUpdatedState(leavingInput)
-
+    val latestSession by rememberUpdatedState(session)
+    val leaving = session.leaving
     val backProgress = rememberPredictiveBackProgress()
 
-    LaunchedEffect(Unit) {
-        scaledDelay(180)
-        if (!latestLeaving) {
+    LaunchedEffect(session, leaving) {
+        if (leaving) {
+            backProgress.snapZero()
+        } else {
+            scaledDelay(180)
             focusRequester.requestFocus()
             keyboard?.show()
         }
     }
-    LaunchedEffect(leavingInput) {
-        if (leavingInput) backProgress.snapZero()
-    }
     OverlayBackHandler(
-        enabled = !leavingInput,
+        enabled = !leaving,
         onProgress = backProgress::update,
         onCancel = { backProgress.settleToZero(ZetaMotion.SpatialSnappy) },
         onBack = {
             backProgress.snapZero()
-            blur()
+            session.blur()
         },
     )
     val windowInfo = LocalWindowInfo.current
@@ -1300,7 +1303,7 @@ private fun SupplementInput(
         snapshotFlow { windowInfo.isWindowFocused }
             .collect { now ->
                 // 失焦退出输入态但保留草稿，防止外部弹窗/结果卡短暂失焦清空用户输入
-                if (now) focused = true else if (focused) blur()
+                if (now) focused = true else if (focused) latestSession.blur()
             }
     }
 
@@ -1313,8 +1316,8 @@ private fun SupplementInput(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         TextField(
-            value = value,
-            onValueChange = onValueChange,
+            value = session.text,
+            onValueChange = { session.text = it },
             modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
             label = Strings.overlaySupplementHint(),
             compact = true,
@@ -1322,12 +1325,12 @@ private fun SupplementInput(
             maxLines = 4,
         )
         ButtonBar(
-            ButtonBarAction(Strings.commonCancel(), onClick = cancel),
+            ButtonBarAction(Strings.commonCancel(), onClick = session::cancel),
             ButtonBarAction(
                 Strings.overlaySend(),
-                enabled = value.isNotBlank(),
+                enabled = session.text.isNotBlank(),
                 role = ButtonRole.Primary,
-                onClick = onSend,
+                onClick = session::send,
             ),
         )
     }

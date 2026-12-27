@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -54,8 +53,6 @@ import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
-import com.dzshzx.zeta.ui.components.LocalPageLeaving
-import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -69,7 +66,6 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LocalScaffoldExtraDialogs
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
@@ -211,26 +207,8 @@ internal fun ChatCompactionOverlay(
             value = notice?.let { conversation to it },
             keepWhenNull = state.isVisibleOrTransitioning,
         )
-    val filePreview = LocalFilePreviewHost.current
-    val previewDialogs: (@Composable () -> Unit)? =
-        remember(filePreview) {
-            filePreview?.let { host -> @Composable { FilePreviewDialogs(host) } }
-        }
     SlideInPage(state, onBack = onDismiss, onBackScrubChange = onBackScrubChange) {
-        val extraDialogs =
-            if (
-                filePreview != null &&
-                    previewDialogs != null &&
-                    notice != null &&
-                    !filePreview.hasVisibleOverlay &&
-                    !LocalPageLeaving.current &&
-                    !LocalPageOccluded.current
-            ) {
-                previewDialogs
-            } else {
-                null
-            }
-        CompositionLocalProvider(LocalScaffoldExtraDialogs provides extraDialogs) {
+        ProvideFilePreviewScaffoldDialogs(filePreview = LocalFilePreviewHost.current) {
             shown?.let { (ownerConversation, target) ->
                 val currentNotice = whileStarted {
                     ownerConversation.messageRows.firstOrNull { row ->
