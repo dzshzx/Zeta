@@ -18,6 +18,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -26,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -52,6 +54,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.dzshzx.zeta.ui.components.miuix.SolidSurface
 import kotlin.math.roundToInt
 import kotlin.math.tanh
@@ -102,37 +105,65 @@ fun SlideInPage(
     content: @Composable () -> Unit,
 ) {
     val exiting = !state.targetState && (state.currentState || !state.isIdle)
+    val navIsolated = LocalPageNavigationIsolated.current
+    val parentLeaving = LocalPageLeaving.current
+    val backDisabled = onBack == null || navIsolated || parentLeaving
     val back = rememberPredictiveBackProgress()
     var gestureInProgress by remember { mutableStateOf(false) }
+    var scrubAllowed by remember { mutableStateOf(false) }
     val pendingReset = remember { JobHolder() }
+    val exitDirection = remember { ExitDirectionLatch(initialTarget = state.targetState) }
+    val scrubReporter = remember { ScrubReporter() }
     val scope = rememberCoroutineScope()
     val latestOnBack by rememberUpdatedState(onBack)
     val latestScrubChange by rememberUpdatedState(onBackScrubChange)
+    fun reportScrubbing(active: Boolean) {
+        scrubReporter.report(active, latestScrubChange)
+    }
+    fun syncScrubbing() {
+        reportScrubbing((gestureInProgress && scrubAllowed) || back.progress > 0.001f)
+    }
 
     PredictiveBackHandler(
-        enabled = state.targetState && onBack != null,
+        enabled = state.targetState && onBack != null && !parentLeaving,
         onEvent = { event ->
             pendingReset.cancel()
             val starting = !gestureInProgress
-            if (starting) latestScrubChange?.invoke(true)
-            gestureInProgress = true
-            back.update(event.progress, event.swipeEdge, event.touchY, resetAnchor = starting)
+            if (starting) {
+                scrubAllowed = state.currentState
+                gestureInProgress = true
+                if (scrubAllowed) reportScrubbing(true)
+            }
+            if (scrubAllowed) {
+                exitDirection.markScrubbed()
+                back.update(event.progress, event.swipeEdge, event.touchY, resetAnchor = starting)
+            }
         },
         onCancel = {
             gestureInProgress = false
+            scrubAllowed = false
             pendingReset.cancel()
-            back.settleToZero(ZetaMotion.SpatialSnappy)
+            if (state.targetState) {
+                exitDirection.clearScrubbed()
+                if (back.progress > 0f) {
+                    back.settleToZero(ZetaMotion.SpatialSnappy)
+                }
+            }
+            syncScrubbing()
         },
         onBack = {
             gestureInProgress = false
+            scrubAllowed = false
             pendingReset.cancel()
             back.cancel()
+            syncScrubbing()
             if (state.targetState) {
                 latestOnBack?.invoke()
                 // 若 onBack 未关闭页面（如弹出未保存确认框），下一帧柔和回弹归位；已退场则保持当前缩进卡片姿态无缝续播滑出。
                 pendingReset.job = scope.launch {
                     withFrameNanos {}
                     if (state.targetState && !gestureInProgress && back.progress > 0f) {
+                        exitDirection.clearScrubbed()
                         back.settleToZero(ZetaMotion.SpatialSnappy)
                     }
                 }
@@ -140,36 +171,58 @@ fun SlideInPage(
         },
     )
     BackHandler(enabled = exiting && onBack != null) {}
-    LaunchedEffect(onBack == null) {
-        if (onBack == null) {
+    LaunchedEffect(backDisabled, parentLeaving) {
+        if (backDisabled) {
             pendingReset.cancel()
             gestureInProgress = false
+            scrubAllowed = false
+            if (state.targetState) {
+                exitDirection.clearScrubbed()
+                if (parentLeaving) {
+                    back.cancel()
+                } else {
+                    back.settleToZero(ZetaMotion.SpatialSnappy)
+                }
+            }
+            syncScrubbing()
+        } else if (state.targetState && !gestureInProgress && back.progress > 0f) {
+            pendingReset.cancel()
             back.settleToZero(ZetaMotion.SpatialSnappy)
+            syncScrubbing()
         }
     }
 
     LaunchedEffect(state.targetState) {
         if (!state.targetState) {
             gestureInProgress = false
+            scrubAllowed = false
+            pendingReset.cancel()
+            back.cancel()
         } else if (!gestureInProgress && back.progress > 0f) {
             pendingReset.cancel()
-            back.snapZero()
+            back.settleToZero(ZetaMotion.SpatialSnappy)
         }
+        syncScrubbing()
     }
     val hiddenIdle = !state.targetState && !state.currentState && state.isIdle
     LaunchedEffect(hiddenIdle) {
-        if (hiddenIdle && back.progress != 0f) {
-            pendingReset.cancel()
-            back.snapZero()
+        if (hiddenIdle) {
+            if (back.progress != 0f || back.swipeEdge != NavigationEvent.EDGE_NONE) {
+                pendingReset.cancel()
+                back.snapZero()
+            }
+            syncScrubbing()
         }
     }
 
     val hasBackProgress by remember { derivedStateOf { back.progress > 0.001f } }
-    val scrubbing by remember { derivedStateOf { gestureInProgress || hasBackProgress } }
-    LaunchedEffect(scrubbing) { latestScrubChange?.invoke(scrubbing) }
-    DisposableEffect(Unit) { onDispose { latestScrubChange?.invoke(false) } }
+    val scrubbing by remember {
+        derivedStateOf { (gestureInProgress && scrubAllowed) || hasBackProgress }
+    }
+    SideEffect { reportScrubbing(scrubbing) }
+    DisposableEffect(Unit) { onDispose { reportScrubbing(false) } }
 
-    val leaving = !state.targetState || LocalPageLeaving.current
+    val leaving = !state.targetState || parentLeaving
     val surfaceColor = MiuixTheme.colorScheme.surface
     val dark = MiuixTheme.colorScheme.isDark
     val view = LocalView.current
@@ -202,9 +255,18 @@ fun SlideInPage(
             },
         )
     }
-    val exitLeft by remember {
-        derivedStateOf { back.progress > 0.001f && back.swipeEdge == NavigationEvent.EDGE_RIGHT }
-    }
+    val exitLeft =
+        exitDirection.resolve(
+            targetState = state.targetState,
+            hiddenIdle = hiddenIdle,
+            shouldExitLeft = {
+                Snapshot.withoutReadObservation {
+                    !back.isSettling &&
+                        back.progress > 0.001f &&
+                        back.swipeEdge == NavigationEvent.EDGE_RIGHT
+                }
+            },
+        )
     val pageExit = if (exitLeft) PageExitLeft else PageExitRight
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = pageExit) {
         var focused by remember { mutableStateOf(false) }
@@ -248,11 +310,14 @@ fun SlideInPage(
                                     event.type == PointerEventType.Press &&
                                         state.targetState &&
                                         !back.isSettling &&
-                                        (gestureInProgress || back.progress > 0.001f)
+                                        ((gestureInProgress && scrubAllowed) || hasBackProgress)
                                 ) {
                                     gestureInProgress = false
+                                    scrubAllowed = false
+                                    exitDirection.clearScrubbed()
                                     pendingReset.cancel()
                                     back.settleToZero(ZetaMotion.SpatialSnappy)
+                                    syncScrubbing()
                                 }
                             }
                         }
@@ -328,7 +393,31 @@ fun SlideInPage(
                     }
                     .onFocusChanged { focused = it.hasFocus },
             ) {
-                CompositionLocalProvider(LocalPageLeaving provides leaving, content = content)
+                val parentNavOwner = LocalNavigationEventDispatcherOwner.current
+                val contentNavOwner =
+                    if (parentNavOwner != null) {
+                        rememberSyncNavigationEventDispatcherOwner(
+                            enabled = !leaving,
+                            parent = parentNavOwner,
+                        )
+                    } else {
+                        null
+                    }
+                val contentNavIsolated = leaving || LocalPageNavigationIsolated.current
+                if (contentNavOwner != null) {
+                    CompositionLocalProvider(
+                        LocalPageLeaving provides leaving,
+                        LocalPageNavigationIsolated provides contentNavIsolated,
+                        LocalNavigationEventDispatcherOwner provides contentNavOwner,
+                        content = content,
+                    )
+                } else {
+                    CompositionLocalProvider(
+                        LocalPageLeaving provides leaving,
+                        LocalPageNavigationIsolated provides contentNavIsolated,
+                        content = content,
+                    )
+                }
             }
         }
     }
@@ -340,10 +429,53 @@ fun SlideInPage(
  */
 val LocalPageLeaving: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
 
+private class ScrubReporter {
+    private var lastReported: Boolean? = null
+
+    fun report(active: Boolean, callback: ((Boolean) -> Unit)?) {
+        if (callback == null || lastReported == active) return
+        lastReported = active
+        callback(active)
+    }
+}
+
 private class JobHolder(var job: Job? = null) {
     fun cancel() {
         job?.cancel()
         job = null
+    }
+}
+
+private class ExitDirectionLatch(initialTarget: Boolean) {
+    private var lastTarget: Boolean = initialTarget
+    private var scrubbedSinceOpen: Boolean = false
+    var exitLeft: Boolean = false
+        private set
+
+    fun markScrubbed() {
+        scrubbedSinceOpen = true
+    }
+
+    fun clearScrubbed() {
+        scrubbedSinceOpen = false
+    }
+
+    fun resolve(
+        targetState: Boolean,
+        hiddenIdle: Boolean,
+        shouldExitLeft: () -> Boolean,
+    ): Boolean {
+        if (lastTarget && !targetState) {
+            exitLeft = scrubbedSinceOpen && shouldExitLeft()
+            scrubbedSinceOpen = false
+        } else if (targetState || hiddenIdle) {
+            exitLeft = false
+            if ((targetState && !lastTarget) || hiddenIdle) {
+                scrubbedSinceOpen = false
+            }
+        }
+        lastTarget = targetState
+        return exitLeft
     }
 }
 

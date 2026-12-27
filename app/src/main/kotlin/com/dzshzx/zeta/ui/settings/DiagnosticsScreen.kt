@@ -59,6 +59,7 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.isSettledVisible
+import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
@@ -102,6 +103,11 @@ private sealed interface DiagPage {
 
     data class HubExitDetail(val exit: HubExit) : DiagPage
 }
+
+internal fun shouldIsolateDiagnosticsNavigation(
+    hasSubPage: Boolean,
+    transitionVisibleOrTransitioning: Boolean,
+): Boolean = hasSubPage || transitionVisibleOrTransitioning
 
 @Composable
 internal fun DiagnosticsScreen(
@@ -177,6 +183,12 @@ internal fun DiagnosticsScreen(
     var pageScrubbing by remember { mutableStateOf(false) }
     ProvidePageOcclusion(
         occluded = { page != null && pageTransition.isSettledVisible && !pageScrubbing },
+        isolateNavigation = {
+            shouldIsolateDiagnosticsNavigation(
+                hasSubPage = page != null,
+                transitionVisibleOrTransitioning = pageTransition.isVisibleOrTransitioning,
+            )
+        },
     ) {
         val hubRevision by
             HubExitLog.shared.revision.collectAsStateWithLifecycle(

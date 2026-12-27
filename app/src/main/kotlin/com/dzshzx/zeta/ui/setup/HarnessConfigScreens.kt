@@ -55,6 +55,7 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.FloatingBarPlacement
 import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPageLeaving
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -367,7 +368,9 @@ internal fun ConfigDocumentEditor(
     }
 
     val context = LocalContext.current
-    BackHandler(enabled = dirty) { confirmLeave = true }
+    BackHandler(enabled = dirty && !confirmLeave && !LocalPageLeaving.current) {
+        confirmLeave = true
+    }
     val leave = { if (dirty) confirmLeave = true else onBack() }
     val wrapLines = rememberWrapLines()
     val setWrapLines = rememberSetWrapLines()

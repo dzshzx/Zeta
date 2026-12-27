@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
+import com.dzshzx.zeta.ui.components.LocalPageNavigationIsolated
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.SettledPageSet
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -84,12 +85,35 @@ class PageStack(pages: List<AppPage> = emptyList()) {
     val hasExitingPages: Boolean
         get() = shownPages.any { it !in pages }
 
+    /** 栈顶可见页正在退场（与 [PageStackLayerPlan.topIsExiting] 同源）；退场中途若新开页面则新页置顶，此值为假。 */
+    val topIsExiting: Boolean
+        get() = isTopExiting(order = drawOrder(shownPages, pages), active = pages)
+
     /** 存在任意活跃页或正在退场的页面：此时底层工作区必须隔离返回事件，避免隐形浮层劫持或连返穿透（SC-01 / SC-02）。 */
     val hasVisiblePages: Boolean
         get() = any || shownPages.isNotEmpty()
 
     val top: AppPage?
         get() = pages.lastOrNull()
+
+    /**
+     * 仅在栈顶非退场中且栈非空时弹出栈顶页，返回是否实际弹出了页面。 供 [PageStackHost]、顶层返回键与 [handleEscape]
+     * 共用，防止同帧连续返回或关闭后重组前的返回事件穿透弹出下层页。
+     */
+    internal fun popIfNotExiting(): Boolean {
+        if (topIsExiting || !any) return false
+        pop()
+        return true
+    }
+
+    /**
+     * 处理硬件键盘 `Escape` 键：若页面栈存在可见页则消费该按键；仅在栈顶非退场中（非 [topIsExiting]）时弹出栈顶页，
+     * 防止退场动画期间连按穿透关闭下层页，同时不误吞退场中途新开的顶层页。
+     */
+    internal fun handleEscape(): Boolean {
+        if (!hasVisiblePages) return false
+        return if (topIsExiting) true else popIfNotExiting()
+    }
 
     operator fun contains(page: AppPage): Boolean = page in pages
 
@@ -142,6 +166,11 @@ fun <T> drawOrder(shown: List<T>, pages: List<T>): List<T> {
         }
     }
     return result
+}
+
+internal fun <T> isTopExiting(order: List<T>, active: Collection<T>): Boolean {
+    val topShown = order.lastOrNull()
+    return topShown != null && topShown !in active
 }
 
 /**
@@ -224,7 +253,7 @@ internal data class PageStackLayerPlan<T : Any>(
             }
             val topActive = pages.lastOrNull()
             val topShown = order.lastOrNull()
-            val topIsExiting = topShown != null && topShown !in activeSet
+            val topIsExiting = isTopExiting(order = order, active = activeSet)
             val entries = order.mapIndexed { index, entry ->
                 val active = entry in activeSet
                 val occluded = index < highestOpaqueIndex
@@ -312,6 +341,8 @@ fun <T : Any> SlideInPageStack(
                 )
             CompositionLocalProvider(
                 LocalNavigationEventDispatcherOwner provides back,
+                LocalPageNavigationIsolated provides
+                    (LocalPageNavigationIsolated.current || !entryState.backDispatcherEnabled),
                 LocalIndicatorsActive provides entryState.indicatorsActive,
             ) {
                 SlideInPage(
@@ -335,7 +366,7 @@ fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
     LaunchedEffect(stack.pages) { stack.settledOpaquePages.retainOnly(stack.pages) }
     SlideInPageStack(
         pages = stack.pages,
-        onBack = stack::pop,
+        onBack = { stack.popIfNotExiting() },
         onSettledChange = stack.settledOpaquePages::setSettled,
         onShownChange = stack::updateShownPages,
         page = page,

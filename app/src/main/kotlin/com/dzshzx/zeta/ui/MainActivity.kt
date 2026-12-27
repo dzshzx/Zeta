@@ -53,7 +53,6 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
-import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -290,10 +289,7 @@ internal fun ZetaApp(conversationRequests: Int) {
         if (SettingsLink.pending != null || SettingsLink.pendingHost != null)
             pages.open(AppPage.Settings)
     }
-    CompositionLocalProvider(
-        LocalIndicatorsActive provides !pages.any,
-        LocalChatShortcutHost provides shortcuts,
-    ) {
+    CompositionLocalProvider(LocalChatShortcutHost provides shortcuts) {
         Box(
             modifier =
                 Modifier.fillMaxSize()
@@ -319,10 +315,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                             },
                             onEscape = {
                                 when {
-                                    pages.hasVisiblePages -> {
-                                        if (pages.any) pages.pop()
-                                        true
-                                    }
+                                    pages.handleEscape() -> true
                                     shortcuts.escapeChatAction?.invoke() == true -> true
                                     overlayPaneOpen -> {
                                         closeOverlayPane()
@@ -405,7 +398,7 @@ internal fun ZetaApp(conversationRequests: Int) {
                             pages.open(AppPage.Tasks(conversation, task))
                         },
                         paneOpen = overlayPaneOpen,
-                        pagesOpen = pages.any,
+                        pagesOpen = pages.hasVisiblePages,
                         onOpenHarnessConfig = { conversation, command ->
                             val cwd =
                                 conversation.cwd.takeIf {
@@ -426,7 +419,7 @@ internal fun ZetaApp(conversationRequests: Int) {
     }
     // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键；
     // 退场动画期间仍保持启用（由 PageStack 的退出守门拦截连按），防止穿透到底层工作区或退出应用。
-    BackHandler(enabled = pages.hasVisiblePages) { if (pages.any) pages.pop() }
+    BackHandler(enabled = pages.hasVisiblePages) { pages.popIfNotExiting() }
     PageStackHost(pages) { page ->
         when (page) {
             AppPage.Settings ->

@@ -160,9 +160,14 @@ fun ChatScreen(
                     val reloginScrubbing = remember(conversation) { mutableStateOf(false) }
                     val compactionScrubbing = remember(conversation) { mutableStateOf(false) }
                     val hasFullScreenPreview =
-                        filePreview.hasVisibleOverlay ||
-                            flow.overlay is ChatOverlay.RemoteDirPicker ||
-                            flow.overlay is ChatOverlay.Relogin
+                        hasFullScreenChatOverlay(
+                            filePreviewVisible = filePreview.hasVisibleOverlay,
+                            overlay = flow.overlay,
+                            remoteDirVisibleOrTransitioning =
+                                remoteDirTransition.isVisibleOrTransitioning,
+                            reloginVisibleOrTransitioning =
+                                reloginTransition.isVisibleOrTransitioning,
+                        )
                     val visibleCompaction = whileStarted {
                         if (flow.overlay !is ChatOverlay.Compaction) {
                             null
@@ -179,6 +184,13 @@ fun ChatScreen(
                                 ?.notice
                         }
                     }
+                    val blocksChatSheets =
+                        shouldBlockChatSheets(
+                            hasFullScreenPreview = hasFullScreenPreview,
+                            compactionVisible = visibleCompaction != null,
+                            compactionVisibleOrTransitioning =
+                                compactionTransition.isVisibleOrTransitioning,
+                        )
                     ProvidePageOcclusion(
                         occluded = {
                             (flow.overlay is ChatOverlay.RemoteDirPicker &&
@@ -192,13 +204,7 @@ fun ChatScreen(
                                     !compactionScrubbing.value) ||
                                 filePreview.occludesUnderlying
                         },
-                        isolateNavigation = {
-                            hasFullScreenPreview ||
-                                visibleCompaction != null ||
-                                remoteDirTransition.isVisibleOrTransitioning ||
-                                reloginTransition.isVisibleOrTransitioning ||
-                                compactionTransition.isVisibleOrTransitioning
-                        },
+                        isolateNavigation = { blocksChatSheets },
                     ) {
                         Scaffold(
                             modifier = Modifier.fillMaxSize(),
@@ -288,7 +294,7 @@ fun ChatScreen(
                                     find = find,
                                     paneOpen = paneOpen,
                                     pagesOpen = pagesOpen,
-                                    hasFullScreenPreview = hasFullScreenPreview,
+                                    hasFullScreenPreview = blocksChatSheets,
                                     flow = flow,
                                     onOpenRemoteHosts = onOpenRemoteHosts,
                                     onOpenSettings = onOpenSettings,
@@ -300,7 +306,7 @@ fun ChatScreen(
                                     conversation = conversation,
                                     paneOpen = paneOpen,
                                     pagesOpen = pagesOpen,
-                                    hasFullScreenPreview = hasFullScreenPreview,
+                                    hasFullScreenPreview = blocksChatSheets,
                                     findBarOpen = find.active,
                                     flow = flow,
                                     usable = usable,
@@ -761,7 +767,7 @@ private fun ConversationBody(
     SavedPromptsDialogs(prompts)
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
     val filePreview = LocalFilePreviewHost.current
-    if (filePreview != null && !filePreview.hasVisibleOverlay) {
+    if (filePreview != null && !hasFullScreenPreview) {
         FilePreviewDialogs(filePreview)
     }
 }
@@ -960,6 +966,24 @@ internal fun ChatBottomAwareLayout(
 
 internal fun shouldShowNewChatEmptyState(conversation: Conversation): Boolean =
     conversation.notStarted && !conversation.loadingHistory
+
+internal fun hasFullScreenChatOverlay(
+    filePreviewVisible: Boolean,
+    overlay: ChatOverlay,
+    remoteDirVisibleOrTransitioning: Boolean,
+    reloginVisibleOrTransitioning: Boolean,
+): Boolean =
+    filePreviewVisible ||
+        overlay is ChatOverlay.RemoteDirPicker ||
+        remoteDirVisibleOrTransitioning ||
+        overlay is ChatOverlay.Relogin ||
+        reloginVisibleOrTransitioning
+
+internal fun shouldBlockChatSheets(
+    hasFullScreenPreview: Boolean,
+    compactionVisible: Boolean,
+    compactionVisibleOrTransitioning: Boolean,
+): Boolean = hasFullScreenPreview || compactionVisible || compactionVisibleOrTransitioning
 
 @Composable
 private fun ConversationMessagesLayer(

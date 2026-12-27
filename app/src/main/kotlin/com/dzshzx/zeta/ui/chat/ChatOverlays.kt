@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -53,6 +54,8 @@ import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
+import com.dzshzx.zeta.ui.components.LocalPageLeaving
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -66,6 +69,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LocalScaffoldExtraDialogs
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
@@ -207,18 +211,38 @@ internal fun ChatCompactionOverlay(
             value = notice?.let { conversation to it },
             keepWhenNull = state.isVisibleOrTransitioning,
         )
+    val filePreview = LocalFilePreviewHost.current
+    val previewDialogs: (@Composable () -> Unit)? =
+        remember(filePreview) {
+            filePreview?.let { host -> @Composable { FilePreviewDialogs(host) } }
+        }
     SlideInPage(state, onBack = onDismiss, onBackScrubChange = onBackScrubChange) {
-        shown?.let { (ownerConversation, target) ->
-            val currentNotice = whileStarted {
-                ownerConversation.messageRows.firstOrNull { row ->
-                    row is NoticeItem && row.id == target.id
-                } as? NoticeItem ?: target
+        val extraDialogs =
+            if (
+                filePreview != null &&
+                    previewDialogs != null &&
+                    notice != null &&
+                    !filePreview.hasVisibleOverlay &&
+                    !LocalPageLeaving.current &&
+                    !LocalPageOccluded.current
+            ) {
+                previewDialogs
+            } else {
+                null
             }
-            CompactionPage(
-                notice = currentNotice,
-                conversation = ownerConversation,
-                onBack = onDismiss,
-            )
+        CompositionLocalProvider(LocalScaffoldExtraDialogs provides extraDialogs) {
+            shown?.let { (ownerConversation, target) ->
+                val currentNotice = whileStarted {
+                    ownerConversation.messageRows.firstOrNull { row ->
+                        row is NoticeItem && row.id == target.id
+                    } as? NoticeItem ?: target
+                }
+                CompactionPage(
+                    notice = currentNotice,
+                    conversation = ownerConversation,
+                    onBack = onDismiss,
+                )
+            }
         }
     }
 }
@@ -246,6 +270,12 @@ internal fun ChatReloginOverlay(
     }
 }
 
+private data class RetainedRemoteDirPicker(
+    val backend: String,
+    val openKey: Int,
+    val initialPath: String,
+)
+
 @Composable
 internal fun ChatRemoteDirPickerOverlay(
     conversation: Conversation,
@@ -257,20 +287,34 @@ internal fun ChatRemoteDirPickerOverlay(
     val picker = flow.overlay as? ChatOverlay.RemoteDirPicker
     val visible = picker != null
     state.targetState = visible
+    val shown =
+        rememberRetainedWhile(
+            value =
+                picker?.let {
+                    RetainedRemoteDirPicker(
+                        backend = conversation.backend,
+                        openKey = it.openKey,
+                        initialPath = conversation.cwd,
+                    )
+                },
+            keepWhenNull = state.isVisibleOrTransitioning,
+        )
     val dismiss = { flow.dismissIf<ChatOverlay.RemoteDirPicker>() }
     SlideInPage(state, onBack = dismiss, onBackScrubChange = onBackScrubChange) {
-        RemoteDirPickerScreen(
-            backend = conversation.backend,
-            mode = RemoteDirPickerMode.NewChat,
-            initialPath = conversation.cwd,
-            openKey = picker?.openKey ?: flow.remoteCwdOpenKey,
-            active = visible,
-            onSelected = { picked ->
-                dismiss()
-                conversations.startNew(picked)
-            },
-            onBack = dismiss,
-        )
+        shown?.let { target ->
+            RemoteDirPickerScreen(
+                backend = target.backend,
+                mode = RemoteDirPickerMode.NewChat,
+                initialPath = target.initialPath,
+                openKey = target.openKey,
+                active = visible,
+                onSelected = { picked ->
+                    dismiss()
+                    conversations.startNew(picked)
+                },
+                onBack = dismiss,
+            )
+        }
     }
 }
 
