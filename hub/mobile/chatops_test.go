@@ -208,11 +208,21 @@ func TestImage(t *testing.T) {
 		return hubtest.PNG([]byte("png1"))
 	})
 	d.Handle("images.file", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("path") == "~/thumb.png" {
+			if fmt.Sprint(c.Params["min_edge"]) != "444" || fmt.Sprint(c.Params["max_edge"]) != "1332" {
+				return nil, fmt.Errorf("unexpected file thumbnail params: min=%v max=%v", c.Params["min_edge"], c.Params["max_edge"])
+			}
+			return hubtest.PNG([]byte("png-thumb"))
+		}
 		if c.Str("path") == "~/a.png" {
 			return hubtest.PNG([]byte("png2"))
 		}
 		return nil, nil
 	})
+	fileThumbGot := call[Picture](t, c, "image", map[string]any{"kind": "file", "path": "~/thumb.png", "min_edge": 444, "max_edge": 1332})
+	if data, _ := base64.StdEncoding.DecodeString(fileThumbGot.Data); string(data) != "png-thumb" {
+		t.Fatalf("主机文件缩略图 %q", data)
+	}
 	thumbGot := call[Picture](t, c, "image", map[string]any{"kind": "session", "file": "/p/s.jsonl", "ref": "thumb", "min_edge": 600, "max_edge": 1800})
 	if data, _ := base64.StdEncoding.DecodeString(thumbGot.Data); string(data) != "png1" {
 		t.Fatalf("会话记录里的缩略图 %q", data)

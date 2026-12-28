@@ -51,6 +51,7 @@ import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WallClock
+import com.dzshzx.zeta.core.addPath
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.userTurns

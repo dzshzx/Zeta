@@ -275,7 +275,7 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 		data, err = load.(func(string, string, int, int) ([]byte, error))(p.File, p.Ref, p.MaxEdge, p.MinEdge)
 	default:
 		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
-			return c.hub.MarkdownImageLoader(ch.Backend, ch.Conv, p.SubagentID)
+			return c.hub.FileImageLoader(ch.Backend, ch.Conv, p.SubagentID)
 		})
 		if cerr != nil {
 			return nil, cerr
@@ -284,7 +284,7 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 		if kind == items.File {
 			target = cmp.Or(p.Path, p.URL)
 		}
-		data, err = load.(func(string) ([]byte, error))(target)
+		data, err = load.(func(string, int, int) ([]byte, error))(target, p.MaxEdge, p.MinEdge)
 	}
 	if err != nil {
 		return nil, err

@@ -14,9 +14,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.core.app.ActivityOptionsCompat
 import com.dzshzx.zeta.core.CameraPhotos
 import com.dzshzx.zeta.core.Intake
@@ -239,6 +244,53 @@ class ComposerPhotosTest : ComposeUiTest() {
 
         removeAndExpect(recorder, path)
         assertEquals(0, thumbnails(shown))
+    }
+
+    @Test
+    fun multipleSharedImagesSwipeAcrossFullDraftGroupInViewer() {
+        val (runtime, recorder) = show()
+        val files =
+            (1..3).map { idx ->
+                File(app.filesDir, "zeta-g$idx.png").apply { writeBytes(png()) }
+            }
+        compose.runOnUiThread {
+            runtime.conversations.offerIntake(
+                Intake(IntakeSource.Share, uris = files.map { Uri.fromFile(it).toString() }),
+            )
+        }
+        awaitMain(10_000) { thumbnails(Regex("""zeta-g[123]\.png""")) == 3 }
+        repeat(3) { org.junit.Assert.assertNotNull(recorder.uploaded.poll(10, TimeUnit.SECONDS)) }
+
+        compose.onNodeWithContentDescription("zeta-g2.png").performClick()
+        awaitMain(10_000) {
+            viewerOpen() &&
+                compose.onAllNodesWithText("2 / 3").fetchSemanticsNodes().isNotEmpty() &&
+                compose
+                    .onAllNodesWithContentDescription(Strings.chatImage())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+
+        compose.onNode(isDialog()).performTouchInput { swipeLeft() }
+        awaitMain(10_000) {
+            compose.onAllNodesWithText("3 / 3").fetchSemanticsNodes().isNotEmpty() &&
+                compose
+                    .onAllNodesWithContentDescription(Strings.chatImage())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+
+        compose.onNode(isDialog()).performTouchInput { swipeRight() }
+        awaitMain(10_000) {
+            compose.onAllNodesWithText("2 / 3").fetchSemanticsNodes().isNotEmpty() &&
+                compose
+                    .onAllNodesWithContentDescription(Strings.chatImage())
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
+        }
+
+        backInViewer()
+        awaitMain(10_000) { !viewerOpen() }
     }
 
     private companion object {

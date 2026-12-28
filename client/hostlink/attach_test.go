@@ -23,7 +23,7 @@ func TestNormalizePath(t *testing.T) {
 		{"/", "/", true},
 		{"/..", "", false},
 		{"src/a.go", "", false},
-		{`/w/"x"`, "", false},
+		{`/w/"x"`, `/w/"x"`, true},
 		{"/w/a\tb", "", false},
 	} {
 		got, ok := NormalizePath(c.raw, "/home/box/")

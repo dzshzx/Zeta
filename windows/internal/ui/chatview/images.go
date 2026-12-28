@@ -293,9 +293,16 @@ func (ch *Chat) fetcher(im items.Image) func() ([]byte, error) {
 	switch im.Kind {
 	case items.File, items.Remote, items.Linked:
 		load := ch.LoadMarkdownImage
+		loadFile := ch.LoadFileImage
 		path := im.URL
 		if im.Kind == items.File {
 			path = im.Path
+			if (im.MaxEdge > 0 || im.MinEdge > 0) && loadFile != nil {
+				maxE, minE := im.MaxEdge, im.MinEdge
+				return func() ([]byte, error) {
+					return loadFile(path, maxE, minE)
+				}
+			}
 		}
 		return func() ([]byte, error) {
 			if load == nil {

@@ -148,12 +148,16 @@ internal constructor(
         convId: String? = null,
         path: String,
         subagentId: String = "",
+        maxEdge: Int = 0,
+        minEdge: Int = 0,
     ): JsonObject? {
         val client = runtime.ensureReadyClient("chat") ?: return null
         val params = buildJsonObject {
             put("kind", "file")
             put("path", path)
             if (subagentId.isNotEmpty()) put("subagent_id", subagentId)
+            if (maxEdge > 0) put("max_edge", maxEdge)
+            if (minEdge > 0) put("min_edge", minEdge)
         }
             .onConv(convId?.takeIf { it.isNotEmpty() })
         return runCatching { client.call("image", params) as? JsonObject }.getOrNull()

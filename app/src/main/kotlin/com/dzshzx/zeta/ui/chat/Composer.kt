@@ -704,8 +704,35 @@ internal fun ComposerAttachments(
     onBeforeOpenPreview: (() -> Unit)? = null,
 ) {
     val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    var viewingDraftGallery by remember { mutableStateOf<Pair<List<ImageRef>, Int>?>(null) }
     val thumbnailSize = if (compact) CompactAttachmentThumbnailSize else AttachmentThumbnailSize
     val bottomPadding = if (compact) ZetaSpacing.Xs else AttachmentsBottomPadding
+
+    fun openDraftImage(clickedFile: FileUpload?, clickedAttachment: Attachment?) {
+        scope.launch {
+            val entries = ArrayList<ImageRef>()
+            var start = 0
+            for (f in files) {
+                if (
+                    !f.failed &&
+                        (f.imagePreview != null || f.path?.let(AttachedPaths::isImage) == true)
+                ) {
+                    val ref = draftFileImageRef(f) ?: continue
+                    if (f === clickedFile) start = entries.size
+                    entries += ref
+                }
+            }
+            for (att in attachments) {
+                if (att === clickedAttachment) start = entries.size
+                entries += draftImageRef(att, null)
+            }
+            if (entries.isNotEmpty()) {
+                viewingDraftGallery = entries to start.coerceIn(0, entries.lastIndex)
+            }
+        }
+    }
+
     Row(
         modifier =
             Modifier.fillMaxWidth()
@@ -722,9 +749,15 @@ internal fun ComposerAttachments(
         files.forEach { file ->
             if (
                 !file.failed &&
-                    (file.inline != null || file.path?.let(AttachedPaths::isImage) == true)
+                    (file.imagePreview != null || file.path?.let(AttachedPaths::isImage) == true)
             ) {
-                UploadThumbnail(file, size = thumbnailSize) { onRemoveFile(file) }
+                UploadThumbnail(
+                    file = file,
+                    size = thumbnailSize,
+                    onOpen = { openDraftImage(file, null) },
+                ) {
+                    onRemoveFile(file)
+                }
                 return@forEach
             }
             if (!file.failed && file.isVideo) {
@@ -758,9 +791,13 @@ internal fun ComposerAttachments(
                 attachment = attachment,
                 description = Strings.composerImageAttachment(),
                 size = thumbnailSize,
+                onOpen = { openDraftImage(null, attachment) },
                 onRemove = { onRemoveAttachment(attachment) },
             )
         }
+    }
+    viewingDraftGallery?.let { (refs, start) ->
+        ImageViewer(refs, start) { viewingDraftGallery = null }
     }
 }
 
@@ -775,26 +812,28 @@ private fun uploadLabel(file: FileUpload): String =
 private fun UploadThumbnail(
     file: FileUpload,
     size: Dp = AttachmentThumbnailSize,
+    onOpen: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    val inline = file.inline
+    val preview = file.imagePreview
     val path = file.path
     val modifier = Modifier.alpha(if (file.uploading) 0.5f else 1f)
     when {
-        inline != null ->
-            AttachmentThumbnail(
-                attachment = inline,
-                description = file.name,
+        preview != null ->
+            Thumbnail(
+                image = preview,
+                contentDescription = file.name,
                 size = size,
-                onRemove = onRemove,
                 modifier = modifier,
-                local = file.local,
+                onClick = onOpen,
+                onRemove = onRemove,
             )
         path != null ->
             ChatThumbnail(
-                FileImage(AttachedPaths.path(path)),
+                ref = FileImage(AttachedPaths.path(path)),
                 size = size,
                 modifier = modifier,
+                onOpen = onOpen,
                 onRemove = onRemove,
             )
     }
@@ -874,25 +913,51 @@ private val AttachmentThumbnailSize = 64.dp
 private fun AttachmentThumbnail(
     attachment: Attachment,
     description: String,
+    onOpen: () -> Unit,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = AttachmentThumbnailSize,
-    local: PickedFile? = null,
 ) {
-    var viewing by remember { mutableStateOf<ImageRef?>(null) }
-    val scope = rememberCoroutineScope()
     Thumbnail(
         image = attachment.preview,
         contentDescription = description,
         size = size,
         modifier = modifier,
-        onClick = { scope.launch { viewing = draftImageRef(attachment, local) } },
+        onClick = onOpen,
         onRemove = onRemove,
     )
-    viewing?.let { ref -> ImageViewer(listOf(ref), 0) { viewing = null } }
 }
 
 private const val MAX_ORIGINAL_VIEW_BYTES = 32L * 1024 * 1024
+
+private suspend fun draftFileImageRef(file: FileUpload): ImageRef? {
+    val local = file.local
+    if (local != null) {
+        val localUri = local.localUri()
+        if (localUri != null && localUri.startsWith("file://")) {
+            val f = Uri.parse(localUri).path?.let { java.io.File(it) }
+            if (f != null && f.isFile && f.canRead()) {
+                return com.dzshzx.zeta.core.LocalImage(f, file.rawName)
+            }
+        }
+        val bytes =
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val size = local.size()
+                    if (size != null && size > MAX_ORIGINAL_VIEW_BYTES) null
+                    else local.open()?.use { it.readBytes() }
+                }
+                    .getOrNull()
+            }
+        if (bytes != null) {
+            return InlineImage(
+                "draft-original:" + file.id,
+                Base64.getEncoder().encodeToString(bytes),
+            )
+        }
+    }
+    return file.path?.let { FileImage(AttachedPaths.path(it)) }
+}
 
 private suspend fun draftImageRef(attachment: Attachment, local: PickedFile?): ImageRef {
     val original = local?.let { file ->

@@ -124,7 +124,6 @@
   "errNoImage": "This image isn't in the conversation",
   "errNoToolDetail": "This tool step isn't in the conversation",
   "errNoNoticeDetail": "No details available for this notice",
-  "errCodexImage": "Couldn't pass the image to Codex: {reason}",
   "errRenameNoSession": "This conversation isn't saved yet. Rename it after sending the first message.",
   "errRenameNoFile": "Couldn't find this conversation's transcript, so it can't be renamed",
   "previewImage": "[Image]",

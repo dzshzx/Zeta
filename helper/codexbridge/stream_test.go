@@ -307,22 +307,34 @@ func TestControlErrorsAreReported(t *testing.T) {
 	}
 }
 
-func TestBadImageStopsTheTurn(t *testing.T) {
+func TestUnreadableOrUnsupportedImageRefSkippedGracefully(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
-	h.srv.on("turn/start", func(_, _ json.RawMessage) { t.Error("图片坏了，不该发出去") })
+	gotCh := make(chan []any, 1)
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		var p map[string]any
+		_ = json.Unmarshal(params, &p)
+		if inp, ok := p["input"].([]any); ok {
+			gotCh <- inp
+		}
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-1", "status": "inProgress"}})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "t-1", "status": "completed"}})
+	})
 	h.sendBus(bridgeproto.UserPromptBody{
 		CommandUUID: "u-1",
 		Blocks: []bridgeproto.ContentBlock{
 			{Type: "text", Text: "看图"},
-			{Type: "image", MediaType: "image/png", Data: "!!"},
+			{Type: "image", Ref: "/nonexistent/missing.png"},
 		},
 	})
 	resEv := h.waitBus(func(ev busEvent) bool {
 		_, ok := ev.Body.(bridgeproto.TurnResultBody)
 		return ok
 	})
-	if res := resEv.Body.(bridgeproto.TurnResultBody); !res.IsError || !strings.Contains(res.ErrorMessage, "图片") {
-		t.Errorf("应说明图片没发出去：%+v", res)
+	if res := resEv.Body.(bridgeproto.TurnResultBody); res.IsError || res.Outcome != bridgeproto.OutcomeCompleted {
+		t.Errorf("不可读图片 Ref 应优雅跳过而非阻断整轮：%+v", res)
+	}
+	if inp := <-gotCh; len(inp) != 1 {
+		t.Errorf("不可读图片 Ref 应跳过 localImage，实际 input=%v", inp)
 	}
 }
 

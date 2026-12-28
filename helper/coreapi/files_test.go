@@ -54,5 +54,8 @@ func TestFilesMethods(t *testing.T) {
 		{"image", func(cl *Client) (any, error) { return cl.FileImage(ctx, "~/a.png") },
 			"images.file", `{"path":"~/a.png"}`, `{"media_type":"image/png","data":"iVBO"}`,
 			Image{MediaType: "image/png", Data: []byte{0x89, 0x50, 0x4e}}},
+		{"image thumbnail", func(cl *Client) (any, error) { return cl.FileImageThumbnail(ctx, "~/a.png", 320, 160) },
+			"images.file", `{"max_edge":320,"min_edge":160,"path":"~/a.png"}`, `{"media_type":"image/jpeg","data":"iVBO"}`,
+			Image{MediaType: "image/jpeg", Data: []byte{0x89, 0x50, 0x4e}}},
 	})
 }

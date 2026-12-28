@@ -396,7 +396,7 @@ private fun OwnUserBubble(
     ) {
         val files =
             remember(item.files, item.images) {
-                item.files.withoutImageFiles(item.images.take(UserThumbnailMax).map { it.original })
+                item.files.withoutImageFiles(item.images.map { it.original })
             }
         LongPressMenu(
             entries = {
@@ -429,29 +429,48 @@ private fun OwnUserContent(
 ) {
     val filePreview = LocalFilePreviewHost.current
     val hasText = item.text.isNotEmpty()
+    var viewingIndex by remember { mutableStateOf<Int?>(null) }
     Column(horizontalAlignment = Alignment.End) {
         if (item.images.isNotEmpty()) {
-            UserImages(item, last = !hasText && files.isEmpty())
+            UserImages(
+                item = item,
+                last = !hasText && files.isEmpty(),
+                onOpenImage = { viewingIndex = it },
+            )
         }
         files.forEachIndexed { index, path ->
             val bottom = if (!hasText && index == files.lastIndex) 0.dp else 6.dp
             val isFolder = AttachedPaths.isFolder(path)
-            val canPreviewVideo = !isFolder && AttachedPaths.isVideo(path) && filePreview != null
+            val imageIndex = item.images.indexOfFirst { it.original == path }
+            val canPreviewVideo = !isFolder && AttachedPaths.isVideo(path)
+            val onClick: (() -> Unit)? =
+                when {
+                    imageIndex >= 0 -> ({ viewingIndex = imageIndex })
+                    !isFolder && filePreview != null -> ({
+                            filePreview.openFileLink(FileLinkTarget(AttachedPaths.path(path)))
+                        })
+                    else -> null
+                }
             FileChip(
                 name = AttachedPaths.label(path),
                 folder = isFolder,
-                onClick =
-                    if (canPreviewVideo) {
-                        { filePreview.openFileLink(FileLinkTarget(AttachedPaths.path(path))) }
-                    } else {
-                        null
+                onClick = onClick,
+                onClickLabel =
+                    when {
+                        imageIndex >= 0 -> Strings.chatImage()
+                        canPreviewVideo -> Strings.filePreviewPlay()
+                        else -> null
                     },
-                onClickLabel = if (canPreviewVideo) Strings.filePreviewPlay() else null,
                 modifier = Modifier.padding(bottom = bottom),
             )
         }
         if (hasText) {
             UserTextBubble(item, editing, onExpandText, collapsedLines)
+        }
+    }
+    viewingIndex?.let { start ->
+        ImageViewer(item.images, start.coerceIn(0, (item.images.size - 1).coerceAtLeast(0))) {
+            viewingIndex = null
         }
     }
 }
@@ -463,7 +482,11 @@ fun List<String>.withoutImageFiles(originals: List<String?>): List<String> = fil
 }
 
 @Composable
-private fun UserImages(item: UserItem, last: Boolean) {
+private fun UserImages(
+    item: UserItem,
+    last: Boolean,
+    onOpenImage: (Int) -> Unit,
+) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier =
@@ -471,8 +494,12 @@ private fun UserImages(item: UserItem, last: Boolean) {
                 bottom = if (last) 0.dp else 6.dp,
             ),
     ) {
-        item.images.take(UserThumbnailMax).forEach { image ->
-            ChatThumbnail(image, size = if (item.images.size == 1) 148.dp else 76.dp)
+        item.images.take(UserThumbnailMax).forEachIndexed { index, image ->
+            ChatThumbnail(
+                ref = image,
+                size = if (item.images.size == 1) 148.dp else 76.dp,
+                onOpen = { onOpenImage(index) },
+            )
         }
     }
 }

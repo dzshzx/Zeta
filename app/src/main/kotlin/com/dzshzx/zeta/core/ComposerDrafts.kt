@@ -30,26 +30,16 @@ class ComposerDraft constructor(text: String = "", selection: TextRange = TextRa
     /** 输入框文字、图片与文件附件均为空（尚未被用户编辑）。 */
     fun isEmpty(): Boolean = input.text.isEmpty() && attachments.isEmpty() && uploads.isEmpty()
 
-    /**
-     * 发送时随消息内联的图：图片附件（截屏、放回的旧图），和复制好了的图片文件的缩小图（[FileUpload.inline]，带上 original 指明是哪个文件的）。先后由核心排。
-     */
-    fun outgoingImages(): List<Attachment> =
-        attachments +
-            uploads.mapNotNull { upload ->
-                upload.path?.let { path -> upload.inline?.withOriginal(path) }
-            }
+    /** 发送时随消息内联的旧独立图片（已上传图片文件只发主机路径，由核心直接读取原图）。 */
+    fun outgoingImages(): List<Attachment> = attachments.toList()
 
     /** 发送时的附件说明：复制好了的和引用的路径。 */
     fun outgoingFiles(): List<String> = uploads.mapNotNull { it.path }
 
-    /**
-     * 放回一条消息的图（撤回、编辑）：图片文件的缩小图（带 original 的）挂回 [uploads] 里那个文件的 [FileUpload.inline]，
-     * 一张图不显示两份；返回剩下的单独的图。消息的附件说明要先放进 [uploads]。
-     */
+    /** 放回一条消息的独立旧图（带 original 的图片文件已通过 [uploads] 路径恢复，不再重复挂回缩小图）。 */
     fun putBackImages(images: List<Attachment>): List<Attachment> = images.filter { image ->
-        val upload = image.original?.let { path -> uploads.firstOrNull { it.path == path } }
-        upload?.inline = image
-        upload == null
+        image.original?.let(uploads::addPath)
+        image.original == null
     }
 
     /** 要存下来的那部分；没东西可存时为 null。还在复制、复制失败的文件不存。 */
@@ -430,3 +420,12 @@ data class DraftImage(val id: String, val mediaType: String, val bytes: Long)
 
 /** 草稿里附带的一个 Linux 路径：[entry] 是附件说明（见 [AttachedPaths]），[label] 是附件小标签上的名字。 */
 data class DraftFile(val entry: String, val label: String)
+
+fun MutableList<FileUpload>.addPath(path: String) {
+    if (none { it.path == path })
+        add(
+            FileUpload(UUID.randomUUID().toString(), AttachedPaths.label(path)).also {
+                it.path = path
+            },
+        )
+}

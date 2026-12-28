@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -11,24 +10,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.io.File
 import java.io.InputStream
-import java.util.Base64
-import java.util.UUID
 
-/** 读取并缩小一张图片；读不了返回 null。耗时，别在主线程调用。 */
-fun Attachments.load(context: Context, uri: Uri): Attachment? = runCatching {
-    encodeJpeg(
-        Images.decodeWithin(
-                ImageDecoder.createSource(context.contentResolver, uri),
-                Attachments.MAX_EDGE,
-            )
-            .bitmap,
-    )
-}
-    .getOrNull()
-
-/** 已经在内存里的一张图（截屏）：缩小、编码成附件。耗时，别在主线程调用。 */
-fun Attachments.fromBitmap(source: Bitmap): Attachment? = runCatching {
-    encodeJpeg(Images.scaleWithin(source, Attachments.MAX_EDGE))
+/** 按 [Attachments.PREVIEW_EDGE] 直接下采样解码一张本地图片预览缩略图（不编码 1568px JPEG）；读不了返回 null。耗时，别在主线程调用。 */
+fun Attachments.loadPreview(context: Context, uri: Uri): ImageBitmap? = runCatching {
+    Images.decodeWithin(
+            ImageDecoder.createSource(context.contentResolver, uri),
+            Attachments.PREVIEW_EDGE,
+        )
+        .bitmap
+        .asImageBitmap()
 }
     .getOrNull()
 
@@ -52,17 +42,6 @@ fun Attachments.loadVideoThumbnail(context: Context, uri: Uri): ImageBitmap? = r
     }
 }
     .getOrNull()
-
-private fun encodeJpeg(bitmap: Bitmap): Attachment {
-    val bytes = Images.jpeg(bitmap, 85)
-    val preview = Images.scaleWithin(bitmap, Attachments.PREVIEW_EDGE)
-    return Attachment(
-        UUID.randomUUID().toString(),
-        preview.asImageBitmap(),
-        "image/jpeg",
-        Base64.getEncoder().encodeToString(bytes),
-    )
-}
 
 /** 文件名和类型；拿不到名字时用地址的最后一段。 */
 fun Uploads.describe(context: Context, uri: Uri): Pair<String, String?> {
@@ -105,7 +84,7 @@ class UriFile(private val context: Context, val uri: Uri) : PickedFile {
 
     override fun open(): InputStream? = context.contentResolver.openInputStream(uri)
 
-    override fun loadImage(): Attachment? = Attachments.load(context, uri)
+    override fun loadImagePreview(): ImageBitmap? = Attachments.loadPreview(context, uri)
 
     override fun loadVideoThumbnail(): ImageBitmap? = Attachments.loadVideoThumbnail(context, uri)
 

@@ -410,9 +410,6 @@ internal object OverlayCaptureRegistry {
 
     fun unregister(handle: CaptureOverlayHandle) = coordinator.unregister(handle)
 
-    fun hideOverlaysForPendingCapture(displayId: Int? = null): AutoCloseable =
-        coordinator.hideOverlaysForPendingCapture(displayId)
-
     fun <T> withOverlaysHiddenForCapture(displayId: Int? = null, block: () -> T): T =
         coordinator.withOverlaysHiddenForCapture(displayId, block)
 }

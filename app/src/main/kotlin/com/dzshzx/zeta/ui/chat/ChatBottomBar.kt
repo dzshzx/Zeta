@@ -37,7 +37,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ComposerDrafts
@@ -69,7 +68,6 @@ import com.dzshzx.zeta.ui.components.miuix.floatingBottomEdgeFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.toStableList
 import com.dzshzx.zeta.ui.components.whileStarted
-import java.util.UUID
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -1085,11 +1083,7 @@ private fun sendSlashCandidate(
     val binding = SlashSessionBinding.of(conversation)
     val snapshotAttachments = draft.attachments.toList()
     val snapshotUploads = draft.uploads.filter { it.path != null }
-    val snapshotImages =
-        snapshotAttachments +
-            snapshotUploads.mapNotNull { upload ->
-                upload.path?.let { path -> upload.inline?.withOriginal(path) }
-            }
+    val snapshotImages = snapshotAttachments
     val snapshotFiles = snapshotUploads.mapNotNull { it.path }
     val snapshotAttachmentIds = snapshotAttachments.mapTo(HashSet()) { it.id }
     val snapshotUploadIds = snapshotUploads.mapTo(HashSet()) { it.id }
@@ -1188,13 +1182,4 @@ internal fun SaveDraft(drafts: ComposerDrafts, draft: ComposerDraft) {
             }
     }
     DisposableEffect(draft) { onDispose { drafts.save(draft) } }
-}
-
-fun MutableList<FileUpload>.addPath(path: String) {
-    if (none { it.path == path })
-        add(
-            FileUpload(UUID.randomUUID().toString(), AttachedPaths.label(path)).also {
-                it.path = path
-            },
-        )
 }

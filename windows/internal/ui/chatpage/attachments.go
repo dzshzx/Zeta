@@ -1,7 +1,9 @@
 package chatpage
 
 import (
+	"cmp"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -40,6 +42,14 @@ func draftThumb(im *comp.InlineImage) *ui.Bitmap {
 		return nil
 	}
 	b, _ := im.Thumb.(*ui.Bitmap)
+	return b
+}
+
+func fileThumb(f *comp.QueuedFile) *ui.Bitmap {
+	if f == nil {
+		return nil
+	}
+	b, _ := f.Thumb.(*ui.Bitmap)
 	return b
 }
 
@@ -107,22 +117,49 @@ func (a *Page) removeFile(p *chatPane, id int) {
 const maxOriginalView = 32 << 20
 
 func (a *Page) viewPicture(p *chatPane, f *comp.QueuedFile) {
-	shrunk := f.Shrunk
-	if shrunk == nil {
+	if f == nil || f.Thumb == nil {
 		return
 	}
-	if !f.HasOriginal() || f.Size > maxOriginalView {
-		a.viewDraftImage(p, shrunk)
-		return
-	}
-	a.async(func() func() {
-		data, _ := f.OriginalBytes()
-		return func() {
-			if len(data) == 0 {
-				a.viewDraftImage(p, shrunk)
-				return
+	// 收集输入栏全部待发图片（本机原图 + 恢复的独立内联图），使左右方向键可在整组待发图片间切换。
+	var candidates []*comp.QueuedFile
+	targetIdx := -1
+	for _, cur := range p.att.Files {
+		if cur.Thumb != nil && cur.HasOriginal() && cur.Size <= maxOriginalView {
+			if cur.ID == f.ID {
+				targetIdx = len(candidates)
 			}
-			a.viewInline(p, "draft-original:"+shrunk.ContentHash(), data)
+			candidates = append(candidates, cur)
+		}
+	}
+	if targetIdx < 0 {
+		if f.Entry != "" {
+			path := strings.TrimPrefix(f.Entry, "@")
+			a.openImages(p.list, []items.Image{{Kind: items.File, Path: path}}, 0)
+		}
+		return
+	}
+	standalone := slices.Clone(p.att.Images)
+	a.async(func() func() {
+		loaded := make([]items.Image, 0, len(candidates)+len(standalone))
+		openAt := 0
+		for i, cur := range candidates {
+			data, _ := cur.OriginalBytes()
+			if len(data) == 0 {
+				continue
+			}
+			if i == targetIdx {
+				openAt = len(loaded)
+			}
+			key := "draft-original:" + cmp.Or(cur.ThumbHash, strconv.Itoa(cur.ID))
+			loaded = append(loaded, inlineImageItem(key, "", data))
+		}
+		for _, im := range standalone {
+			loaded = append(loaded, inlineImageItem("draft:"+im.ContentHash(), "", im.Image.Data))
+		}
+		return func() {
+			if len(loaded) > 0 {
+				a.openImages(p.list, loaded, openAt)
+			}
 		}
 	})
 }
@@ -248,14 +285,14 @@ func (a *Page) composerAttachments(p *chatPane) {
 			ui.Row().Style(style.Padding(2, 4, 1, 4), style.Gap(8), style.Align(style.Center)).Children(func() {
 				type fileTile struct {
 					file           *comp.QueuedFile
-					thumb          *comp.InlineImage
+					thumb          any
 					label, problem string
 					picture, busy  bool
 				}
 				ui.For(viewstate.Bind(func() []fileTile {
 					rows := make([]fileTile, len(at.Files))
 					for i, f := range at.Files {
-						rows[i] = fileTile{f, f.Shrunk, fileText(f).label, f.Failed, f.Picture(), f.Uploading() || f.Encoding}
+						rows[i] = fileTile{f, f.Thumb, fileText(f).label, f.Failed, f.Picture(), f.Uploading() || f.ThumbLoading}
 					}
 					return rows
 				}), func(f fileTile) int { return f.file.ID }, func(row fileTile) {
@@ -321,12 +358,12 @@ func attachedPicture(f *comp.QueuedFile, view, remove func()) {
 		overlay = func() {
 			ui.Icon(widget.IconClose).Style(style.Width(18), style.Height(18), style.TextColor(widget.Of().Error))
 		}
-	case f.Uploading() || f.Encoding:
+	case f.Uploading() || f.ThumbLoading:
 		overlay = func() {
 			widget.Spinner().Style(style.Width(widget.SpinnerMD), style.Height(widget.SpinnerMD))
 		}
 	}
-	thumbTile(draftThumb(f.Shrunk), fileText(f).label, f.Failed, overlay, view, remove)
+	thumbTile(fileThumb(f), fileText(f).label, f.Failed, overlay, view, remove)
 }
 
 func thumbTile(thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {

@@ -1,10 +1,12 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.ui.chat.thumbnailRefFor
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class SessionImageThumbnailTest {
@@ -37,5 +39,17 @@ class SessionImageThumbnailTest {
         assertEquals(2262, ImageStore.decodeMaxEdge(full.copy(minEdge = 754, maxEdge = 2262)))
         assertEquals(4096, ImageStore.decodeMaxEdge(full.copy(minEdge = 754, maxEdge = 0)))
         assertEquals(4096, ImageStore.decodeMaxEdge(full.copy(minEdge = 1800, maxEdge = 6000)))
+    }
+
+    @Test
+    fun fileImageThumbnailCachesApartAndKeepsFullResolutionDistinct() {
+        val file = FileImage("/home/zeta/.cache/zeta/files/1/a.png", version = "v1")
+        val thumb = thumbnailRefFor(file, sizePx = 228) as FileImage
+        assertEquals(228, thumb.minEdge)
+        assertEquals(684, thumb.maxEdge)
+        assertNotEquals(file.key, thumb.key)
+        assertSame(thumb, thumbnailRefFor(thumb, sizePx = 228))
+        assertSame(full, thumbnailRefFor(full, sizePx = 228))
+        assertEquals(2262, ImageStore.decodeMaxEdge(file.copy(minEdge = 754, maxEdge = 2262)))
     }
 }

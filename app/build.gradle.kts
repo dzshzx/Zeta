@@ -120,7 +120,6 @@ android {
             applicationIdSuffix = ".dev"
             resValue("string", "app_name", "Zeta 测试")
             buildConfigField("String", "APP_NAME", "\"Zeta 测试\"")
-            resValue("string", "capture_tile", "截屏给 Zeta 测试")
             buildConfigField("boolean", "TEST_BUILD", "true")
             if (providers.environmentVariable("ZETA_DEBUGGABLE").orNull != "1") {
                 isDebuggable = false

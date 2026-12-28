@@ -56,3 +56,29 @@ func TestPairOriginalsFromHistory(t *testing.T) {
 		t.Fatalf("图不够时不该对：%v", few)
 	}
 }
+
+func TestSendFileOnlyImagesEmitsFileRefsAndUserFileImages(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{
+		"conv":  "a",
+		"text":  "单轨发图",
+		"files": []any{"/w/a.png", "/w/doc.pdf", "@/w/ref.png", "/w/b.jpg"},
+	})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+	blocks := sentUser(t, l)
+	if len(blocks) != 3 ||
+		blocks[0]["type"] != "image" || blocks[0]["ref"] != "/w/a.png" ||
+		blocks[1]["type"] != "image" || blocks[1]["ref"] != "/w/b.jpg" ||
+		blocks[2]["type"] != "text" {
+		t.Fatalf("单轨图片应直传 ref 块：%v", blocks)
+	}
+	user := h.item(1, "user", "单轨发图")
+	imgs := user["images"].([]any)
+	if len(imgs) != 2 ||
+		imgs[0].(map[string]any)["kind"] != "file" || imgs[0].(map[string]any)["path"] != "/w/a.png" || imgs[0].(map[string]any)["original"] != "/w/a.png" ||
+		imgs[1].(map[string]any)["kind"] != "file" || imgs[1].(map[string]any)["path"] != "/w/b.jpg" || imgs[1].(map[string]any)["original"] != "/w/b.jpg" {
+		t.Fatalf("用户气泡条目应生成 file 图片项：%v", imgs)
+	}
+}

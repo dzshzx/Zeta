@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- 系统替 Zeta 显示的几个名字和说明（快捷设置、无障碍、LSPosed）的英文；界面上的字在 src/main/locales。 -->
 <resources>
-    <string name="capture_tile">Screenshot to Zeta</string>
     <string name="accessibility_description">Lets Zeta read what\'s on the screen when you give it a task, and tap, swipe and type for you. Zeta uses it only while calling a phone tool.</string>
     <string name="xposed_description">Lets Zeta call the tools system apps offer to XiaoAi, and lets Zeta\'s notifications show on Super Island. Scope: System Framework and System UI.</string>
 </resources>

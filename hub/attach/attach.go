@@ -1,46 +1,29 @@
-// Package attach 是输入栏收附件的规矩，同 app/ 的 Attachments、FileLimits：文件（图片也是）原样传到主机上
-// （client/hostlink 的 Upload），太大的不收；图片另做一张长边 1568 的 JPEG 缩小图随消息内联发给模型看（EncodeImage）。
+// Package attach 是输入栏收附件的规矩，同 app/ 的 Attachments、FileLimits：文件（含图片）原样传到主机上
+// （client/hostlink 的 Upload），太大的不收。
 package attach
 
 import (
-	"bytes"
-	"image"
-	"image/color"
-	"image/draw"
-	_ "image/gif"
-	"image/jpeg"
-	_ "image/png"
 	"path"
 	"path/filepath"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/locales"
-	xdraw "golang.org/x/image/draw"
-
-	_ "golang.org/x/image/bmp"
-	_ "golang.org/x/image/webp"
 )
 
 const (
-	// MaxImages 是输入栏里最多放几张单独的内联图（旧消息、草稿里存着的，同 ChatScreen.kt 的 MaxAttachments）；
-	// 传上去的图片文件带的缩小图不算，跟着文件数的上限 MaxFiles。
+	// MaxImages 是输入栏里最多恢复几张旧草稿或旧消息里的独立内联图（同 ChatScreen.kt 的 MaxAttachments）。
 	MaxImages = 4
-	// MaxEdge 是图片长边的上限：再大模型端也会缩，白占传输和上下文。
-	MaxEdge = 1568
 	// MaxFiles 是一次最多收几个文件。
 	MaxFiles = 20
 	// MaxBytes 是一个文件（文件夹是打包后的总量）最大多少：再大传上去要多占一份同样大的空间，模型也读不完。
 	MaxBytes = 200_000_000
 	// NoteBytes：超过它，附件上注明大小。
 	NoteBytes = 10_000_000
-
-	jpegQuality = 85
 )
 
 // imageExtensions 是当作图片文件的扩展名：选图对话框里列的，拖进来、选的文件里当图片收的，主机上的路径也按它认。
-// 同核心（helper/transcript 的 imageSuffixes）和手机版。heic、avif 这里解不开，做不成缩小图，只当文件传。
+// 同核心（helper/transcript 的 imageSuffixes）和手机版。
 var imageExtensions = []string{"png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "avif"}
 
 // ImageExtensions 是系统选图对话框里列的扩展名。
@@ -54,36 +37,6 @@ func IsImage(name string) bool {
 		}
 	}
 	return false
-}
-
-// ErrNotImage：解不开，不是认得的图片。说法按界面当时的语言。
-var ErrNotImage error = notImage{}
-
-type notImage struct{}
-
-func (notImage) Error() string { return locales.AttachNotImage() }
-
-// EncodeImage 把图片文件的内容做成随消息发的一张图：长边缩到 MaxEdge 以内，透明的地方铺白，编成 JPEG（质量 85）。
-// Data 是 JPEG 的字节，输入栏的缩略图也从它解。解不开时返回 ErrNotImage。
-func EncodeImage(data []byte) (coreapi.Image, error) {
-	src, _, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return coreapi.Image{}, ErrNotImage
-	}
-	b := src.Bounds()
-	w, h := FitWithin(b.Dx(), b.Dy(), MaxEdge)
-	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(dst, dst.Bounds(), image.NewUniform(color.White), image.Point{}, draw.Src)
-	if w == b.Dx() && h == b.Dy() {
-		draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Over)
-	} else {
-		xdraw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
-	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, dst, &jpeg.Options{Quality: jpegQuality}); err != nil {
-		return coreapi.Image{}, err
-	}
-	return coreapi.Image{MediaType: "image/jpeg", Data: out.Bytes()}, nil
 }
 
 // FitWithin 把 w×h 等比缩到最长边不超过 edge，不放大；四舍五入，至少 1（同 Images.fitWithin）。

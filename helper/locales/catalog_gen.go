@@ -2142,24 +2142,6 @@ func (msgs Messages) ErrNoNoticeDetail() string {
 	return Catalog.Format(msgs.locale, "errNoNoticeDetail", nil)
 }
 
-// ErrCodexImage says "图片没能交给 Codex：{reason}"
-// in the language the app shows.
-//
-// 出错应答：发给 Codex
-// 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
-func ErrCodexImage(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexImage(reason) })
-}
-
-// ErrCodexImage says "图片没能交给 Codex：{reason}"
-// in the language of msgs.
-//
-// 出错应答：发给 Codex
-// 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
-func (msgs Messages) ErrCodexImage(reason string) string {
-	return Catalog.Format(msgs.locale, "errCodexImage", map[string]any{"reason": reason})
-}
-
 // ErrRenameNoSession says "该对话尚未保存，请发送第一条消息后再重命名"
 // in the language the app shows.
 //

@@ -187,22 +187,6 @@ func (msgs Messages) HostProbeUnsupported(system string) string {
 	return Catalog.Format(msgs.locale, "hostProbeUnsupported", map[string]any{"system": system})
 }
 
-// AttachNotImage says "无法读取该图片"
-// in the language the app shows.
-//
-// 附图片时文件解不开的原因。
-func AttachNotImage() string {
-	return i18n.Say(func(l string) string { return In(l).AttachNotImage() })
-}
-
-// AttachNotImage says "无法读取该图片"
-// in the language of msgs.
-//
-// 附图片时文件解不开的原因。
-func (msgs Messages) AttachNotImage() string {
-	return Catalog.Format(msgs.locale, "attachNotImage", nil)
-}
-
 // AttachTooLargeSized says "「{name}」大小为 {size}，超过 {limit} 上限，未上传"
 // in the language the app shows.
 //

@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -606,11 +605,20 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 	})
 
 	imgBytes := []byte("fake-png-bytes")
+	origImgPath := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(origImgPath, imgBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	heicImgPath := filepath.Join(t.TempDir(), "photo.heic")
+	if err := os.WriteFile(heicImgPath, []byte("heic-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	h.sendBus(bridgeproto.UserPromptBody{
 		CommandUUID: "u-img",
 		Blocks: []bridgeproto.ContentBlock{
 			{Type: "text", Text: "describe image"},
-			{Type: "image", MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(imgBytes)},
+			{Type: "image", Ref: origImgPath},
+			{Type: "image", Ref: heicImgPath},
 		},
 	})
 	<-turnStarted
@@ -626,12 +634,11 @@ func TestImageInputInterruptAndSteer(t *testing.T) {
 
 	inputs := gotTurnParams["input"].([]any)
 	if len(inputs) != 2 || inputs[1].(map[string]any)["type"] != "localImage" {
-		t.Fatalf("expected text + localImage inputs, got %v", inputs)
+		t.Fatalf("expected text + localImage inputs (skipping .heic), got %v", inputs)
 	}
 	imgPath := inputs[1].(map[string]any)["path"].(string)
-	diskBytes, err := os.ReadFile(imgPath)
-	if err != nil || !bytes.Equal(diskBytes, imgBytes) {
-		t.Fatalf("localImage file mismatch: err=%v bytes=%q", err, diskBytes)
+	if imgPath != origImgPath {
+		t.Fatalf("expected localImage to point directly to original path %q without /tmp copy, got %q", origImgPath, imgPath)
 	}
 
 	h.sendUserText("u-steer", "also check edge cases")

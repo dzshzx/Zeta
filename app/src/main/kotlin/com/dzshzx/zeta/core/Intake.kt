@@ -6,25 +6,22 @@ import com.dzshzx.zeta.i18n.Strings
 enum class IntakeSource {
     Share,
     Open,
-    Screenshot,
 }
 
 /**
- * 从外面送进对话的东西：别的应用分享来的文字和文件（ACTION_SEND / SEND_MULTIPLE）、 用 Zeta 打开的文件（ACTION_VIEW），或者一张截屏。
+ * 从外面送进对话的东西：别的应用分享来的文字和文件（ACTION_SEND / SEND_MULTIPLE），或用 Zeta 打开的文件（ACTION_VIEW）。
  *
- * 先定放进哪个对话（[offerIntake]：新对话，或者接着最近那个），再由那个对话的输入栏取走（[ConversationStore.incoming]）：
- * 文字进输入框，图片成图片附件，别的文件复制进 Linux 成文件附件。都不自动发送，用户补一句话再发。
+ * 先定放进哪个对话（[offerIntake]：新对话，或者接着最近那个），再由那个对话的输入栏取走（[ConversationStore.incoming]）： 文字进输入框，文件复制进
+ * Linux 成文件附件。都不自动发送，用户补一句话再发。
  */
 class Intake(
     val source: IntakeSource,
     val text: String? = null,
     /** 文件的地址（content:// 或 file://），按收到的顺序，不重复。 */
     val uris: List<String> = emptyList(),
-    /** 已经做好的图片附件（截屏）。 */
-    val images: List<Attachment> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = text.isNullOrBlank() && uris.isEmpty() && images.isEmpty()
+        get() = text.isNullOrBlank() && uris.isEmpty()
 
     /** 用户还没选放进哪个对话，又送来一次：合在一起。 */
     operator fun plus(other: Intake): Intake =
@@ -36,34 +33,24 @@ class Intake(
                     .joinToString("\n")
                     .ifBlank { null },
             uris = (uris + other.uris).distinct(),
-            images = images + other.images,
         )
 
     /** 给用户看的一句：收到了什么。 */
     val summary: String
         get() =
             intakeSummary(
-                source,
                 hasText = !text.isNullOrBlank(),
                 files = uris.size,
-                images = images.size,
             )
 
     companion object
 }
 
 fun intakeSummary(
-    source: IntakeSource,
     hasText: Boolean,
     files: Int,
-    images: Int,
 ): String {
     val parts = buildList {
-        if (images > 0)
-            add(
-                if (source == IntakeSource.Screenshot) Strings.coreIntakeScreenshots(images)
-                else Strings.coreIntakeImages(images),
-            )
         if (files > 0) add(Strings.coreIntakeFiles(files))
         if (hasText) add(Strings.coreIntakeText())
     }

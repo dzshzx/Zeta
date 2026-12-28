@@ -159,7 +159,8 @@ private fun imageRefOf(o: JsonObject, conv: String): ImageRef? {
                 original,
                 readFrom = readFrom,
             )
-        "file" -> FileImage(o.str("path").orEmpty(), o.str("version").orEmpty())
+        "file" ->
+            FileImage(o.str("path").orEmpty(), o.str("version").orEmpty(), original = original)
         "remote" -> RemoteImage(o.str("url").orEmpty())
         else -> null
     }

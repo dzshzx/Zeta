@@ -1373,13 +1373,6 @@ object Strings {
     fun composerSharedTextFile(): String = catalog.say("composerSharedTextFile")
 
     /**
-     * 「截屏-{time}.jpg」
-     *
-     * 放不进图片附件的截屏存成文件时的文件名。
-     */
-    fun composerScreenshotFile(time: String): String = catalog.say("composerScreenshotFile", mapOf("time" to time))
-
-    /**
      * 「单次最多添加 {max} 个文件，另有 {count} 个未加入」
      *
      * 「有些内容没有加进来」里的一条：一次选的文件太多。
@@ -3452,13 +3445,6 @@ object Strings {
     fun coreStatusStop(): String = catalog.say("coreStatusStop")
 
     /**
-     * 「截屏」
-     *
-     * 常驻通知上的按钮：截下当前屏幕放进 Zeta 对话的输入框。
-     */
-    fun coreStatusCapture(): String = catalog.say("coreStatusCapture")
-
-    /**
      * 「由你接管」
      *
      * 顶部胶囊、对话那条通知上的当前步骤：用户正在接管后台屏幕。
@@ -3800,20 +3786,6 @@ object Strings {
      * 在设备上跑 zeta-helper 超时。 ¦
      */
     fun coreHelperTimeout(): String = catalog.say("coreHelperTimeout")
-
-    /**
-     * 「{count, plural, =1 {一张截屏} other {# 张截屏}}」
-     *
-     * 收到的东西里有几张截屏，接在「收到」后面。
-     */
-    fun coreIntakeScreenshots(count: Int): String = catalog.say("coreIntakeScreenshots", mapOf("count" to count))
-
-    /**
-     * 「{count, plural, =1 {一张图片} other {# 张图片}}」
-     *
-     * 收到的东西里有几张图片。
-     */
-    fun coreIntakeImages(count: Int): String = catalog.say("coreIntakeImages", mapOf("count" to count))
 
     /**
      * 「{count, plural, =1 {一个文件} other {# 个文件}}」
@@ -7265,13 +7237,6 @@ object Strings {
      * 通知正文，接 phoneAccessibilityOffTitle；点开到设置的「权限健康」页。
      */
     fun phoneAccessibilityOffFailedText(): String = catalog.say("phoneAccessibilityOffFailedText")
-
-    /**
-     * 「截屏失败」
-     *
-     * 轻提示：截屏失败。
-     */
-    fun phoneScreenshotFailed(): String = catalog.say("phoneScreenshotFailed")
 
     /**
      * 「取消」

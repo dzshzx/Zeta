@@ -35,6 +35,7 @@ type chatPane struct {
 	translateRemote *hub.Remote
 	sessionID       atomic.Value
 	mdLoader        atomic.Pointer[func(string) ([]byte, error)]
+	fileLoader      atomic.Pointer[func(string, int, int) ([]byte, error)]
 	revs            chat.Revs
 	itemSeq         uint64
 	turnChanges     *[]chat.TurnChange
@@ -247,6 +248,12 @@ func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge, minEdge 
 		}
 		return nil, errMarkdownImageUnbound
 	}
+	p.list.LoadFileImage = func(target string, maxEdge, minEdge int) ([]byte, error) {
+		if fn := p.fileLoader.Load(); fn != nil && *fn != nil {
+			return (*fn)(target, maxEdge, minEdge)
+		}
+		return nil, errMarkdownImageUnbound
+	}
 	return p
 }
 
@@ -396,6 +403,8 @@ func (a *Page) Sync() {
 		p.list.LoadInlineImage = a.hub.InlineImageLoader(c.Backend, c.Conv)
 		fn := a.hub.MarkdownImageLoader(c.Backend, c.Conv, "")
 		p.mdLoader.Store(&fn)
+		fileFn := a.hub.FileImageLoader(c.Backend, c.Conv, "")
+		p.fileLoader.Store(&fileFn)
 		p.list.LoadToolDetail = a.toolDetailLoader(c.Backend, c.Conv, "")
 		p.list.LoadToolDetailFull = a.toolDetailFullLoader(c.Backend, c.Conv, "")
 		a.syncPaneThinkingTranslate(p, c.Backend, true)

@@ -876,13 +876,6 @@ object CoreStrings {
     fun errNoNoticeDetail(): String = catalog.say("errNoNoticeDetail")
 
     /**
-     * 「图片没能交给 Codex：{reason}」
-     *
-     * 出错应答：发给 Codex 的消息里有图片，解码或存临时文件失败，这条消息没有发出。
-     */
-    fun errCodexImage(reason: String): String = catalog.say("errCodexImage", mapOf("reason" to reason))
-
-    /**
      * 「该对话尚未保存，请发送第一条消息后再重命名」
      *
      * 出错应答：还没有会话号的对话不能改名。

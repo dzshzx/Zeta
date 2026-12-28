@@ -4,16 +4,17 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -207,23 +208,64 @@ func TestAttachmentsImageShrinkAndFolder(t *testing.T) {
 		}
 		for _, idx := range []int{0, 1} {
 			f := at.Files[idx]
-			if !f.Picture() || f.Shrunk == nil || f.Shrunk.Thumb == nil {
-				t.Fatalf("图片 %s 应生成缩小图和缩略图：%+v", f.Name, f)
+			if !f.Picture() || f.Thumb == nil || f.ThumbHash == "" {
+				t.Fatalf("图片 %s 应生成本地预览缩略图：%+v", f.Name, f)
 			}
 		}
-		if at.Files[2].Picture() || at.Files[2].Shrunk != nil || at.Files[2].Entry == "" {
+		if at.Files[2].Picture() || at.Files[2].Thumb != nil || at.Files[2].Entry == "" {
 			t.Fatalf("坏图应回退为普通已上传文件：%+v", at.Files[2])
 		}
 		if !at.Files[3].Folder || !strings.HasPrefix(at.Files[3].Entry, "@") || !strings.HasSuffix(at.Files[3].Entry, "/") {
 			t.Fatalf("文件夹应生成 @…/ 引用：%+v", at.Files[3])
 		}
-		pics := at.Pictures()
-		if len(pics) != 2 || pics[0].Original != at.Files[0].Entry || pics[1].Original != at.Files[1].Entry {
-			t.Fatalf("Pictures Original 不对：%+v", pics)
+		if pics := at.Pictures(); len(pics) != 0 {
+			t.Fatalf("已上传图片不应再随消息生成内联副本，实际 Pictures=%+v", pics)
 		}
 	})
 	if got := thumbCalls.Load(); got != 2 {
 		t.Fatalf("BuildThumb 应被调用 2 次，实际 %d 次", got)
+	}
+}
+
+func TestAttachmentsUploadConcurrencyThrottledToFour(t *testing.T) {
+	loop := hubtest.NewLoop(t)
+	var at Attachments
+	var active, peak atomic.Int32
+	gate := make(chan struct{})
+	started := make(chan struct{}, 10)
+	opts := UploadOptions{
+		Runner: loopRunner(loop),
+		Upload: func(_ context.Context, u host.Upload, _ func(int64)) (string, error) {
+			cur := active.Add(1)
+			for {
+				old := peak.Load()
+				if cur <= old || peak.CompareAndSwap(old, cur) {
+					break
+				}
+			}
+			started <- struct{}{}
+			<-gate
+			active.Add(-1)
+			return "/remote/" + u.Name, nil
+		},
+	}
+	loop.Do(func() {
+		for i := range 10 {
+			at.UploadFile(host.Upload{Name: filepath.Base(fmt.Sprintf("f-%d.txt", i)), Data: []byte("x")}, fmt.Sprintf("f-%d.txt", i), 1, opts)
+		}
+	})
+	for range 4 {
+		<-started
+	}
+	time.Sleep(30 * time.Millisecond)
+	if got := active.Load(); got != 4 {
+		close(gate)
+		t.Fatalf("并发上传数应限制为 4，实际 %d", got)
+	}
+	close(gate)
+	waitUploadIdle(loop, &at)
+	if got := peak.Load(); got > 4 {
+		t.Fatalf("峰值并发上传数超过 4：%d", got)
 	}
 }
 
@@ -254,16 +296,11 @@ func TestAttachmentsAddPathsValidation(t *testing.T) {
 	}
 }
 
-func TestAttachmentsPutBackPairingAndImageLimit(t *testing.T) {
-	jpg := func(r uint8, original string) coreapi.Image {
-		im, err := attach.EncodeImage(makePNG(40, 30, color.NRGBA{r, 0, 0, 255}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		im.Original = original
-		return im
+func TestAttachmentsPutBackRestoresFilesAndStandaloneLegacyImages(t *testing.T) {
+	img := func(r uint8, original string) coreapi.Image {
+		return coreapi.Image{MediaType: "image/png", Data: makePNG(40, 30, color.NRGBA{r, 0, 0, 255}), Original: original}
 	}
-	c, own, a := jpg(30, "/f/2/c.jpg"), jpg(10, ""), jpg(20, "/f/1/a.png")
+	c, own, a := img(30, "/f/2/c.jpg"), img(10, ""), img(20, "/f/1/a.png")
 	buildThumb := func(im coreapi.Image) any { return len(im.Data) }
 
 	var at Attachments
@@ -272,38 +309,19 @@ func TestAttachmentsPutBackPairingAndImageLimit(t *testing.T) {
 		Files:  []string{"/f/1/a.png", "@/srv/b.png", "/f/2/c.jpg", "/f/3/d.pdf"},
 	}, buildThumb)
 	if len(at.Images) != 1 || !bytes.Equal(at.Images[0].Image.Data, own.Data) || at.Images[0].Thumb == nil {
-		t.Fatalf("独立图不对：%+v", at.Images)
+		t.Fatalf("独立旧图不对：%+v", at.Images)
 	}
-	got := map[string][]byte{}
-	for _, x := range at.Files {
-		if x.Shrunk != nil {
-			got[x.Entry] = x.Shrunk.Image.Data
-			if !x.Picture() || x.Shrunk.Thumb == nil {
-				t.Errorf("%s 应有缩略图", x.Entry)
-			}
-		}
+	if !slices.Equal(at.Entries(), []string{"/f/1/a.png", "@/srv/b.png", "/f/2/c.jpg", "/f/3/d.pdf"}) {
+		t.Fatalf("Entries 不对：%v", at.Entries())
 	}
-	if len(got) != 2 || !bytes.Equal(got["/f/1/a.png"], a.Data) || !bytes.Equal(got["/f/2/c.jpg"], c.Data) {
-		t.Fatalf("挂回的缩小图：%v", slices.Collect(maps.Keys(got)))
-	}
-	originals := map[string]string{}
-	for _, im := range at.Pictures() {
-		originals[im.Original] = string(im.Data)
-	}
-	if len(originals) != 3 || originals[""] != string(own.Data) || originals["/f/1/a.png"] != string(a.Data) || originals["/f/2/c.jpg"] != string(c.Data) {
-		t.Fatalf("Pictures 不对：%v", slices.Collect(maps.Keys(originals)))
+	if pics := at.Pictures(); len(pics) != 1 || !bytes.Equal(pics[0].Data, own.Data) {
+		t.Fatalf("Pictures 只应含独立旧图：%+v", pics)
 	}
 
 	at.Clear()
-	at.PutBack(coreapi.Message{Files: []string{"/f/1/a.png", "/f/2/c.jpg"}}, buildThumb)
-	at.PutBack(coreapi.Message{Images: []coreapi.Image{c}}, buildThumb)
-	if len(at.Images) != 0 || at.Files[0].Shrunk != nil || at.Files[1].Shrunk == nil {
-		t.Fatalf("两阶段 PutBack 结果不对：images=%d files=%+v", len(at.Images), at.Files)
-	}
-	at.Clear()
 	at.PutBack(coreapi.Message{Images: []coreapi.Image{a}}, buildThumb)
-	if len(at.Files) != 1 || at.Files[0].Entry != "/f/1/a.png" || at.Files[0].Shrunk == nil || len(at.Images) != 0 {
-		t.Fatalf("无匹配文件兜底不对：files=%+v images=%d", at.Files, len(at.Images))
+	if len(at.Files) != 1 || at.Files[0].Entry != "/f/1/a.png" || len(at.Images) != 0 {
+		t.Fatalf("带 Original 的图应退回为文件路径条目：files=%+v images=%d", at.Files, len(at.Images))
 	}
 
 	at.Clear()

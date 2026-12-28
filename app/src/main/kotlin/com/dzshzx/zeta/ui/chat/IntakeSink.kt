@@ -11,7 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -22,6 +21,7 @@ import com.dzshzx.zeta.core.IntakeParser
 import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.QueuedMessage
+import com.dzshzx.zeta.core.addPath
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.dropIntake
 import com.dzshzx.zeta.core.hub.HubBridge
@@ -42,9 +42,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.rememberGuardedAction
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.swallowPointerWhen
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Base64
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,13 +83,6 @@ class IntakeSink(
     /** 放进来一份 [Intake]（已经定了是这个对话）。在主线程上调用。 */
     fun accept(intake: Intake) {
         intake.text?.takeIf { it.isNotBlank() }?.let(::addText)
-        for (image in intake.images) {
-            if (draft.attachments.size < maxImages) {
-                draft.attachments.add(image)
-            } else {
-                addBytes(screenshotName(), Base64.getDecoder().decode(image.base64))
-            }
-        }
         if (intake.uris.isNotEmpty()) addFiles(intake.uris.map(platform::sharedFile))
     }
 
@@ -167,8 +157,10 @@ class IntakeSink(
             )
         draft.uploads.add(upload)
         when {
-            type?.startsWith("image/", ignoreCase = true) == true || AttachedPaths.isImage(name) ->
-                launch { upload.inline = withContext(Dispatchers.IO) { file.loadImage() } }
+            upload.isImage ->
+                launch {
+                    upload.imagePreview = withContext(Dispatchers.IO) { file.loadImagePreview() }
+                }
             upload.isVideo ->
                 launch {
                     upload.videoPreview = withContext(Dispatchers.IO) { file.loadVideoThumbnail() }
@@ -240,11 +232,6 @@ class IntakeSink(
         if (!upload.fresh) return
         withContext(Dispatchers.IO) { composer.removeUpload(backend, path) }
     }
-
-    private fun screenshotName(): String =
-        Strings.composerScreenshotFile(
-            LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")),
-        )
 }
 
 /** 告诉用户哪些没有加进来、为什么。放在聊天页（Miuix 的 Scaffold）里。 */

@@ -3,6 +3,7 @@ package agybridge
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -368,6 +369,75 @@ func TestAgy161PermissionAndInferenceParity(t *testing.T) {
 	}
 	if got := inferFromInputKeysFor(map[string]any{"Query": "golang"}, "fetch", "", ""); got != "search_web" {
 		t.Errorf("大写 Query search_web 推断 = %q, want search_web", got)
+	}
+}
+
+func TestUploadedFilesCacheAutoAllowsReadOnlyAndBlocksSymlinkEscape(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ZETA_NAME", "zeta-test")
+	filesDir := home + "/.cache/zeta-test/files/ab12cd34"
+	if err := os.MkdirAll(filesDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	goodImg := filesDir + "/shot.png"
+	if err := os.WriteFile(goodImg, []byte("PNGDATA"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	secret := home + "/secret.key"
+	if err := os.WriteFile(secret, []byte("NOPE"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	escapeLink := filesDir + "/escape.png"
+	if err := os.Symlink(secret, escapeLink); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.home = home
+
+	// 1. allowAll=false 时读取上传缓存目录下的真实文件应自动放行 allow_once
+	b.onPermissionRequest(json.RawMessage("41"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-up-ok","name":"read_file","kind":"read","rawInput":{"Path":"`+goodImg+`"}},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if replies := decodeLines(t, &acpOut); len(replies) != 1 {
+		t.Fatalf("上传缓存目录内的真实文件应自动批准 read_file，实际回复 %d 条", len(replies))
+	}
+
+	// 2. 写入工具绝不自动放行
+	acpOut.Reset()
+	out.Reset()
+	b.onPermissionRequest(json.RawMessage("42"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-up-write","name":"write_file","kind":"edit","rawInput":{"Path":"`+goodImg+`"}},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if replies := decodeLines(t, &acpOut); len(replies) != 0 {
+		t.Fatalf("写入上传缓存目录不应自动批准，实际回复 %d 条", len(replies))
+	}
+
+	// 3. 指向目录外的软链逃逸绝不自动放行
+	acpOut.Reset()
+	out.Reset()
+	b.onPermissionRequest(json.RawMessage("43"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-up-esc","name":"read_file","kind":"read","rawInput":{"Path":"`+escapeLink+`"}},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if replies := decodeLines(t, &acpOut); len(replies) != 0 {
+		t.Fatalf("软链逃逸路径不应自动批准，实际回复 %d 条", len(replies))
+	}
+
+	// 4. toACPPromptBlocks 直接从 Ref 读取原图字节，不存在时安全跳过
+	blocks := toACPPromptBlocks([]bridgeproto.ContentBlock{
+		{Type: "image", Ref: goodImg},
+		{Type: "image", Ref: filesDir + "/missing.png"},
+		{Type: "text", Text: "看图"},
+	})
+	if len(blocks) != 2 || blocks[0]["type"] != "image" || blocks[0]["mimeType"] != "image/png" || blocks[1]["type"] != "text" {
+		t.Fatalf("toACPPromptBlocks Ref 解析错误：%v", blocks)
 	}
 }
 

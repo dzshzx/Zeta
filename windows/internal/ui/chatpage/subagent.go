@@ -29,6 +29,7 @@ type subagentView struct {
 	conv            *chat.Conversation
 	translateRemote *hub.Remote
 	mdLoader        atomic.Pointer[func(string) ([]byte, error)]
+	fileLoader      atomic.Pointer[func(string, int, int) ([]byte, error)]
 	list            *chatview.Chat
 	// rev 是套给列表的那一版（chat.Subagent.Rev）；failed 是没看上的原因。
 	rev    int
@@ -45,9 +46,17 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	v.list.LoadImage, v.list.LoadInlineImage = p.list.LoadImage, p.list.LoadInlineImage
 	fn := a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.mdLoader.Store(&fn)
+	fileFn := a.hub.FileImageLoader(p.src.Backend, p.src.Conv, toolUseID)
+	v.fileLoader.Store(&fileFn)
 	v.list.LoadMarkdownImage = func(target string) ([]byte, error) {
 		if f := v.mdLoader.Load(); f != nil && *f != nil {
 			return (*f)(target)
+		}
+		return nil, errMarkdownImageUnbound
+	}
+	v.list.LoadFileImage = func(target string, maxEdge, minEdge int) ([]byte, error) {
+		if f := v.fileLoader.Load(); f != nil && *f != nil {
+			return (*f)(target, maxEdge, minEdge)
 		}
 		return nil, errMarkdownImageUnbound
 	}
@@ -188,6 +197,8 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			l.LoadImage, l.LoadInlineImage = p.list.LoadImage, p.list.LoadInlineImage
 			fn := a.hub.MarkdownImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 			v.mdLoader.Store(&fn)
+			fileFn := a.hub.FileImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
+			v.fileLoader.Store(&fileFn)
 			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 			l.LoadToolDetailFull = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}

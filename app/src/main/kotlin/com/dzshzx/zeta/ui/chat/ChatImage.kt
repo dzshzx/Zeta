@@ -140,15 +140,28 @@ fun RemoteImagePrompt(ref: RemoteImage, modifier: Modifier = Modifier) {
     )
 }
 
-/** 取 [ref] 那张图画成 [Thumbnail]（用户消息里的图、输入栏里从主机上取的附件），点一下看大图。 */
+internal fun thumbnailRefFor(ref: ImageRef, sizePx: Int): ImageRef {
+    if (sizePx <= 0) return ref
+    val maxEdge = maxOf(sizePx * 3, 512)
+    return if (ref is FileImage && ref.minEdge == 0 && ref.maxEdge == 0) {
+        ref.copy(minEdge = sizePx, maxEdge = maxEdge)
+    } else {
+        ref
+    }
+}
+
+/** 取 [ref] 那张图画成 [Thumbnail]（用户消息里的图、输入栏里从主机上取的附件），点一下看大图（或交由 [onOpen] 打开同组大图）。 */
 @Composable
 fun ChatThumbnail(
     ref: ImageRef,
     size: Dp,
     modifier: Modifier = Modifier,
+    onOpen: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
 ) {
-    val loaded = rememberChatImage(ref, cropPx = with(LocalDensity.current) { size.roundToPx() })
+    val sizePx = with(LocalDensity.current) { size.roundToPx() }
+    val thumbRef = remember(ref, sizePx) { thumbnailRefFor(ref, sizePx) }
+    val loaded = rememberChatImage(thumbRef, cropPx = sizePx)
     var viewing by remember { mutableStateOf(false) }
     val bitmap = loaded?.bitmap
     Thumbnail(
@@ -157,7 +170,7 @@ fun ChatThumbnail(
         size = size,
         modifier = modifier,
         failed = loaded != null && bitmap == null,
-        onClick = if (bitmap != null) ({ viewing = true }) else null,
+        onClick = if (bitmap != null) (onOpen ?: { viewing = true }) else null,
         onRemove = onRemove,
     )
     if (viewing) ImageViewer(listOf(ref), 0) { viewing = false }

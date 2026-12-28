@@ -256,8 +256,8 @@ func Snippet(text string, at, length int) string {
 var (
 	AnsiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 	// 消息开头的附件行（见 Kotlin 的 AttachedPaths）：复制进来的文件 [Attached file: 路径]，
-	// 引用的路径 [Attached file: @"路径"] 和 [Attached folder: @"路径"]
-	attachedLine = regexp.MustCompile(`^\[Attached (?:file|folder): (?:@"(.+)"|(.+))\]$`)
+	// 引用的路径 [Attached file: @路径] 或 [Attached folder: 路径]，并兼容旧记录里的 @"路径"。
+	attachedLine = regexp.MustCompile(`^\[Attached (?:file|folder): (?:@"(.+)"|@(/.*)|(.+))\]$`)
 )
 
 // AttachedPath 是附件行里的路径；不是附件行时 ok 为假。
@@ -269,7 +269,10 @@ func AttachedPath(line string) (string, bool) {
 	if m[1] != "" {
 		return m[1], true
 	}
-	return m[2], true
+	if m[2] != "" {
+		return m[2], true
+	}
+	return m[3], true
 }
 
 // AttachedName 是附件行里路径的最后一段（根目录是 "/"）；不是附件行时 ok 为假。

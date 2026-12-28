@@ -99,8 +99,8 @@ func TestAttachingImagesFilesAndFolders(t *testing.T) {
 		t.Fatalf("选了两张图：内联图 %d 张、文件 %d 个（问的是 %v）", len(at.Images), len(at.Files), *asked)
 	}
 	for _, pic := range f.app.pane.att.Files {
-		if !pic.Picture() || pic.Shrunk == nil || draftThumb(pic.Shrunk) == nil {
-			t.Errorf("「%s」应是带缩小图和缩略图的图片：%+v", pic.Name, pic)
+		if !pic.Picture() || fileThumb(pic) == nil {
+			t.Errorf("「%s」应是带预览缩略图的图片：%+v", pic.Name, pic)
 		}
 	}
 	f.pickReturns(local["需求说明.pdf"])
@@ -130,16 +130,13 @@ func TestAttachingImagesFilesAndFolders(t *testing.T) {
 	if err := json.Unmarshal([]byte(sent[0]), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Text != "看看这些" || len(m.Images) != 2 || m.Images[0].MediaType != "image/jpeg" || m.Images[1].MediaType != "image/jpeg" {
-		t.Errorf("文字和图：%+v", m)
+	if m.Text != "看看这些" || len(m.Images) != 0 {
+		t.Errorf("单轨发送不应再附带 1568px 内联图片：%+v", m)
 	}
 	want := []string{"/home/box/.cache/zeta/files/00000001/海边.png", "/home/box/.cache/zeta/files/00000002/截图.png",
 		"/home/box/.cache/zeta/files/00000003/需求说明.pdf", "@/home/box/.cache/zeta/files/00000004/资料/"}
 	if strings.Join(m.Files, "|") != strings.Join(want, "|") {
 		t.Errorf("files = %v, want %v", m.Files, want)
-	}
-	if len(m.Images) == 2 && (m.Images[0].Original != want[0] || m.Images[1].Original != want[1]) {
-		t.Errorf("缩小图的 original：%q、%q", m.Images[0].Original, m.Images[1].Original)
 	}
 	if up := f.devices.Uploaded(); len(up) != 4 || up[0].Local != local["海边.png"] || up[0].Limit != attach.MaxBytes || !up[3].Folder {
 		t.Errorf("传上去的：%+v", up)
@@ -237,7 +234,7 @@ func TestTooLargeOrUnreadableIsReported(t *testing.T) {
 	if up := f.devices.Uploaded(); len(up) != 1 || filepath.Base(up[0].Local) != "坏的.png" {
 		t.Errorf("读不了的图当文件传，太大的不传：%+v", up)
 	}
-	if at := f.app.pane.att; len(at.Files) != 1 || at.Files[0].Picture() || at.Files[0].Shrunk != nil {
+	if at := f.app.pane.att; len(at.Files) != 1 || at.Files[0].Picture() || at.Files[0].Thumb != nil {
 		t.Errorf("解不开的图只当文件，画成文件小标签：%+v", at.Files)
 	}
 	f.click(t, "好")
@@ -251,7 +248,7 @@ func TestPastingAnImageOrDroppingFiles(t *testing.T) {
 		picture(64, 64, color.NRGBA{200, 60, 60, 255}, color.NRGBA{255, 255, 255, 255})))))
 	f.click(t, "消息")
 	f.tt.Key(ui.Ctrl, ui.KeyV)
-	if at := f.app.pane.att; len(at.Files) != 1 || at.Files[0].Shrunk == nil || len(at.Images) != 0 || f.app.pane.draft != "" {
+	if at := f.app.pane.att; len(at.Files) != 1 || at.Files[0].Thumb == nil || len(at.Images) != 0 || f.app.pane.draft != "" {
 		t.Fatalf("粘贴图片：文件 %d 个、内联图 %d 张，输入框 %q", len(at.Files), len(at.Images), f.app.pane.draft)
 	}
 	if up := f.devices.Uploaded(); len(up) != 1 || len(up[0].Data) == 0 || !strings.HasSuffix(up[0].Name, ".png") {
@@ -275,13 +272,13 @@ func TestPastingAnImageOrDroppingFiles(t *testing.T) {
 func TestEnteringAPathOnTheDevice(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.devices.Paths = map[string]hostlink.PathKind{"/home/box/notes": hostlink.PathFolder, "/srv/a.md": hostlink.PathFile}
+	f.devices.Paths = map[string]hostlink.PathKind{"/home/box/notes": hostlink.PathFolder, "/srv/a.md": hostlink.PathFile, `/w/"x"`: hostlink.PathFile}
 	f.attach(t, "输入路径")
 	f.see(t, "引用「box」上的路径")
 	for input, want := range map[string]string{
-		"notes":    "请输入以 / 开头的绝对路径",
-		"/w/\"x\"": "路径不能包含双引号或控制字符",
-		"/nope":    "路径不存在：/nope",
+		"notes":   "请输入以 / 开头的绝对路径",
+		"/w/a\tb": "路径不能包含双引号或控制字符",
+		"/nope":   "路径不存在：/nope",
 	} {
 		f.app.path.input = input
 		tester.Refresh(f.tt)

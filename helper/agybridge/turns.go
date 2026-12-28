@@ -2,13 +2,16 @@ package agybridge
 
 import (
 	"cmp"
+	"encoding/base64"
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -247,7 +250,6 @@ func (b *bridge) runPromptTurn(t *turnState) {
 	}
 
 	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes)
-	b.savePromptImages(sid, t.q.blocks)
 	b.callPrompt(t, map[string]any{
 		"sessionId": sid,
 		"prompt":    blocks,
@@ -284,7 +286,6 @@ func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 		return
 	}
 	blocks := prependPromptContext(toACPPromptBlocks(t.q.blocks), t.q.notes)
-	b.savePromptImages(sid, t.q.blocks)
 	b.callPrompt(t, map[string]any{
 		"sessionId": sid,
 		"prompt":    blocks,
@@ -474,31 +475,49 @@ func isCompactPrompt(text string) bool {
 	return trimmed == "/compact" || strings.HasPrefix(trimmed, "/compact ")
 }
 
+const (
+	maxACPImageBytes      = 20 << 20
+	maxACPTotalMediaBytes = 30 << 20
+)
+
 func toACPPromptBlocks(blocks []bridgeproto.ContentBlock) []map[string]any {
 	out := make([]map[string]any, 0, len(blocks))
+	var totalMediaBytes int64
 	for _, blk := range blocks {
 		switch blk.Type {
 		case "text":
 			out = append(out, map[string]any{"type": "text", "text": blk.Text})
 		case "image":
-			out = append(out, map[string]any{"type": "image", "mimeType": cmp.Or(blk.MediaType, "image/png"), "data": blk.Data})
+			if blk.Data != "" {
+				est := int64(base64.StdEncoding.DecodedLen(len(blk.Data)))
+				if est > maxACPImageBytes || totalMediaBytes+est > maxACPTotalMediaBytes {
+					continue
+				}
+				totalMediaBytes += est
+				out = append(out, map[string]any{"type": "image", "mimeType": cmp.Or(blk.MediaType, "image/png"), "data": blk.Data})
+				continue
+			}
+			if blk.Ref == "" {
+				continue
+			}
+			fi, err := os.Stat(blk.Ref)
+			if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > maxACPImageBytes || totalMediaBytes+fi.Size() > maxACPTotalMediaBytes {
+				continue
+			}
+			raw, err := os.ReadFile(blk.Ref)
+			if err != nil || len(raw) == 0 || int64(len(raw)) > maxACPImageBytes || totalMediaBytes+int64(len(raw)) > maxACPTotalMediaBytes {
+				continue
+			}
+			totalMediaBytes += int64(len(raw))
+			mime := cmp.Or(blk.MediaType, sessionproto.ImageMimeByExt(blk.Ref), "image/png")
+			out = append(out, map[string]any{
+				"type":     "image",
+				"mimeType": mime,
+				"data":     base64.StdEncoding.EncodeToString(raw),
+			})
 		}
 	}
 	return out
-}
-
-func (b *bridge) savePromptImages(sid string, blocks []bridgeproto.ContentBlock) {
-	var imgs []agystore.ImageInput
-	for _, blk := range blocks {
-		if blk.Type == "image" && blk.Data != "" {
-			imgs = append(imgs, agystore.ImageInput{MediaType: cmp.Or(blk.MediaType, "image/png"), Data: blk.Data})
-		}
-	}
-	if len(imgs) == 0 {
-		return
-	}
-	turn := agystore.CountUserInputs(agystore.TranscriptPath(b.agyDir, sid))
-	agystore.SaveUserImages(b.agyDir, sid, turn, imgs)
 }
 
 func prependPromptContext(blocks []map[string]any, notes []string) []map[string]any {

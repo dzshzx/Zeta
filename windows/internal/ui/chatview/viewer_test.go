@@ -590,3 +590,88 @@ func TestViewerZoomShortcutsAndClamp(t *testing.T) {
 		t.Errorf("Ctrl+0 没回到原大：%+v", w.v.zoom)
 	}
 }
+
+func TestUserFileImagesThumbnailAndArrowKeyGallerySwitching(t *testing.T) {
+	shot := testPNG(t, 240, 180)
+	ch := New()
+	var thumbLoads, fullLoads int
+	ch.LoadFileImage = func(path string, maxEdge, minEdge int) ([]byte, error) {
+		if maxEdge > 0 || minEdge > 0 {
+			thumbLoads++
+		}
+		return shot, nil
+	}
+	ch.LoadMarkdownImage = func(url string) ([]byte, error) {
+		fullLoads++
+		return shot, nil
+	}
+	var openedFile string
+	ch.OnOpenFile = func(path string) { openedFile = path }
+
+	ch.SetItems(decodeItems(t, `[
+		{"kind":"user","id":"u6","text":"看六张图","files":["/c/1.png","/c/2.png","/c/3.png","/c/4.png","/c/5.png","/c/6.png","/c/doc.pdf"],
+		 "images":[
+			{"kind":"file","path":"/c/1.png","original":"/c/1.png"},
+			{"kind":"file","path":"/c/2.png","original":"/c/2.png"},
+			{"kind":"file","path":"/c/3.png","original":"/c/3.png"},
+			{"kind":"file","path":"/c/4.png","original":"/c/4.png"},
+			{"kind":"file","path":"/c/5.png","original":"/c/5.png"},
+			{"kind":"file","path":"/c/6.png","original":"/c/6.png"}
+		 ]}
+	]`))
+	tt, w := viewerTester(t, ch, false, newFakeFiles(t))
+	settleImages(ch, tt)
+
+	if thumbLoads != 4 {
+		t.Fatalf("前 4 张气泡图应走带尺寸的 LoadFileImage 缩略图，实际调用 %d 次", thumbLoads)
+	}
+	images := uitest.ImageBounds(tt)
+	if len(images) != 4 {
+		t.Fatalf("气泡应展示 4 张缩略图，实际 %d 张", len(images))
+	}
+
+	// 1. 点第 1 张缩略图应以 1 / 6 打开全组，并可用右方向键一直翻到第 6 张
+	tt.ClickAt(images[0].Center())
+	tt.Frame()
+	if w.v == nil || !tt.HasText("1 / 6") {
+		t.Fatalf("点第 1 张缩略图未打开 1 / 6：%q", tt.Texts())
+	}
+	for want := 2; want <= 6; want++ {
+		tt.Key(0, ui.KeyRight)
+		settleImages(ch, tt)
+	}
+	if !tt.HasText("6 / 6") {
+		t.Fatalf("按右方向键未翻到 6 / 6：%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyLeft)
+	if !tt.HasText("5 / 6") {
+		t.Fatalf("按左方向键未退回 5 / 6：%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 2. 第 5、6 张图片已归入缩略图组，不重复显示为文件卡片；点第 4 张缩略图直接定位 4 / 6 并继续向右翻到 6 / 6
+	if tt.HasText("5.png") || tt.HasText("6.png") {
+		t.Fatalf("已归入图片组的文件不应重复渲染卡片：%q", tt.Texts())
+	}
+	tt.ClickAt(images[3].Center())
+	settleImages(ch, tt)
+	if w.v == nil || !tt.HasText("4 / 6") {
+		t.Fatalf("点第 4 张缩略图未打开 4 / 6：%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Key(0, ui.KeyRight)
+	if !tt.HasText("6 / 6") {
+		t.Fatalf("从第 4 张缩略图按右方向键未翻到 6 / 6：%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+
+	// 3. 普通非图片文件卡片点击走 OnOpenFile 预览
+	if err := tt.Click("doc.pdf"); err != nil {
+		t.Fatalf("普通文件卡片应可点击：%v", err)
+	}
+	if openedFile != "/c/doc.pdf" {
+		t.Fatalf("点 doc.pdf 应触发 OnOpenFile(\"/c/doc.pdf\")，实际 %q", openedFile)
+	}
+}

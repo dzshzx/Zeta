@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name" translatable="false">Zeta</string>
-    <string name="capture_tile">截屏给 Zeta</string>
     <string name="accessibility_description">允许 Zeta 在执行你指派的任务时读取屏幕内容，并代你点击、滑动和输入文字。Zeta 仅在执行手机工具时启用此服务。</string>
     <string name="xposed_description">允许 Zeta 调用系统应用向小爱开放的工具，并支持 Zeta 通知显示在超级岛。作用域为系统框架和系统界面。</string>
 </resources>

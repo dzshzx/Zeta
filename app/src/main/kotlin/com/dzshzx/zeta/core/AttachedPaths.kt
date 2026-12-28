@@ -2,13 +2,8 @@ package com.dzshzx.zeta.core
 
 /**
  * 随消息附带的 Linux 路径。[UserItem.files]、发送、排队和撤回时传的都是“附件说明”字符串，有两种：
- * - 以 / 开头：复制到主机上的文件（~/.cache/zeta/files/…）。消息里写成 `[Attached file: 路径]`，代理自己用工具去读。
- * - 以 @ 开头：引用 Linux 里本来就有的路径，结尾带 / 的是文件夹。消息里写成 `[Attached file: @"路径"]` 或 `[Attached
- *   folder: @"路径"]`。
- *
- * 引用使用 @ 提及写法（stream-json 输入也认）：前面是空白的 `@"路径"` 会被当成提及，
- * 文件把内容附进上下文（太大的只告诉模型去读），文件夹附上一层目录清单；路径不存在就只剩这行文字，模型照样看得到路径。
- * 带引号的写法里路径可以有空格，结尾的标点也不会被当成句读剥掉，所以路径里不能有双引号。
+ * - 以 / 开头：复制到主机上的文件（~/.cache/zeta/files/…）。消息里写成 `[Attached file: 路径]`，图片由主机直接交给引擎，其余由代理按需读取。
+ * - 以 @ 开头：引用 Linux 里本来就有的路径，结尾带 / 的是文件夹。消息里写成 `[Attached file: @路径]` 或 `[Attached folder: 路径]`。
  */
 object AttachedPaths {
 
@@ -46,15 +41,12 @@ object AttachedPaths {
     fun label(entry: String): String =
         path(entry).trimEnd('/').substringAfterLast('/').ifEmpty { "/" }
 
-    /**
-     * 用户输入的 Linux 路径：去掉首尾空白，`~` 换成家目录，按字面消掉 `.` 和 `..`，去掉结尾的 /。 不是绝对路径、带控制字符或双引号（写不进 @"…"）的返回 null。
-     */
+    /** 用户输入的 Linux 路径：去掉首尾空白，`~` 换成家目录，按字面消掉 `.` 和 `..`，去掉结尾的 /。 不是绝对路径或带控制字符的返回 null。 */
     fun normalize(raw: String, home: String? = null): String? {
         var text = raw.trim()
         if (home != null && (text == "~" || text.startsWith("~/")))
             text = home.trimEnd('/') + text.substring(1)
-        if (!text.startsWith("/") || text.any { it < ' ' || it == '\u007f' || it == '"' })
-            return null
+        if (!text.startsWith("/") || text.any { it < ' ' || it == '\u007f' }) return null
         val segments = ArrayList<String>()
         for (segment in text.split('/')) {
             when (segment) {

@@ -496,10 +496,6 @@
   "@errNoNoticeDetail": {
     "description": "出错应答：按 notice_id 取压缩详情时找不到对应记录。"
   },
-  "errCodexImage": "图片没能交给 Codex：{reason}",
-  "@errCodexImage": {
-    "description": "出错应答：发给 Codex 的消息里有图片，解码或存临时文件失败，这条消息没有发出。"
-  },
   "errRenameNoSession": "该对话尚未保存，请发送第一条消息后再重命名",
   "@errRenameNoSession": {
     "description": "出错应答：还没有会话号的对话不能改名。"

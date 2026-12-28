@@ -95,6 +95,8 @@ type Chat struct {
 	// LoadMarkdownImage 取回答的 Markdown 里写的图片（核心拆解进 AnswerImages 的 file 路径或 remote 网址）：
 	// 返回图片文件的内容。在单独的 goroutine 里调，同一缓存键只调一次。没给时这些图显示为取不到。
 	LoadMarkdownImage func(url string) ([]byte, error)
+	// LoadFileImage 按需带 maxEdge/minEdge 缩略图尺寸拉取主机图片文件（images.file）；未设置或未限制尺寸时回退 LoadMarkdownImage。
+	LoadFileImage func(path string, maxEdge, minEdge int) ([]byte, error)
 	// LoadToolDetail 按步骤编号与界面语言从核心按需拉取工具展开详情及（可选的）完整 Diff（在后台 goroutine 调，同一会话缓存）。
 	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
 	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)

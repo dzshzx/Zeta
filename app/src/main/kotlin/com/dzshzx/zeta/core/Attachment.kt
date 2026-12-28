@@ -26,8 +26,6 @@ class Attachment(
 }
 
 object Attachments {
-    /** 长边上限：内联的只是让模型先看一眼，要细节时 CLI 去读原文件（见 [FileUpload.inline]）。 */
-    const val MAX_EDGE = 1568
     const val PREVIEW_EDGE = 360
 
     /** 已经编码好的一张图（草稿里存下的、会话记录里取回的）重新做成附件：内容原样发送，只另解一张界面用的小图。 解不开返回 null。耗时，别在主线程调用。 */
@@ -52,8 +50,7 @@ object Attachments {
 /**
  * 要随消息送进对话所在主机的一个文件。复制完成后 [path] 才有值。
  *
- * 图片文件另有 [inline]：缩小的一份，随消息内联发给模型先看（带上 original 指明是这个文件的），原文件仍复制进主机，模型看不清时
- * 自己去读。输入栏只画它的缩略图；没有时（草稿里恢复的）缩略图从主机上的 [path] 取，只发文件。
+ * 图片文件在本地解码一张小预览缩略图 [imagePreview] 供输入栏即时显示（不再生成 1568px 内联 JPEG 副本）；没有本地预览时（草稿恢复）从主机上的 [path] 取缩略图。
  */
 @Stable
 class FileUpload(
@@ -73,11 +70,16 @@ class FileUpload(
     /** 用户从输入栏移除了它（IntakeSink.remove）；还在复制的，复制完由复制的那边删掉主机上那份。 */
     var removed = false
     var path by mutableStateOf<String?>(null)
-    var inline by mutableStateOf<Attachment?>(null)
+    var imagePreview by mutableStateOf<ImageBitmap?>(null)
     var videoPreview by mutableStateOf<ImageBitmap?>(null)
     var failed by mutableStateOf(false)
     val uploading: Boolean
         get() = path == null && !failed
+
+    val isImage: Boolean
+        get() =
+            mimeType?.startsWith("image/", ignoreCase = true) == true ||
+                AttachedPaths.isImage(path ?: rawName)
 
     val isVideo: Boolean
         get() =
@@ -104,8 +106,8 @@ interface PickedFile {
     /** 打开读内容；打不开是 null。 */
     fun open(): InputStream?
 
-    /** 读成一张缩小、编码好的图片附件；不是图片、读不了是 null。 */
-    fun loadImage(): Attachment?
+    /** 解码一张输入栏用的小预览缩略图；不是图片、读不了是 null。 */
+    fun loadImagePreview(): ImageBitmap? = null
 
     /** 截取视频首帧缩略图；不是视频、解不了是 null。 */
     fun loadVideoThumbnail(): ImageBitmap? = null

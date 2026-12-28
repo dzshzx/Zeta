@@ -100,6 +100,15 @@ func (m *outgoing) inlineImages() []transcript.Image {
 	for i, im := range m.images {
 		out = append(out, transcript.Image{Kind: "inline", Key: fmt.Sprintf("a:%s:%d", m.uuid, i), Data: im.Data, Original: im.Original})
 	}
+	for _, f := range m.files {
+		if !transcript.IsImageFile(f) {
+			continue
+		}
+		if slices.ContainsFunc(m.images, func(im Image) bool { return im.Original == f }) {
+			continue
+		}
+		out = append(out, transcript.Image{Kind: "file", Path: f, Original: f})
+	}
 	return out
 }
 
@@ -111,6 +120,18 @@ func (m *outgoing) line(harness string) []byte {
 			Type:      "image",
 			MediaType: im.MediaType,
 			Data:      im.Data,
+		})
+	}
+	for _, f := range m.files {
+		if !transcript.IsImageFile(f) {
+			continue
+		}
+		if slices.ContainsFunc(m.images, func(im Image) bool { return im.Original == f }) {
+			continue
+		}
+		blocks = append(blocks, bridgeproto.ContentBlock{
+			Type: "image",
+			Ref:  f,
 		})
 	}
 	body := m.text

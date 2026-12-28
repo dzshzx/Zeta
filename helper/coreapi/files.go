@@ -161,5 +161,17 @@ func (cl *Client) ListArchive(ctx context.Context, path string) (ArchiveListing,
 
 // FileImage 取主机上的一个图片文件（images.file）；path 以 ~ 开头的从家目录算。
 func (cl *Client) FileImage(ctx context.Context, path string) (Image, error) {
-	return get[Image](ctx, cl.c, "images.file", params{"path": path})
+	return cl.FileImageThumbnail(ctx, path, 0, 0)
+}
+
+// FileImageThumbnail 取主机上图片文件 path 的缩略图（maxEdge、minEdge 均 <= 0 时返回原图）。
+func (cl *Client) FileImageThumbnail(ctx context.Context, path string, maxEdge, minEdge int) (Image, error) {
+	p := params{"path": path}
+	if maxEdge > 0 {
+		p["max_edge"] = maxEdge
+	}
+	if minEdge > 0 {
+		p["min_edge"] = minEdge
+	}
+	return get[Image](ctx, cl.c, "images.file", p)
 }

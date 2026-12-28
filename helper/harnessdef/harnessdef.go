@@ -120,12 +120,11 @@ func choices(args []string, l Launch) []string {
 	return args
 }
 
-// imagesNote 是告诉模型发图规矩的一句的开头，readTool 是这种工具读文件的工具名：用户选的图片，原文件传到主机上、
-// 写进消息开头的附件行，客户端另把缩小的一份随消息内联、排在别的图后面、和附件行同序。内联的那份长边只有约 1568，看不清时去读原文件。
+// imagesNote 是告诉模型发图规矩的提示，readTool 是该引擎读文件的工具名：用户附加的图片文件保存在主机上并列于消息开头的附件行，
+// 受支持的图片同时由主机直接附入当前消息（引擎内部会做视觉尺寸缩放）；若需要原始分辨率、精确像素或文件元数据，直接用工具读取原文件。
 func imagesNote(readTool string) string {
-	return "When the user attaches image files ([Attached file: ...] lines), the message also carries a downscaled copy of each one as an inline image, " +
-		"after any other inline images and in the same order as those lines. If the inline copy is not enough for the task (small text, fine detail, exact pixels, metadata), " +
-		"read the original file with " + readTool + " or other tools instead of guessing."
+	return "When the user attaches image files ([Attached file: ...] lines), supported images are also attached directly from those host files (and may be downscaled by the runtime for vision). " +
+		"If full resolution, exact pixels, metadata, or an unattached image format is needed, read the original file path with " + readTool + " or other tools instead of guessing."
 }
 
 func unaliasManual(mode string) string {

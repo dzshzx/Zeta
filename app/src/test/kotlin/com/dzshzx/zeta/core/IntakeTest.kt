@@ -95,24 +95,24 @@ class IntakeTest {
         assertEquals(listOf("content://a/1", "content://a/2"), both.uris)
         assertEquals(IntakeSource.Share, both.source)
         assertEquals("2 个文件和一段文字", both.summary)
-        assertEquals(IntakeSource.Share, (Intake(IntakeSource.Screenshot) + a).source)
-        assertTrue(Intake(IntakeSource.Screenshot).isEmpty)
+        assertEquals(IntakeSource.Share, (Intake(IntakeSource.Open) + a).source)
+        assertTrue(Intake(IntakeSource.Open).isEmpty)
         assertFalse(a.isEmpty)
     }
 
     @Test
-    fun summaryNamesScreenshots() {
+    fun summaryNamesFilesAndText() {
         assertEquals(
-            "一张截屏",
-            intakeSummary(IntakeSource.Screenshot, hasText = false, files = 0, images = 1),
+            "一个文件",
+            intakeSummary(hasText = false, files = 1),
         )
         assertEquals(
-            "2 张截屏",
-            intakeSummary(IntakeSource.Screenshot, hasText = false, files = 0, images = 2),
+            "2 个文件和一段文字",
+            intakeSummary(hasText = true, files = 2),
         )
         assertEquals(
-            "一张图片和一个文件",
-            intakeSummary(IntakeSource.Share, hasText = false, files = 1, images = 1),
+            "空的内容",
+            intakeSummary(hasText = false, files = 0),
         )
     }
 

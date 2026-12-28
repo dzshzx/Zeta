@@ -1,9 +1,14 @@
 package composer
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,9 +18,12 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
+	_ "golang.org/x/image/bmp"
+	_ "golang.org/x/image/webp"
 )
 
 // Runner 注入后台任务与回主循环调度，沿用 hub.Hub 注入风格。
@@ -40,7 +48,10 @@ func (r Runner) post(fn func()) {
 	fn()
 }
 
-var encodeSlots = make(chan struct{}, 2)
+var (
+	thumbSlots  = make(chan struct{}, 2)
+	uploadSlots = make(chan struct{}, 4)
+)
 
 // InlineImage 是输入栏里随消息内联发送的一张图片：单独的（撤回、编辑、草稿恢复），或图片文件的缩小图。
 type InlineImage struct {
@@ -70,25 +81,26 @@ func (im *InlineImage) ContentHash() string {
 
 // QueuedFile 是输入栏里一个待发的文件或文件夹：正在上传、传好（Entry 不为空）或失败。
 type QueuedFile struct {
-	ID       int
-	Name     string
-	Size     int64 // 未知时为 -1
-	Folder   bool
-	Local    string // 本机原文件路径（如有）
-	Data     []byte // 内存上传的原始字节（如粘贴图片）
-	Entry    string // 传好后的主机路径（/…）或引用（@…）
-	Uploaded string // 本次草稿自行上传到设备的路径（未发送即移除时通知设备删除）
-	Failed   string
-	Sent     int64
-	Encoding bool
-	Shrunk   *InlineImage
-	cancel   context.CancelFunc
+	ID           int
+	Name         string
+	Size         int64 // 未知时为 -1
+	Folder       bool
+	Local        string // 本机原文件路径（如有）
+	Data         []byte // 内存上传的原始字节（如粘贴图片）
+	Entry        string // 传好后的主机路径（/…）或引用（@…）
+	Uploaded     string // 本次草稿自行上传到设备的路径（未发送即移除时通知设备删除）
+	Failed       string
+	Sent         int64
+	ThumbLoading bool
+	Thumb        any
+	ThumbHash    string
+	cancel       context.CancelFunc
 }
 
 func (f *QueuedFile) Uploading() bool { return f.Entry == "" && f.Failed == "" }
 
-// Picture 报告该附件是否作为图片缩略图展示（正在做缩小图或已有缩小图）。
-func (f *QueuedFile) Picture() bool { return f.Encoding || f.Shrunk != nil }
+// Picture 报告该附件是否作为图片缩略图展示（正在解码本地缩略图或已有缩略图）。
+func (f *QueuedFile) Picture() bool { return f.ThumbLoading || f.Thumb != nil }
 
 // Percent 返回上传进度（0～99），未知或非上传中时返回 -1。
 func (f *QueuedFile) Percent() int {
@@ -193,9 +205,9 @@ func (at *Attachments) RoomForImages() int {
 	return attach.MaxImages - len(at.Images) - at.Loading
 }
 
-// Uploading 报告是否还有上传中文件或编码中缩小图。
+// Uploading 报告是否还有上传中文件或解码中缩略图。
 func (at *Attachments) Uploading() bool {
-	return slices.ContainsFunc(at.Files, func(f *QueuedFile) bool { return f.Uploading() || f.Encoding })
+	return slices.ContainsFunc(at.Files, func(f *QueuedFile) bool { return f.Uploading() || f.ThumbLoading })
 }
 
 // Entries 返回已传好或引用的附件路径列表。
@@ -209,18 +221,11 @@ func (at *Attachments) Entries() []string {
 	return out
 }
 
-// Pictures 返回随消息内联发送的图片列表（独立图片 + 已传好图片文件的缩小图，后者带 Original 路径）。
+// Pictures 返回随消息内联发送的独立旧图片列表（已上传文件不再重复附带 1568px 缩小图）。
 func (at *Attachments) Pictures() []coreapi.Image {
 	var out []coreapi.Image
 	for _, im := range at.Images {
 		out = append(out, im.Image)
-	}
-	for _, f := range at.Files {
-		if f.Entry != "" && f.Shrunk != nil {
-			img := f.Shrunk.Image
-			img.Original = f.Entry
-			out = append(out, img)
-		}
 	}
 	return out
 }
@@ -310,16 +315,14 @@ func (at *Attachments) EntryFile(entry, name string) *QueuedFile {
 }
 
 // PutBack 把撤回、发送失败或编辑中的消息附件放回输入栏：
-// 带 Original 的图片挂回对应文件条目作为缩小图，独立图片在名额允许内追加。
+// 文件路径统一恢复进 Files，无原文件路径的历史独立图片在名额允许内追加。
 func (at *Attachments) PutBack(msg coreapi.Message, buildThumb func(coreapi.Image) any) {
 	for _, entry := range msg.Files {
 		at.EntryFile(entry, "")
 	}
 	for _, img := range msg.Images {
 		if img.Original != "" {
-			if f := at.EntryFile(img.Original, ""); f.Shrunk == nil {
-				f.Shrunk = NewInlineImage(img, "", buildThumb)
-			}
+			at.EntryFile(img.Original, "")
 			continue
 		}
 		if at.RoomForImages() <= 0 {
@@ -383,52 +386,66 @@ func (at *Attachments) UploadFolder(local string, opts UploadOptions) *QueuedFil
 	}
 }
 
-// UploadFile 上传单个文件；图片文件同时在后台做缩小图（经 encodeSlots 限并发），解不开时回退为普通文件。
+// UploadFile 上传单个文件（经 uploadSlots 限 4 路并发）；图片文件同时在后台直接解码本地预览缩略图，不生成 1568px 内联副本，解不开时回退为普通文件。
 func (at *Attachments) UploadFile(u host.Upload, name string, size int64, opts UploadOptions) *QueuedFile {
 	if attach.TooLarge(size) {
 		at.Report(attach.TooLargeReason(name, size), true)
 		return nil
 	}
+	wantThumb := attach.IsImage(name) && opts.BuildThumb != nil
 	f := &QueuedFile{
-		Name:     name,
-		Size:     size,
-		Local:    u.Local,
-		Data:     u.Data,
-		Encoding: attach.IsImage(name),
+		Name:         name,
+		Size:         size,
+		Local:        u.Local,
+		Data:         u.Data,
+		ThumbLoading: wantThumb,
 	}
 	at.startUpload(u, f, opts)
-	if !f.Encoding {
+	if !wantThumb {
 		return f
 	}
 	buildThumb := opts.BuildThumb
 	runner := opts.Runner
 	runner.run(func() {
-		im, err := shrinkUpload(u, buildThumb)
+		thumb, hash := loadUploadThumb(u, name, buildThumb)
 		runner.post(func() {
-			f.Encoding = false
-			if err == nil {
-				f.Shrunk = im
+			f.ThumbLoading = false
+			if thumb != nil {
+				f.Thumb = thumb
+				f.ThumbHash = hash
 			}
 		})
 	})
 	return f
 }
 
-func shrinkUpload(u host.Upload, buildThumb func(coreapi.Image) any) (*InlineImage, error) {
-	encodeSlots <- struct{}{}
-	defer func() { <-encodeSlots }()
+const maxThumbSourceBytes = 32 << 20
+
+func loadUploadThumb(u host.Upload, name string, buildThumb func(coreapi.Image) any) (any, string) {
+	thumbSlots <- struct{}{}
+	defer func() { <-thumbSlots }()
 	data := u.Data
 	if u.Local != "" {
-		var err error
+		fi, err := os.Stat(u.Local)
+		if err != nil || fi.Size() > maxThumbSourceBytes {
+			return nil, ""
+		}
 		if data, err = os.ReadFile(u.Local); err != nil {
-			return nil, err
+			return nil, ""
 		}
 	}
-	img, err := attach.EncodeImage(data)
-	if err != nil {
-		return nil, err
+	if len(data) == 0 || len(data) > maxThumbSourceBytes {
+		return nil, ""
 	}
-	return NewInlineImage(img, "", buildThumb), nil
+	if _, _, err := image.DecodeConfig(bytes.NewReader(data)); err != nil {
+		return nil, ""
+	}
+	mime := cmp.Or(sessionproto.ImageMimeByExt(name), "image/png")
+	thumb := buildThumb(coreapi.Image{MediaType: mime, Data: data})
+	if thumb == nil {
+		return nil, ""
+	}
+	return thumb, ContentHash(data)
 }
 
 func (at *Attachments) startUpload(u host.Upload, f *QueuedFile, opts UploadOptions) {
@@ -440,6 +457,17 @@ func (at *Attachments) startUpload(u host.Upload, f *QueuedFile, opts UploadOpti
 	runner := opts.Runner
 	size := f.Size
 	runner.run(func() {
+		select {
+		case uploadSlots <- struct{}{}:
+		case <-ctx.Done():
+			runner.post(func() { at.finishUpload(f, "", ctx.Err(), opts) })
+			return
+		}
+		defer func() { <-uploadSlots }()
+		if err := ctx.Err(); err != nil {
+			runner.post(func() { at.finishUpload(f, "", err, opts) })
+			return
+		}
 		shown := int64(-1)
 		path, err := upload(ctx, u, func(n int64) {
 			if size > 0 && n*100/size != shown {

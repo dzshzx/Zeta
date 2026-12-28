@@ -285,14 +285,15 @@ func (it *Item) SetStepLiveOutput(s *Step, on bool) bool {
 	return true
 }
 
-// Image 是聊天里的一张图：实时收到的带着数据，会话记录里的只有位置。
+// Image 是聊天里的一张图：实时收到的带着数据或主机路径，会话记录里的带位置或路径。
 type Image struct {
-	Kind string `json:"kind"`           // inline 或 session
+	Kind string `json:"kind"`           // inline、session 或 file
 	Key  string `json:"key,omitempty"`  // inline：缓存键
 	Data string `json:"data,omitempty"` // inline：base64
 	File string `json:"file,omitempty"` // session：会话记录
 	Ref  string `json:"ref,omitempty"`  // session：在记录里的位置（核心读历史时给的）
-	// Original 是这张图对应的原文件（消息里的一个附件说明）：它是那个图片文件的缩小图，客户端把两者画成一张。
+	Path string `json:"path,omitempty"` // file：主机上的文件路径
+	// Original 是这张图对应的原文件（消息里的一个附件说明）：客户端把两者画成一张。
 	Original string `json:"original,omitempty"`
 	// ReadFrom 是读图片的工具（Read 一类）读的那个文件：回答里写的图片路径读不到时，客户端拿它找这张图代替
 	ReadFrom string `json:"read_from,omitempty"`

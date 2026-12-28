@@ -74,10 +74,6 @@
       }
     }
   },
-  "attachNotImage": "无法读取该图片",
-  "@attachNotImage": {
-    "description": "附图片时文件解不开的原因。"
-  },
   "attachTooLargeSized": "「{name}」大小为 {size}，超过 {limit} 上限，未上传",
   "@attachTooLargeSized": {
     "description": "输入栏里没收某个附件的原因：文件太大。",
@@ -1917,8 +1913,17 @@
   },
   "accountsQuotaMissing": "额度数据不可用",
   "accountsQuotaCount": "剩余 {count} 次",
-  "@accountsQuotaMissing": {"description": "额度窗口没有读数。"},
-  "@accountsQuotaCount": {"description": "额度窗口剩余的可用次数。","placeholders":{"count":{"type":"String"}}},
+  "@accountsQuotaMissing": {
+    "description": "额度窗口没有读数。"
+  },
+  "@accountsQuotaCount": {
+    "description": "额度窗口剩余的可用次数。",
+    "placeholders": {
+      "count": {
+        "type": "String"
+      }
+    }
+  },
   "accountsPercent": "{percent}%",
   "@accountsPercent": {
     "description": "额度百分比的显示文字：percent 是按读数精度取好位的数（最多 2 位小数，不带百分号）。各端显示额度百分比都用这句，不自己拼百分号。",

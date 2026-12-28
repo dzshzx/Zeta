@@ -368,24 +368,36 @@ object ImageStore {
                         put("image", ref.image)
                     },
                 )
-            is FileImage -> fetchFileImage(bridge, backend, ref.path, convId, subagentId)
+            is FileImage -> fetchFileImage(bridge, backend, ref, convId, subagentId)
             else -> null
         }
 
     private fun fetchFileImage(
         bridge: HubBridge?,
         backend: String,
-        path: String,
+        ref: FileImage,
         convId: String,
         subagentId: String,
     ): JsonObject? {
         // 省略编号会让中枢查前台会话。后台会话尚未绑定时只尝试文件本身。
         if (convId.isNotEmpty()) {
-            bridge?.conversations?.fetchFileImage(convId, path, subagentId)?.let {
-                return it
-            }
+            bridge
+                ?.conversations
+                ?.fetchFileImage(convId, ref.path, subagentId, ref.maxEdge, ref.minEdge)
+                ?.let {
+                    return it
+                }
         }
-        return fromCore(bridge, backend, "images.file", buildJsonObject { put("path", path) })
+        return fromCore(
+            bridge,
+            backend,
+            "images.file",
+            buildJsonObject {
+                put("path", ref.path)
+                if (ref.maxEdge > 0) put("max_edge", ref.maxEdge)
+                if (ref.minEdge > 0) put("min_edge", ref.minEdge)
+            },
+        )
     }
 
     /** 核心 `sessions.image` 取 [ref] 的参数：要缩略图时按需带 `max_edge` / `min_edge`，原图不带（老核心照旧给原图）。 */
@@ -405,10 +417,13 @@ object ImageStore {
         runCatching { bridge?.callCore(backend, method, params) }.getOrNull() as? JsonObject
 
     internal fun decodeMaxEdge(ref: ImageRef): Int =
-        if (ref is SessionImage && ref.minEdge > 0) {
-            if (ref.maxEdge > 0) ref.maxEdge.coerceIn(MAX_EDGE, MAX_DECODE_EDGE)
-            else MAX_DECODE_EDGE
-        } else {
-            MAX_EDGE
+        when {
+            ref is SessionImage && ref.minEdge > 0 ->
+                if (ref.maxEdge > 0) ref.maxEdge.coerceIn(MAX_EDGE, MAX_DECODE_EDGE)
+                else MAX_DECODE_EDGE
+            ref is FileImage && ref.minEdge > 0 ->
+                if (ref.maxEdge > 0) ref.maxEdge.coerceIn(MAX_EDGE, MAX_DECODE_EDGE)
+                else MAX_DECODE_EDGE
+            else -> MAX_EDGE
         }
 }

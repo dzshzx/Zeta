@@ -3,7 +3,6 @@ package codexbridge
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,7 +21,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/codexitem"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -78,9 +76,6 @@ type bridge struct {
 	home   string
 	rpc    *bridgekit.Client
 	stderr io.Writer
-	imgMu  sync.Mutex
-	imgDir string
-	imgSeq int
 
 	sessMu sync.Mutex
 
@@ -228,12 +223,6 @@ func (b *bridge) shutdown() {
 	b.Closing.Store(true)
 	b.rpc.Close()
 	b.CloseQueues()
-	b.imgMu.Lock()
-	if b.imgDir != "" {
-		_ = os.RemoveAll(b.imgDir)
-		b.imgDir = ""
-	}
-	b.imgMu.Unlock()
 }
 
 func (b *bridge) loadModels() {
@@ -778,11 +767,7 @@ func (b *bridge) pumpSteersLocked(t *turnState) {
 	t.steerInFlight = true
 	tid := t.turnID
 	go func() {
-		inputs, err := b.buildUserInputs(next.q.blocks, next.q.notes)
-		if err != nil {
-			b.PostToLoop(func() { b.handleSteerReplyLocked(t, next, tid, err) })
-			return
-		}
+		inputs := b.buildUserInputs(next.q.blocks, next.q.notes)
 		_, _ = b.rpc.CallOrdered("turn/steer", map[string]any{
 			"threadId":       sid,
 			"expectedTurnId": tid,
@@ -1202,11 +1187,7 @@ func (b *bridge) applyTurnStartResultLocked(t *turnState, res turnStartResult) {
 
 func (b *bridge) runPromptTurn(t *turnState) {
 	b.runStreamTurn(t, func(c turnChoices, onReply func(json.RawMessage, error)) {
-		inputs, err := b.buildUserInputs(t.q.blocks, t.q.notes)
-		if err != nil {
-			onReply(nil, err)
-			return
-		}
+		inputs := b.buildUserInputs(t.q.blocks, t.q.notes)
 		params, sentReviewer, implicitAuto := b.turnParams(c)
 		params["input"] = inputs
 		allowFallback := implicitAuto && !b.implicitAutoReviewAllowed.Load()
@@ -1429,7 +1410,22 @@ func reviewTarget(args string) map[string]any {
 	return map[string]any{"type": "custom", "instructions": args}
 }
 
-func (b *bridge) buildUserInputs(blocks []bridgeproto.ContentBlock, notes []string) ([]map[string]any, error) {
+const maxCodexImageBytes = 20 << 20
+
+func codexSupportsLocalImage(path string) bool {
+	if path == "" {
+		return false
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp":
+	default:
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular() && fi.Size() > 0 && fi.Size() <= maxCodexImageBytes
+}
+
+func (b *bridge) buildUserInputs(blocks []bridgeproto.ContentBlock, notes []string) []map[string]any {
 	out := make([]map[string]any, 0, len(notes)+len(blocks))
 	for _, n := range notes {
 		out = append(out, map[string]any{"type": "text", "text": n})
@@ -1444,11 +1440,9 @@ func (b *bridge) buildUserInputs(blocks []bridgeproto.ContentBlock, notes []stri
 				attachedSkills = b.appendMatchedSkills(attachedSkills, seenSkills, blk.Text)
 			}
 		case "image":
-			p, err := b.writeTempImage(cmp.Or(blk.MediaType, "image/png"), blk.Data)
-			if err != nil {
-				return nil, locales.Err("errCodexImage", "reason", locales.ErrArg(err))
+			if codexSupportsLocalImage(blk.Ref) {
+				out = append(out, map[string]any{"type": "localImage", "path": blk.Ref})
 			}
-			out = append(out, map[string]any{"type": "localImage", "path": p})
 		}
 	}
 	for _, sk := range attachedSkills {
@@ -1458,39 +1452,7 @@ func (b *bridge) buildUserInputs(blocks []bridgeproto.ContentBlock, notes []stri
 			"path": sk.Path,
 		})
 	}
-	return out, nil
-}
-
-func (b *bridge) writeTempImage(mediaType, b64 string) (string, error) {
-	raw, err := base64.StdEncoding.DecodeString(b64)
-	if err != nil {
-		return "", err
-	}
-	ext := ".png"
-	switch strings.ToLower(mediaType) {
-	case "image/jpeg", "image/jpg":
-		ext = ".jpg"
-	case "image/webp":
-		ext = ".webp"
-	case "image/gif":
-		ext = ".gif"
-	}
-	b.imgMu.Lock()
-	if b.imgDir == "" {
-		dir, err := os.MkdirTemp("", "zeta-codex-img-*")
-		if err != nil {
-			b.imgMu.Unlock()
-			return "", err
-		}
-		b.imgDir = dir
-	}
-	b.imgSeq++
-	path := filepath.Join(b.imgDir, fmt.Sprintf("img-%d%s", b.imgSeq, ext))
-	b.imgMu.Unlock()
-	if err := os.WriteFile(path, raw, 0o600); err != nil {
-		return "", err
-	}
-	return path, nil
+	return out
 }
 
 func normalizeDeniedTools(rules []string) []string {

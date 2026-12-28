@@ -1011,16 +1011,6 @@
   "@composerSharedTextFile": {
     "description": "分享进来的文字太长时存成附件文件的文件名（输入栏里显示，也是复制进主机的文件名）。"
   },
-  "composerScreenshotFile": "截屏-{time}.jpg",
-  "@composerScreenshotFile": {
-    "description": "放不进图片附件的截屏存成文件时的文件名。",
-    "placeholders": {
-      "time": {
-        "type": "String",
-        "example": "20261123-101500"
-      }
-    }
-  },
   "composerTooManyFiles": "单次最多添加 {max} 个文件，另有 {count} 个未加入",
   "@composerTooManyFiles": {
     "description": "「有些内容没有加进来」里的一条：一次选的文件太多。",
@@ -2736,10 +2726,6 @@
   "@coreStatusStop": {
     "description": "常驻通知上的按钮：停止在跑的对话。"
   },
-  "coreStatusCapture": "截屏",
-  "@coreStatusCapture": {
-    "description": "常驻通知上的按钮：截下当前屏幕放进 Zeta 对话的输入框。"
-  },
   "coreStepYouControl": "由你接管",
   "@coreStepYouControl": {
     "description": "顶部胶囊、对话那条通知上的当前步骤：用户正在接管后台屏幕。"
@@ -2988,26 +2974,6 @@
   "coreHelperTimeout": "远程主机没有响应（超时）",
   "@coreHelperTimeout": {
     "description": "在设备上跑 zeta-helper 超时。 ¦"
-  },
-  "coreIntakeScreenshots": "{count, plural, =1 {一张截屏} other {# 张截屏}}",
-  "@coreIntakeScreenshots": {
-    "description": "收到的东西里有几张截屏，接在「收到」后面。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "coreIntakeImages": "{count, plural, =1 {一张图片} other {# 张图片}}",
-  "@coreIntakeImages": {
-    "description": "收到的东西里有几张图片。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
   },
   "coreIntakeFiles": "{count, plural, =1 {一个文件} other {# 个文件}}",
   "@coreIntakeFiles": {
@@ -5698,10 +5664,6 @@
   "phoneAccessibilityOffFailedText": "Zeta 未能自动开启该服务。点此前往权限健康页处理",
   "@phoneAccessibilityOffFailedText": {
     "description": "通知正文，接 phoneAccessibilityOffTitle；点开到设置的「权限健康」页。"
-  },
-  "phoneScreenshotFailed": "截屏失败",
-  "@phoneScreenshotFailed": {
-    "description": "轻提示：截屏失败。"
   },
   "commonCancel": "取消",
   "@commonCancel": {

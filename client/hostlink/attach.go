@@ -9,7 +9,7 @@ import (
 
 // 随消息附带的主机上的路径（conv.send 的 files），写法同 app/.../core/AttachedPaths.kt：
 //   - 以 / 开头：传到主机上的文件（~/.cache/<ZETA_NAME>/files/…，见 Upload），核心写成 [Attached file: 路径]；
-//   - 以 @ 开头：引用主机上本来就有的路径，结尾带 / 的是文件夹，核心写成 [Attached file: @"路径"] 或 [Attached folder: @"路径"]。
+//   - 以 @ 开头：引用主机上本来就有的路径，结尾带 / 的是文件夹，核心写成 [Attached file: @路径] 或 [Attached folder: 路径]。
 
 // Reference 是引用主机上 path（已归一化的绝对路径）的附件说明。
 func Reference(path string, folder bool) string {
@@ -20,13 +20,13 @@ func Reference(path string, folder bool) string {
 }
 
 // NormalizePath 是用户输入的主机上的路径：去掉首尾空白，~ 换成家目录 home，按字面消掉 . 和 ..，去掉结尾的 /。
-// 不是绝对路径、带控制字符或双引号（写不进 @"…"）的返回 false。同 AttachedPaths.normalize。
+// 不是绝对路径或带控制字符的返回 false。同 AttachedPaths.normalize。
 func NormalizePath(raw, home string) (string, bool) {
 	text := strings.TrimSpace(raw)
 	if home != "" && (text == "~" || strings.HasPrefix(text, "~/")) {
 		text = strings.TrimRight(home, "/") + text[1:]
 	}
-	if !strings.HasPrefix(text, "/") || strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r == 0x7f || r == '"' }) {
+	if !strings.HasPrefix(text, "/") || strings.ContainsFunc(text, func(r rune) bool { return r < ' ' || r == 0x7f }) {
 		return "", false
 	}
 	var segments []string

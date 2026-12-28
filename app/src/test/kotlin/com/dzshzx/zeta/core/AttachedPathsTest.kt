@@ -49,7 +49,7 @@ class AttachedPathsTest {
         assertNull(AttachedPaths.normalize("relative/path"))
         assertNull(AttachedPaths.normalize("~/x"))
         assertNull(AttachedPaths.normalize("/.."))
-        assertNull(AttachedPaths.normalize("/a\"b"))
+        assertEquals("/a\"b", AttachedPaths.normalize("/a\"b"))
         assertNull(AttachedPaths.normalize("/a\nb"))
     }
 }

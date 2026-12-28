@@ -357,27 +357,20 @@ class ComposerDraftsTest {
     }
 
     @Test
-    fun imageFilesSendTheirDownscaledCopyWithTheOriginal() {
+    fun imageFilesSendOnlyUploadedPathsWithoutDownscaledDuplicate() {
         val draft = ComposerDraft()
         val shot = jpeg(0xFFFF0000.toInt())
-        val copy = jpeg(0xFF0000FF.toInt())
-        val pending = jpeg(0xFF00FF00.toInt())
         draft.attachments += shot
         draft.uploads += FileUpload("u1", "a.txt").also { it.path = "/tmp/a.txt" }
-        draft.uploads +=
-            FileUpload("u2", "IMG_1.jpg").also {
-                it.path = "/tmp/IMG_1.jpg"
-                it.inline = copy
-            }
-        draft.uploads += FileUpload("u3", "IMG_2.jpg").also { it.inline = pending }
+        draft.uploads += FileUpload("u2", "IMG_1.jpg").also { it.path = "/tmp/IMG_1.jpg" }
+        draft.uploads += FileUpload("u3", "IMG_2.jpg")
         val sent = draft.outgoingImages()
-        assertEquals(listOf(shot.base64, copy.base64), sent.map { it.base64 })
-        assertEquals(listOf(null, "/tmp/IMG_1.jpg"), sent.map { it.original })
+        assertEquals(listOf(shot.base64), sent.map { it.base64 })
         assertEquals(listOf("/tmp/a.txt", "/tmp/IMG_1.jpg"), draft.outgoingFiles())
     }
 
     @Test
-    fun puttingBackHangsDownscaledCopiesOnTheirFiles() {
+    fun puttingBackRestoresPairedImagesAsPathsAndKeepsStandaloneOnly() {
         val draft = ComposerDraft()
         val shot = jpeg(0xFFFF0000.toInt())
         val copy = jpeg(0xFF0000FF.toInt()).withOriginal("/tmp/IMG_1.jpg")
@@ -385,9 +378,11 @@ class ComposerDraftsTest {
         for (path in listOf("/tmp/a.txt", "/tmp/IMG_1.jpg")) {
             draft.uploads += FileUpload(path, path).also { it.path = path }
         }
-        assertEquals(listOf(shot, stray), draft.putBackImages(listOf(copy, shot, stray)))
-        assertSame(copy, draft.uploads[1].inline)
-        assertNull(draft.uploads[0].inline)
+        assertEquals(listOf(shot), draft.putBackImages(listOf(copy, shot, stray)))
+        assertEquals(
+            listOf("/tmp/a.txt", "/tmp/IMG_1.jpg", "/tmp/gone.jpg"),
+            draft.outgoingFiles(),
+        )
     }
 
     @Test

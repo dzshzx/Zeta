@@ -43,16 +43,24 @@ var imageHTTP = &http.Client{Timeout: imageTimeout}
 // http、https 的网址从本机下载（超过 maxDownload 的不要）；其余是设备 backend 上的路径，经核心的 images.file 读取，
 // 读取失败且 conv 非空时，在对话主列表或 subagentID 对应的子代理列表里找最近一次 ReadFrom 同路径的工具图回退。
 func (h *Hub) MarkdownImageLoader(backend string, conv *chat.Conversation, subagentID string) func(url string) ([]byte, error) {
+	load := h.FileImageLoader(backend, conv, subagentID)
+	return func(url string) ([]byte, error) {
+		return load(url, 0, 0)
+	}
+}
+
+// FileImageLoader 同 MarkdownImageLoader，并支持向核心 images.file 传递缩略图尺寸上限 maxEdge 与短边下限 minEdge。
+func (h *Hub) FileImageLoader(backend string, conv *chat.Conversation, subagentID string) func(url string, maxEdge, minEdge int) ([]byte, error) {
 	core := h.bulkCall(backend)
 	x, _ := h.Host(backend)
 	home := x.Home
-	return func(url string) ([]byte, error) {
+	return func(url string, maxEdge, minEdge int) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), imageTimeout)
 		defer cancel()
 		if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
 			return download(ctx, url)
 		}
-		data, err := imageData(core.FileImage(ctx, url))
+		data, err := imageData(core.FileImageThumbnail(ctx, url, maxEdge, minEdge))
 		if err == nil || conv == nil {
 			return data, err
 		}

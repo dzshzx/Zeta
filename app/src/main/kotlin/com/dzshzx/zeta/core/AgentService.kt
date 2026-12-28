@@ -17,7 +17,6 @@ import android.os.IBinder
 import android.os.PowerManager
 import com.dzshzx.zeta.R
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.phone.ScreenCapture
 import com.dzshzx.zeta.ui.MainActivity
 
 internal object Notifier {
@@ -230,14 +229,6 @@ class AgentService : Service() {
             }
             return START_NOT_STICKY
         }
-        if (intent?.action == ACTION_CAPTURE) {
-            ScreenCapture.start(this)
-            if (published?.active != true) {
-                if (instance === this) instance = null
-                stopSelf(startId)
-            }
-            return START_NOT_STICKY
-        }
         starting = false
         val state =
             published
@@ -408,22 +399,6 @@ class AgentService : Service() {
                     .build(),
             )
         }
-        val capture =
-            PendingIntent.getService(
-                this,
-                2,
-                Intent(this, AgentService::class.java).setAction(ACTION_CAPTURE),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
-        builder.addAction(
-            Notification.Action.Builder(
-                    Icon.createWithResource(this, R.drawable.ic_tile_capture),
-                    Strings.coreStatusCapture(),
-                    capture,
-                )
-                .setAuthenticationRequired(true)
-                .build(),
-        )
         return builder.build()
     }
 
@@ -446,7 +421,6 @@ class AgentService : Service() {
 
     companion object {
         private val ACTION_STOP = AppVariant.current.action("STOP")
-        private val ACTION_CAPTURE = AppVariant.current.action("CAPTURE")
 
         private var instance: AgentService? = null
 

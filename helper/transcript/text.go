@@ -120,7 +120,7 @@ const (
 )
 
 // WithAttachedFiles 是发给 CLI 的消息文字：files 写成开头的附件行，空一行再接 text。
-// 复制进来的文件写它的路径；引用的路径以 @ 开头（文件夹以 / 结尾），写成 @"路径"，供 CLI 照它读文件或列目录。
+// 复制进来的文件写 [Attached file: 路径]；引用的文件写 [Attached file: @路径]；文件夹写 [Attached folder: 路径]。
 func WithAttachedFiles(text string, files []string) string {
 	if len(files) == 0 {
 		return text
@@ -136,9 +136,9 @@ func WithAttachedFiles(text string, files []string) string {
 			if dir == "" {
 				dir = "/"
 			}
-			headers[i] = folderPrefix + `@"` + dir + `"]`
+			headers[i] = folderPrefix + dir + "]"
 		default:
-			headers[i] = filePrefix + `@"` + ref + `"]`
+			headers[i] = filePrefix + "@" + ref + "]"
 		}
 	}
 	out := strings.Join(headers, "\n")
@@ -160,6 +160,7 @@ func splitAttachedFiles(text string) ([]string, string) {
 			break
 		}
 		files = append(files, f)
+		lines[0] = ""
 		lines = lines[1:]
 	}
 	return files, strings.TrimSpace(strings.Join(lines, "\n"))
@@ -179,15 +180,27 @@ func attachedHeader(line string) (string, bool) {
 		return "", false
 	}
 	if quoted, ok := strings.CutPrefix(body, `@"`); ok && len(quoted) > 1 && strings.HasSuffix(quoted, `"`) {
-		path := strings.TrimSuffix(quoted, `"`)
-		if strings.HasPrefix(path, "/") {
+		p := strings.TrimSuffix(quoted, `"`)
+		if strings.HasPrefix(p, "/") {
 			if folder {
-				return "@" + strings.TrimRight(path, "/") + "/", true
+				return "@" + strings.TrimRight(p, "/") + "/", true
 			}
-			return "@" + path, true
+			return "@" + p, true
 		}
 	}
-	if folder || body == "" {
+	if folder {
+		if !strings.HasPrefix(body, "/") {
+			return "", false
+		}
+		return "@" + strings.TrimRight(body, "/") + "/", true
+	}
+	if ref, ok := strings.CutPrefix(body, "@"); ok {
+		if strings.HasPrefix(ref, "/") {
+			return "@" + ref, true
+		}
+		return "", false
+	}
+	if body == "" {
 		return "", false
 	}
 	return body, true
@@ -195,7 +208,7 @@ func attachedHeader(line string) (string, bool) {
 
 var imageSuffixes = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true, ".avif": true}
 
-// IsImageFile：附件说明 entry 是复制进来的图片文件（引用的路径不算：客户端只给复制进来的图片做缩小图）。
+// IsImageFile：附件说明 entry 是传到主机上的图片文件（@ 开头的引用路径不算）。
 func IsImageFile(entry string) bool {
 	return !strings.HasPrefix(entry, "@") && hasImageSuffix(entry)
 }
@@ -204,8 +217,16 @@ func hasImageSuffix(name string) bool {
 	return imageSuffixes[strings.ToLower(path.Ext(name))]
 }
 
-// PairOriginals 给会话记录里的一条用户消息补上图和原文件的对应（Image.Original）：发的时候核心把图片文件的缩小图
-// 排在别的图后面、和附件行同序（见 conv 的 orderImages），所以末尾那几张就是。图比图片文件少时对不上，不补。
+func isHeicOrAvif(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".heic", ".heif", ".avif":
+		return true
+	}
+	return false
+}
+
+// PairOriginals 给会话记录里的一条用户消息补上图和原文件的对应（Image.Original）：
+// 图与图片文件数相等或多于图片文件时，按末尾同序对上；不足时不改原切片。
 func PairOriginals(images []Image, files []string) {
 	var originals []string
 	for _, f := range files {
@@ -220,4 +241,66 @@ func PairOriginals(images []Image, files []string) {
 	for i, f := range originals {
 		images[own+i].Original = f
 	}
+}
+
+// ReconcileUserImages 在会话历史回放时对齐用户消息的图片项与上传的图片文件路径：
+//   - 记录里已有等量/更多会话图时按末尾同序补 Original；
+//   - 部分图片未被引擎内联（如 Codex 跳过 .heic/.avif 或超大文件）或全为纯路径发图时，
+//     按原文件顺序补齐 Kind="file" 图片项，保证气泡缩略图与看大图全组可翻且不与文件卡片重复。
+func ReconcileUserImages(images []Image, files []string) []Image {
+	var originals []string
+	for _, f := range files {
+		if IsImageFile(f) {
+			originals = append(originals, f)
+		}
+	}
+	if len(originals) == 0 {
+		return images
+	}
+	if len(images) >= len(originals) {
+		out := append([]Image(nil), images...)
+		PairOriginals(out, files)
+		return out
+	}
+	if len(images) == 0 {
+		out := make([]Image, len(originals))
+		for i, f := range originals {
+			out[i] = Image{Kind: "file", Path: f, Original: f}
+		}
+		return out
+	}
+	var decodable []string
+	for _, f := range originals {
+		if !isHeicOrAvif(f) {
+			decodable = append(decodable, f)
+		}
+	}
+	if len(decodable) > 0 && len(images) >= len(decodable) {
+		own := len(images) - len(decodable)
+		out := make([]Image, 0, own+len(originals))
+		out = append(out, images[:own]...)
+		idx := own
+		for _, f := range originals {
+			if isHeicOrAvif(f) {
+				out = append(out, Image{Kind: "file", Path: f, Original: f})
+			} else {
+				im := images[idx]
+				im.Original = f
+				out = append(out, im)
+				idx++
+			}
+		}
+		return out
+	}
+	out := make([]Image, 0, len(originals))
+	for i, f := range originals {
+		if i < len(images) {
+			im := images[i]
+			im.Original = f
+			out = append(out, im)
+		} else {
+			out = append(out, Image{Kind: "file", Path: f, Original: f})
+		}
+	}
+	return out
 }

@@ -108,11 +108,17 @@ data class SessionImage(
 }
 
 /**
- * 主机上的一个图片文件（回答里用 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。 由核心给的文件信息（修改时刻是纳秒）自己拼时与核心的
- * `sessionproto.FormatFileVersion` 同格式，同一张图在回答里和文件预览里共用一份缓存。
+ * 主机上的一个图片文件（用户单轨上传或回答里 Markdown 引用的）；[version] 为核心采集的修改时刻与大小版本，文件覆写后用于刷新缓存。
+ * 由核心给的文件信息（修改时刻是纳秒）自己拼时与核心的 `sessionproto.FormatFileVersion` 同格式，同一张图在回答里和文件预览里共用一份缓存。
  */
 @Immutable
-data class FileImage(val path: String, val version: String = "") : ImageRef {
+data class FileImage(
+    val path: String,
+    val version: String = "",
+    override val original: String? = null,
+    val maxEdge: Int = 0,
+    val minEdge: Int = 0,
+) : ImageRef {
     constructor(
         path: String,
         mtimeNano: Long,
@@ -120,7 +126,15 @@ data class FileImage(val path: String, val version: String = "") : ImageRef {
     ) : this(path, "${mtimeNano.toString(36)}-${size.toString(36)}")
 
     override val key: String
-        get() = if (version.isNotEmpty()) "f:$path@$version" else "f:$path"
+        get() {
+            val base = if (version.isNotEmpty()) "f:$path@$version" else "f:$path"
+            return when {
+                minEdge > 0 && maxEdge > 0 -> "$base@min$minEdge-max$maxEdge"
+                minEdge > 0 -> "$base@min$minEdge"
+                maxEdge > 0 -> "$base@$maxEdge"
+                else -> base
+            }
+        }
 }
 
 /**

@@ -461,21 +461,34 @@ type Image struct {
 	MinEdge int `json:"min_edge,omitempty"`
 }
 
-// Thumbnail 是这张会话记录里的图最长边不超过 maxEdge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
+// Thumbnail 是这张会话或主机图片最长边不超过 maxEdge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
 func (im Image) Thumbnail(maxEdge int) Image {
-	if im.Kind == Session {
+	if im.Kind == Session || im.Kind == File {
 		im.MaxEdge = maxEdge
 	}
 	return im
 }
 
-// ThumbnailMinEdge 是这张会话记录里的图短边不少于 minEdge、最长边不超过 maxEdge 像素的缩略图（别的种类原样）。
+// ThumbnailMinEdge 是这张会话或主机图片短边不少于 minEdge、最长边不超过 maxEdge 像素的缩略图（别的种类原样）。
 func (im Image) ThumbnailMinEdge(minEdge, maxEdge int) Image {
-	if im.Kind == Session {
+	if im.Kind == Session || im.Kind == File {
 		im.MinEdge = minEdge
 		im.MaxEdge = maxEdge
 	}
 	return im
+}
+
+func appendThumbEdgeKey(base string, minEdge, maxEdge int) string {
+	if minEdge > 0 {
+		if maxEdge > 0 {
+			return base + "@min" + strconv.Itoa(minEdge) + "-max" + strconv.Itoa(maxEdge)
+		}
+		return base + "@min" + strconv.Itoa(minEdge)
+	}
+	if maxEdge > 0 {
+		return base + "@" + strconv.Itoa(maxEdge)
+	}
+	return base
 }
 
 // CacheKey 是认这张图的键：同一张图在列表里出现几次、条目被整份换掉，都只取一次；
@@ -485,10 +498,11 @@ func (im Image) CacheKey() string {
 	case Inline:
 		return "inline:" + im.Key
 	case File:
+		base := "file:" + im.Path
 		if im.Version != "" {
-			return "file:" + im.Path + "@" + im.Version
+			base += "@" + im.Version
 		}
-		return "file:" + im.Path
+		return appendThumbEdgeKey(base, im.MinEdge, im.MaxEdge)
 	case Remote:
 		return "remote:" + im.URL
 	case Linked:
@@ -497,17 +511,7 @@ func (im Image) CacheKey() string {
 		}
 		return "linked:" + im.URL
 	}
-	base := "session:" + im.File + "#" + im.Ref
-	if im.MinEdge > 0 {
-		if im.MaxEdge > 0 {
-			return base + "@min" + strconv.Itoa(im.MinEdge) + "-max" + strconv.Itoa(im.MaxEdge)
-		}
-		return base + "@min" + strconv.Itoa(im.MinEdge)
-	}
-	if im.MaxEdge > 0 {
-		return base + "@" + strconv.Itoa(im.MaxEdge)
-	}
-	return base
+	return appendThumbEdgeKey("session:"+im.File+"#"+im.Ref, im.MinEdge, im.MaxEdge)
 }
 
 // Remote：网络上的图（remote，或 linked 的 http、https 网址）。取它会把这台设备的 IP 交给对方服务器，显示前先等用户点一下。

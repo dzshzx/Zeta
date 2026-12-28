@@ -713,7 +713,7 @@ internal class PrivilegedDaemonClient(
                 primarySlot.call(
                     lane = PrivilegedDaemon.LANE_RPC,
                     command = "capture_display $displayId $maxEdge $quality $secureFlag $gridFlag",
-                    timeoutMs = ScreenCapture.CAPTURE_DISPLAY_TIMEOUT_MS,
+                    timeoutMs = 4_000L,
                     idempotent = true,
                 )
         ) {

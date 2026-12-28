@@ -35,6 +35,8 @@ type OneShotParams struct {
 	DirsOnly bool                `json:"dirs_only"`
 	Bytes    int64               `json:"bytes"`
 	Redact   bool                `json:"redact"`
+	MaxEdge  int                 `json:"max_edge,omitempty"`
+	MinEdge  int                 `json:"min_edge,omitempty"`
 	lang     string
 }
 
@@ -165,7 +167,11 @@ func fileImageMethod(_ context.Context, e *harness.Env, p OneShotParams) (any, e
 	if p.Path == "" {
 		return nil, ErrBadRequest
 	}
-	return files.FileImage(e.ExpandUser, p.Path)
+	img, err := files.FileImage(e.ExpandUser, p.Path)
+	if err != nil {
+		return nil, err
+	}
+	return files.Thumbnail(img, p.MaxEdge, p.MinEdge), nil
 }
 
 func systemCPUMethod(_ context.Context, _ *harness.Env, _ OneShotParams) (any, error) {

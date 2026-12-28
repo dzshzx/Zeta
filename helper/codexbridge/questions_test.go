@@ -14,9 +14,9 @@ import (
 func TestAsyncQuestionReplyIsOnlyText(t *testing.T) {
 	b := bridge{skillByName: map[string]codexSkill{"reviewer": {Name: "reviewer", Path: "/skills/reviewer/SKILL.md"}}}
 	reply := codexitem.EncodeReplies([]codexitem.QuestionReply{{ID: "q1", Question: "选择 $reviewer 吗？", Answer: "先不用"}})
-	inputs, err := b.buildUserInputs([]bridgeproto.ContentBlock{{Type: "text", Text: reply}}, nil)
-	if err != nil || len(inputs) != 1 || inputs[0]["text"] != reply {
-		t.Fatalf("回答触发了技能：%v %v", inputs, err)
+	inputs := b.buildUserInputs([]bridgeproto.ContentBlock{{Type: "text", Text: reply}}, nil)
+	if len(inputs) != 1 || inputs[0]["text"] != reply {
+		t.Fatalf("回答触发了技能：%v", inputs)
 	}
 }
 

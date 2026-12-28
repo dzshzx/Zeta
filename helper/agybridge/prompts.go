@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -204,7 +206,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		return
 	}
 
-	if !asked && ((allowAll && !isUserDecisionTool(toolName)) || matchesParsedPermRules(toolName, &inCache, b.allowedTools)) {
+	if !asked && ((allowAll && !isUserDecisionTool(toolName)) || matchesParsedPermRules(toolName, &inCache, b.allowedTools) || b.isUploadedFilesCacheRead(toolName, &inCache)) {
 		if allowID := pickPermOption(p.Options, "allow_once", "allow_always"); allowID != "" {
 			_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allowID}})
 			return
@@ -742,6 +744,41 @@ func extractCommandInput(input map[string]any) string {
 
 func extractPathInput(input map[string]any) string {
 	return firstMetaString(input, "Path", "TargetFile", "AbsolutePath", "File", "file_path", "path", "DirectoryPath", "SearchPath", "SearchDirectory")
+}
+
+// isUploadedFilesCacheRead 判断是否为针对 ~/.cache/<ZETA_NAME>/files/ 下已上传附件的只读读取，
+// 同时校验真实路径防止通过目录内软链逃逸读取外部敏感文件。
+func (b *bridge) isUploadedFilesCacheRead(toolName string, inCache *lazyPermInput) bool {
+	if !isReadFileTool(toolName) || isWriteFileTool(toolName) || b.home == "" {
+		return false
+	}
+	target := strings.TrimSpace(extractPathInput(inCache.get()))
+	if target == "" {
+		return false
+	}
+	if strings.HasPrefix(target, "~/") {
+		target = filepath.Join(b.home, target[2:])
+	}
+	if !filepath.IsAbs(target) {
+		return false
+	}
+	root := filepath.Clean(filepath.Join(b.home, ".cache", cmp.Or(os.Getenv("ZETA_NAME"), "zeta"), "files"))
+	cleanTarget := filepath.Clean(target)
+	withinRoot := func(base, p string) bool {
+		return p == base || strings.HasPrefix(p, base+string(filepath.Separator))
+	}
+	if !withinRoot(root, cleanTarget) {
+		return false
+	}
+	realRoot := root
+	if resolvedRoot, err := filepath.EvalSymlinks(root); err == nil {
+		realRoot = filepath.Clean(resolvedRoot)
+	}
+	realTarget, err := filepath.EvalSymlinks(cleanTarget)
+	if err != nil {
+		return false
+	}
+	return withinRoot(realRoot, filepath.Clean(realTarget))
 }
 
 func extractURLInput(input map[string]any) string {

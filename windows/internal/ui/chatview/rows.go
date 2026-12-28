@@ -16,6 +16,12 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 )
 
+// userBubbleThumbMinEdge / userBubbleThumbMaxEdge 是已发用户气泡小方图的缩略图请求边界（覆盖 148dp 单图在 300% DPI 下的清晰度）。
+const (
+	userBubbleThumbMinEdge = 444
+	userBubbleThumbMaxEdge = 1332
+)
+
 func (ch *Chat) userMessage(it items.Item, row int) {
 	shown := it.Images[:min(len(it.Images), 4)]
 	ui.Column().Style(s.Width(s.Fill), s.Align(s.End), s.Gap(6), s.Padding(16, 0, 24, 0)).Children(func() {
@@ -27,14 +33,25 @@ func (ch *Chat) userMessage(it items.Item, row int) {
 			// 窗口窄得排不下时折行，不伸出聊天区
 			ui.Row().Style(s.Gap(6), s.Wrap(true), s.Justify(s.End), s.MaxWidth(s.Percent(100))).Children(func() {
 				for k, im := range shown {
-					ch.opensImage(ui.Box().Key(k), it.Images, k).Children(func() { ch.thumbnail(im, size) })
+					thumb := im
+					if im.Kind == items.File {
+						thumb = im.ThumbnailMinEdge(userBubbleThumbMinEdge, userBubbleThumbMaxEdge)
+					}
+					ch.opensShown(ui.Box().Key(k), it.Images, k, thumb, im.Original).Children(func() { ch.thumbnail(thumb, size) })
 				}
 			})
 		}
 		for _, f := range it.Files {
-			if !slices.ContainsFunc(it.Images, func(im items.Image) bool { return im.Original == f }) {
-				fileChip(f)
+			if slices.ContainsFunc(it.Images, func(im items.Image) bool { return im.Original == f }) {
+				continue
 			}
+			var onClick func()
+			if !strings.HasSuffix(f, "/") && ch.OnOpenFile != nil {
+				openFile := ch.OnOpenFile
+				target := strings.TrimPrefix(f, "@")
+				onClick = func() { openFile(target) }
+			}
+			fileChip(f, onClick)
 		}
 		if it.Text == "" {
 			return
@@ -44,8 +61,8 @@ func (ch *Chat) userMessage(it items.Item, row int) {
 }
 
 // fileChip 是消息附带的一个路径：图标加名字。写法见 Kotlin 的 AttachedPaths：「@路径」是引用，「@路径/」是文件夹，
-// 别的是传上去的附件。
-func fileChip(entry string) {
+// 别的是传上去的附件。onClick 非空时左键可打开同组大图或文件预览。
+func fileChip(entry string, onClick func()) {
 	k := widget.Of()
 	folder := strings.HasPrefix(entry, "@") && strings.HasSuffix(entry, "/")
 	path := strings.TrimPrefix(entry, "@")
@@ -57,14 +74,18 @@ func fileChip(entry string) {
 	if !folder {
 		ic = FileIcon(name)
 	}
-	widget.FileChipSurface(k).Paint(ui.Row()).Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.MaxWidth(320)).
+	chip := widget.FileChipSurface(k).Paint(ui.Row()).Style(s.Gap(6), s.Align(s.Center), s.Padding(6, 10), s.MaxWidth(320)).
 		Tooltip(path).ContextMenu(func(m *ui.Menu) {
 		if folder {
 			CopyFilePathItem(m, path)
 		} else {
 			CopyFilePathAndNameItems(m, path)
 		}
-	}).Children(func() {
+	})
+	if onClick != nil {
+		chip.Style(widget.PointerCursor()).Role(ui.RoleButton).Label(name).OnClick(viewstate.Action(onClick))
+	}
+	chip.Children(func() {
 		widget.FileChipIcon(ic, k.Secondary)
 		widget.FileChipName(name).Style(s.Shrink(1))
 	})

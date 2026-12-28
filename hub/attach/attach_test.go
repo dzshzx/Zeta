@@ -1,62 +1,6 @@
 package attach
 
-import (
-	"bytes"
-	"image"
-	"image/color"
-	"image/jpeg"
-	"image/png"
-	"testing"
-)
-
-func pngOf(t *testing.T, w, h int, fill color.Color) []byte {
-	t.Helper()
-	img := image.NewNRGBA(image.Rect(0, 0, w, h))
-	for y := range h {
-		for x := range w {
-			img.Set(x, y, fill)
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		t.Fatal(err)
-	}
-	return buf.Bytes()
-}
-
-func TestEncodeImageScalesToMaxEdge(t *testing.T) {
-	im, err := EncodeImage(pngOf(t, 3136, 1000, color.NRGBA{R: 200, A: 255}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if im.MediaType != "image/jpeg" {
-		t.Errorf("MediaType = %q", im.MediaType)
-	}
-	cfg, err := jpeg.DecodeConfig(bytes.NewReader(im.Data))
-	if err != nil || cfg.Width != MaxEdge || cfg.Height != 500 {
-		t.Errorf("缩成了 %dx%d（%v），应是 %dx500", cfg.Width, cfg.Height, err, MaxEdge)
-	}
-}
-
-func TestEncodeImageFlattensTransparencyOnWhite(t *testing.T) {
-	im, err := EncodeImage(pngOf(t, 10, 10, color.NRGBA{}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	img, err := jpeg.Decode(bytes.NewReader(im.Data))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r, g, b, _ := img.At(5, 5).RGBA(); r>>8 < 250 || g>>8 < 250 || b>>8 < 250 {
-		t.Errorf("透明的地方是 %d,%d,%d，应铺白", r>>8, g>>8, b>>8)
-	}
-}
-
-func TestEncodeImageRejectsOtherFiles(t *testing.T) {
-	if _, err := EncodeImage([]byte("%PDF-1.7")); err != ErrNotImage {
-		t.Errorf("err = %v, want ErrNotImage", err)
-	}
-}
+import "testing"
 
 func TestFitWithin(t *testing.T) {
 	for _, c := range []struct{ w, h, edge, ww, wh int }{
