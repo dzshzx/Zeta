@@ -476,3 +476,137 @@ func TestPhoneHubGoneCancelsDispatchingWaiter(t *testing.T) {
 		t.Fatalf("已取消的 waiter 不应写入 pending，实际=%d", pendingN)
 	}
 }
+
+func TestPhoneHubDispatchingTransfersToPendingAtomically(t *testing.T) {
+	secondEntered := make(chan struct{}, 1)
+	releaseSecond := make(chan struct{})
+	var closeOnce sync.Once
+	unblock := func() { closeOnce.Do(func() { close(releaseSecond) }) }
+	t.Cleanup(unblock)
+
+	var blockSecond atomic.Bool
+	hub := New(Options{
+		ZetaName: "zeta",
+		Lookup: func(hostKey string, _ int) (conv.PhoneBinding, bool) {
+			if blockSecond.Load() && hostKey == "hk-second" {
+				select {
+				case secondEntered <- struct{}{}:
+				default:
+				}
+				<-releaseSecond
+			}
+			return conv.PhoneBinding{}, false
+		},
+		WakeConfig: func() WakeConfig {
+			return WakeConfig{Command: "noop", TimeoutSeconds: 10}
+		},
+		WakeRunner: func(context.Context, string, []string) error { return nil },
+	})
+	var mux core.Mux
+	mux.Handle("phone.", hub)
+	p, _, _ := startTestCore(t, &mux, time.Minute)
+
+	caller1 := dialTestCore(t, p)
+	caller2 := dialTestCore(t, p)
+
+	caller1.send(t, map[string]any{
+		"id":        "c1",
+		"method":    "phone.call",
+		"device_id": "Phone-A",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": "screen"}},
+	})
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		hub.mu.Lock()
+		n := len(hub.waiters)
+		hub.mu.Unlock()
+		if n == 1 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	caller2.send(t, map[string]any{
+		"id":        "c2",
+		"method":    "phone.call",
+		"device_id": "Phone-A",
+		"host":      "zeta/hk-second",
+		"message":   map[string]any{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": map[string]any{"name": "tap"}},
+	})
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		hub.mu.Lock()
+		n := len(hub.waiters)
+		hub.mu.Unlock()
+		if n == 2 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	hub.mu.Lock()
+	enqueued := len(hub.waiters)
+	hub.mu.Unlock()
+	if enqueued != 2 {
+		t.Fatalf("期望两条 waiter 均入队，实际=%d", enqueued)
+	}
+
+	blockSecond.Store(true)
+	prov := dialTestCore(t, p)
+	prov.send(t, map[string]any{"id": "rp", "method": "phone.register", "device_id": "Phone-A", "tools": []any{}})
+	if ok, _ := prov.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("register Phone-A failed")
+	}
+
+	push1 := prov.readMap(t)
+	if push1["type"] != "phone.call" {
+		t.Fatalf("期望第一条 phone.call 转发，实际=%v", push1)
+	}
+	select {
+	case <-secondEntered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("第二条 waiter 未进入 Lookup")
+	}
+
+	// 第一条 waiter 已原子移交至 pending，dispatching 必须只剩尚未移交的第二条（1 而非 2）。
+	hub.mu.Lock()
+	gotDispatching := hub.dispatching
+	gotPending := len(hub.pending)
+	hub.mu.Unlock()
+	if gotDispatching != 1 || gotPending != 1 {
+		t.Fatalf("第一条移交后 dispatching=%d pending=%d, want 1, 1", gotDispatching, gotPending)
+	}
+
+	unblock()
+	push2 := prov.readMap(t)
+	if push2["type"] != "phone.call" {
+		t.Fatalf("期望第二条 phone.call 转发，实际=%v", push2)
+	}
+	// 第二条也已推给提供端，此时在提供端回包前 dispatching 必须已归零，确保回包完成后 Idle() 无竞态。
+	hub.mu.Lock()
+	gotDispatching = hub.dispatching
+	gotPending = len(hub.pending)
+	hub.mu.Unlock()
+	if gotDispatching != 0 || gotPending != 2 {
+		t.Fatalf("第二条移交后 dispatching=%d pending=%d, want 0, 2", gotDispatching, gotPending)
+	}
+
+	for i, push := range []map[string]any{push1, push2} {
+		prov.send(t, map[string]any{
+			"id":         "reply-" + push["request_id"].(string),
+			"method":     "phone.reply",
+			"request_id": push["request_id"],
+			"response":   map[string]any{"jsonrpc": "2.0", "id": i + 1, "result": map[string]any{"ok": true}},
+		})
+		if ok, _ := prov.readMap(t)["ok"].(bool); !ok {
+			t.Fatal("phone.reply failed")
+		}
+	}
+	if ok, _ := caller1.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("caller1 reply failed")
+	}
+	if ok, _ := caller2.readMap(t)["ok"].(bool); !ok {
+		t.Fatal("caller2 reply failed")
+	}
+	if !hub.Idle() {
+		t.Fatal("两条转发均完成回包后 Idle() 必须立即为 true")
+	}
+}

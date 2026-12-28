@@ -59,6 +59,7 @@ type wakeWaiter struct {
 	message      json.RawMessage
 	timer        *time.Timer
 	canceled     bool
+	inDispatch   bool
 }
 
 type wakeFlight struct {
@@ -310,8 +311,8 @@ func (h *Hub) dispatchWaitersAsync(waiters []*wakeWaiter) {
 			h.mu.Lock()
 			for _, w := range waiters {
 				delete(h.dispatchingWaiters, w)
+				h.finishDispatchLocked(w)
 			}
-			h.dispatching -= len(waiters)
 			h.mu.Unlock()
 		}()
 		for _, w := range waiters {
@@ -319,6 +320,7 @@ func (h *Hub) dispatchWaitersAsync(waiters []*wakeWaiter) {
 			h.mu.Lock()
 			canceled := w.canceled
 			delete(h.dispatchingWaiters, w)
+			h.finishDispatchLocked(w)
 			h.mu.Unlock()
 			if canceled {
 				continue

@@ -581,6 +581,7 @@ func (h *Hub) handleRunGUITask(
 	}
 	h.guiTasks[taskID] = task
 	h.guiWG.Add(1)
+	h.finishDispatchLocked(waiter)
 	h.mu.Unlock()
 
 	go h.runGUITask(task)

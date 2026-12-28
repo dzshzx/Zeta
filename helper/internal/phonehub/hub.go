@@ -310,6 +310,14 @@ func (h *Hub) clearWaiterLocked(w *wakeWaiter) {
 	}
 }
 
+func (h *Hub) finishDispatchLocked(w *wakeWaiter) {
+	if w == nil || !w.inDispatch {
+		return
+	}
+	w.inDispatch = false
+	h.dispatching--
+}
+
 func (h *Hub) clearWaiter(w *wakeWaiter) {
 	if w == nil {
 		return
@@ -607,6 +615,7 @@ func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any
 	if len(matchedWaiters) > 0 {
 		h.dispatching += len(matchedWaiters)
 		for _, w := range matchedWaiters {
+			w.inDispatch = true
 			h.dispatchingWaiters[w] = struct{}{}
 		}
 	}
@@ -1066,6 +1075,7 @@ func (h *Hub) dispatchCallForWaiter(c *core.Client, replyID json.RawMessage, hos
 		h.externalGUICalls[extGUISlotKey]++
 	}
 	h.pending[reqID] = call
+	h.finishDispatchLocked(waiter)
 	h.mu.Unlock()
 
 	push := call.pushBase("phone.call")

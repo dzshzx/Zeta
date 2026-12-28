@@ -7,12 +7,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -38,7 +40,7 @@ const artifactPlan = "# 产物页改版\n\n产物入口收进顶栏的对话菜�
 func (f *chatFixture) openArtifactsPage(t *testing.T) {
 	t.Helper()
 	f.newChat(t)
-	shot := picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	shot := picture(160, 100, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
 	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
 		return hubtest.PNG(shot)
 	})
@@ -57,7 +59,11 @@ func (f *chatFixture) openArtifactsPage(t *testing.T) {
 	f.push(artifactsStateJSON)
 	f.click(t, "对话操作")
 	f.clickMenuItem(t, "产物（6）")
-	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "mockup_android.png") })
+	// 等两张异步缩略图都解码并完成折行排版，避免后续滚到底部后缩略图才落位把底部文件标签顶出视口。
+	waitFor(t, f, func() bool {
+		return slices.Contains(f.tt.Texts(), "mockup_android.png") && len(uitest.ImageBounds(f.tt)) == 2
+	})
+	f.tt.Frame()
 }
 
 func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
@@ -243,18 +249,25 @@ func TestArtifactGroupsFollowCore(t *testing.T) {
 func TestArtifactsImageRequestsMinAndMaxEdgeOnce(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	shot := picture(600, 1300, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	shot := picture(60, 130, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
 	type req struct{ min, max any }
+	var mu sync.Mutex
 	got := map[string][]req{}
 	f.devices.Handle("sessions.image", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		mu.Lock()
 		got[c.Str("ref")] = append(got[c.Str("ref")], req{c.Params["min_edge"], c.Params["max_edge"]})
+		mu.Unlock()
 		return hubtest.PNG(shot)
 	})
 	f.push(artifactsStateJSON)
 	f.click(t, "对话操作")
 	f.clickMenuItem(t, "产物（6）")
-	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "mockup_android.png") })
+	waitFor(t, f, func() bool {
+		return slices.Contains(f.tt.Texts(), "mockup_android.png") && len(uitest.ImageBounds(f.tt)) == 2
+	})
 	f.tt.Frame()
+	mu.Lock()
+	defer mu.Unlock()
 	for _, ref := range []string{"agy-artifact:mockup_android.png", "agy-artifact:mockup_windows.png"} {
 		reqs := got[ref]
 		if len(reqs) != 1 || reqs[0] != (req{min: 600, max: 1800}) {
