@@ -1,11 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -36,7 +31,6 @@ import com.dzshzx.zeta.ui.components.FloatingBarVisibility
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
@@ -147,15 +141,9 @@ private fun RowScope.QueueStripHeader(
     onRemove: (ConvMessage) -> Unit,
 ) {
     QueueTitle(count, steering, expanded, onToggle)
-    AnimatedContent(
+    DockHeaderAnimatedContent(
         targetState = expanded,
-        transitionSpec = {
-            (fadeIn(ZetaMotion.EffectsFast) togetherWith fadeOut(ZetaMotion.EffectsFast)).using(
-                SizeTransform(clip = false),
-            )
-        },
         label = "queue-strip-header",
-        modifier = Modifier.weight(1f),
     ) { isExpanded ->
         Row(
             modifier = Modifier.fillMaxWidth(),

@@ -11,6 +11,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,6 +25,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.TaskKind
@@ -162,55 +165,85 @@ internal fun ComposerStatusLane(
             if (inCrewMode && shownCrew != null) {
                 val isSwarm = shownCrew.crew != null
                 val firstRunId = shownCrew.runs.firstOrNull()?.id
-                var expanded by
-                    rememberSaveable(conversation.key, isSwarm, firstRunId) {
-                        mutableStateOf(false)
-                    }
-                CollapseOnTick(collapsePanelsTick) { expanded = false }
-                val expandState =
-                    rememberExpandState(expanded, conversation.key, isSwarm, firstRunId)
-                val settledCollapsed = expandState.isSettledCollapsed
-                val activeSummary = if (laneVisible) summary else shownSummary
-                val liveTodoSnapshot =
-                    activeSummary.todos?.let {
-                        TodoBadgeSnapshot(it, activeSummary.todoPosition, activeSummary.todoSummary)
-                    }
-                val retainedTodo = rememberRetained(liveTodoSnapshot)
-                val liveAgents = activeSummary.agents
-                val retainedAgents = rememberRetained(liveAgents)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    CrewDock(
-                        content = shownCrew,
-                        expanded = expanded,
-                        onToggle = {
-                            if (!expanded) onBeforeExpandPanel?.invoke()
-                            expanded = !expanded
-                        },
-                        modifier = Modifier.weight(1f),
-                        expandState = expandState,
-                    )
-                    InlineTrailingVisibility(
-                        visible = settledCollapsed && liveTodoSnapshot != null,
-                        scale = true,
-                        label = "crew-todo-badge",
-                    ) {
-                        retainedTodo?.let { snap ->
-                            Box(Modifier.padding(start = ZetaSpacing.Sm)) {
-                                TodoBadge(snap.todos, snap.position, snap.summary, openTodos)
-                            }
+                key(conversation.key, isSwarm, firstRunId) {
+                    var expanded by
+                        rememberSaveable(conversation.key, isSwarm, firstRunId) {
+                            mutableStateOf(false)
                         }
-                    }
-                    InlineTrailingVisibility(
-                        visible = settledCollapsed && liveAgents != null,
-                        scale = true,
-                        label = "crew-agent-badge",
-                    ) {
-                        retainedAgents?.let { agents ->
-                            Box(Modifier.padding(start = ZetaSpacing.Sm)) {
-                                AgentCountBadge(agents, openAgents, DockRowHeight)
+                    CollapseOnTick(collapsePanelsTick) { expanded = false }
+                    val expandState =
+                        rememberExpandState(expanded, conversation.key, isSwarm, firstRunId)
+                    val collapsed = !expanded
+                    val activeSummary = if (laneVisible) summary else shownSummary
+                    val liveTodoSnapshot =
+                        activeSummary.todos?.let {
+                            TodoBadgeSnapshot(
+                                it,
+                                activeSummary.todoPosition,
+                                activeSummary.todoSummary,
+                            )
+                        }
+                    val retainedTodo = rememberRetained(liveTodoSnapshot)
+                    val liveAgents = activeSummary.agents
+                    val retainedAgents = rememberRetained(liveAgents)
+                    val activeBadgeCount =
+                        (if (liveTodoSnapshot != null) 1 else 0) +
+                            (if (liveAgents != null) 1 else 0)
+                    val density = LocalDensity.current
+                    val badgeSize = scaledLaneBadgeSize(DockRowHeight)
+                    val singleBadgeSlotPx =
+                        with(density) { ZetaSpacing.Sm.roundToPx() + badgeSize.roundToPx() }
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val collapsedDockMaxWidthPx =
+                            if (!constraints.hasBoundedWidth) {
+                                Int.MAX_VALUE
+                            } else {
+                                (constraints.maxWidth - activeBadgeCount * singleBadgeSlotPx)
+                                    .coerceAtLeast(0)
+                            }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CrewDock(
+                                content = shownCrew,
+                                expanded = expanded,
+                                onToggle = {
+                                    if (!expanded) onBeforeExpandPanel?.invoke()
+                                    expanded = !expanded
+                                },
+                                modifier = Modifier.weight(1f).zIndex(1f),
+                                expandState = expandState,
+                                collapsedMaxWidthPx = collapsedDockMaxWidthPx,
+                            )
+                            InlineTrailingVisibility(
+                                visible = collapsed && liveTodoSnapshot != null,
+                                modifier = Modifier.align(Alignment.Bottom),
+                                scale = true,
+                                label = "crew-todo-badge",
+                            ) {
+                                retainedTodo?.let { snap ->
+                                    Box(Modifier.padding(start = ZetaSpacing.Sm)) {
+                                        TodoBadge(
+                                            snap.todos,
+                                            snap.position,
+                                            snap.summary,
+                                            openTodos,
+                                        )
+                                    }
+                                }
+                            }
+                            InlineTrailingVisibility(
+                                visible = collapsed && liveAgents != null,
+                                modifier = Modifier.align(Alignment.Bottom),
+                                scale = true,
+                                label = "crew-agent-badge",
+                            ) {
+                                retainedAgents?.let { agents ->
+                                    Box(Modifier.padding(start = ZetaSpacing.Sm)) {
+                                        AgentCountBadge(agents, openAgents, DockRowHeight)
+                                    }
+                                }
                             }
                         }
                     }
@@ -275,26 +308,28 @@ internal fun ComposerStatusLane(
                         StandaloneLaneMode.AgentDock -> {
                             val agents =
                                 rememberRetained(shownSummary.agents) ?: return@AnimatedContent
-                            var expanded by
-                                rememberSaveable(conversation.key) { mutableStateOf(false) }
-                            CollapseOnTick(collapsePanelsTick) { expanded = false }
-                            val expandState = rememberExpandState(expanded, conversation.key)
-                            AgentDock(
-                                summary = agents,
-                                expanded = expanded,
-                                onToggle = {
-                                    if (!expanded) onBeforeExpandPanel?.invoke()
-                                    expanded = !expanded
-                                },
-                                onAll = openAgents,
-                                modifier = Modifier.fillMaxWidth(),
-                                expandState = expandState,
-                            ) {
-                                val extra =
-                                    extraBackgroundTasks(conversation).filter {
-                                        it.kind == TaskKind.Agent
-                                    }
-                                agentRows(conversation.agentTree, extra)
+                            key(conversation.key) {
+                                var expanded by
+                                    rememberSaveable(conversation.key) { mutableStateOf(false) }
+                                CollapseOnTick(collapsePanelsTick) { expanded = false }
+                                val expandState = rememberExpandState(expanded, conversation.key)
+                                AgentDock(
+                                    summary = agents,
+                                    expanded = expanded,
+                                    onToggle = {
+                                        if (!expanded) onBeforeExpandPanel?.invoke()
+                                        expanded = !expanded
+                                    },
+                                    onAll = openAgents,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    expandState = expandState,
+                                ) {
+                                    val extra =
+                                        extraBackgroundTasks(conversation).filter {
+                                            it.kind == TaskKind.Agent
+                                        }
+                                    agentRows(conversation.agentTree, extra)
+                                }
                             }
                         }
                         StandaloneLaneMode.AgentRow -> {

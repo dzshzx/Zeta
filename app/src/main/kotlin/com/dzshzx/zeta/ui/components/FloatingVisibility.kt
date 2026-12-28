@@ -254,14 +254,15 @@ internal fun floatingBarLayoutHeight(contentHeight: Int, progress: Float): Int =
 
 /**
  * 与 `Modifier.weight(1f)` 兄弟元素同排出现的行内附带槽位显隐原语（如停靠栏右侧徽章、查找计数、地址栏附属按钮）。 水平宽度走
- * [ZetaMotion.spatialSnappy]、透明度走 [ZetaMotion.EffectsFast]，默认 `clip = false` 避免裁切圆形边界与阴影； 间距应放在
- * [content] 内部（如 `Modifier.padding(start = ZetaSpacing.Sm)`），防止父 `Row` 的 `spacedBy` 在卸载帧跳变。
+ * [ZetaMotion.spatialSnappy]、透明度走 [ZetaMotion.EffectsFast]，默认贴右缘（[Alignment.End]）且 `clip = false`
+ * 避免裁切圆形边界与阴影、防止退场时被挤出父容器右缘；间距应放在 [content] 内部（如 `Modifier.padding(start = ZetaSpacing.Sm)`）， 防止父
+ * `Row` 的 `spacedBy` 在卸载帧跳变。
  */
 @Composable
 fun InlineTrailingVisibility(
     visible: Boolean,
     modifier: Modifier = Modifier,
-    expandFrom: Alignment.Horizontal = Alignment.Start,
+    expandFrom: Alignment.Horizontal = Alignment.End,
     scale: Boolean = false,
     label: String = "inline-trailing",
     content: @Composable () -> Unit,

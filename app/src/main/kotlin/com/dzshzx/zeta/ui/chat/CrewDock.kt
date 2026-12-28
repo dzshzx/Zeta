@@ -1,8 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
@@ -46,6 +47,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
@@ -115,8 +118,29 @@ internal fun crewDockContent(conversation: Conversation): CrewDockContent? {
     return whileStarted { content.value }
 }
 
-internal val MutableTransitionState<Boolean>.isSettledCollapsed: Boolean
-    get() = !targetState && !currentState
+internal const val DockHeaderFadeInDelayMs = 80
+
+internal fun <S> AnimatedContentTransitionScope<S>.dockHeaderContentTransform(): ContentTransform =
+    (fadeIn(ZetaMotion.effectsTweenFast(delayMillis = DockHeaderFadeInDelayMs)) togetherWith
+            fadeOut(ZetaMotion.EffectsFast))
+        .using(null)
+
+@Composable
+internal fun <S> RowScope.DockHeaderAnimatedContent(
+    targetState: S,
+    label: String,
+    content: @Composable (S) -> Unit,
+) {
+    AnimatedContent(
+        targetState = targetState,
+        transitionSpec = { dockHeaderContentTransform() },
+        contentAlignment = Alignment.CenterStart,
+        label = label,
+        modifier = Modifier.weight(1f),
+    ) { state ->
+        content(state)
+    }
+}
 
 @Composable
 internal fun rememberExpandState(
@@ -173,7 +197,7 @@ internal fun AgentDock(
 ) {
     val pages = LocalCrewPages.current
     expandState.targetState = expanded
-    val showActivity = expandState.isSettledCollapsed && summary.activity.isNotBlank()
+    val showActivity = !expanded && summary.activity.isNotBlank()
     val description =
         Strings.chatLaneAgentsA11y(
             if (showActivity) "${summary.label} ${summary.activity}" else summary.label,
@@ -185,14 +209,9 @@ internal fun AgentDock(
             description = description,
             onToggle = onToggle,
         ) {
-            AnimatedContent(
+            DockHeaderAnimatedContent(
                 targetState = showActivity,
-                transitionSpec = {
-                    (fadeIn(ZetaMotion.EffectsFast) togetherWith fadeOut(ZetaMotion.EffectsFast))
-                        .using(SizeTransform(clip = false))
-                },
                 label = "agent-dock-header",
-                modifier = Modifier.weight(1f),
             ) { showingActivity ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -293,6 +312,7 @@ internal fun CrewDock(
     modifier: Modifier = Modifier,
     expandState: MutableTransitionState<Boolean> =
         rememberExpandState(expanded, content.crew != null, content.runs.firstOrNull()?.id),
+    collapsedMaxWidthPx: Int = Int.MAX_VALUE,
 ) {
     val pages = LocalCrewPages.current
     expandState.targetState = expanded
@@ -306,6 +326,7 @@ internal fun CrewDock(
             onOpen = pages.openSwarm,
             onOpenMember = pages.openSubagent,
             modifier = modifier,
+            collapsedMaxWidthPx = collapsedMaxWidthPx,
         )
     } else {
         WorkflowDock(
@@ -448,8 +469,8 @@ private fun WorkflowDock(
     modifier: Modifier = Modifier,
 ) {
     val single = runs.singleOrNull()
-    val settledCollapsed = expandState.isSettledCollapsed
-    val collapsedDescription = if (settledCollapsed) workflowDockCollapsedDescription(runs) else ""
+    val collapsed = !expanded
+    val collapsedDescription = if (collapsed) workflowDockCollapsedDescription(runs) else ""
     DockPanel(modifier, WorkflowDockTag) {
         DockHeader(
             icon = ZetaIcons.Workflow,
@@ -457,16 +478,11 @@ private fun WorkflowDock(
             description = collapsedDescription,
             onToggle = onToggle,
         ) {
-            AnimatedContent(
-                targetState = settledCollapsed,
-                transitionSpec = {
-                    (fadeIn(ZetaMotion.EffectsFast) togetherWith fadeOut(ZetaMotion.EffectsFast))
-                        .using(SizeTransform(clip = false))
-                },
+            DockHeaderAnimatedContent(
+                targetState = collapsed,
                 label = "workflow-dock-header",
-                modifier = Modifier.weight(1f),
-            ) { collapsed ->
-                if (collapsed) {
+            ) { isCollapsed ->
+                if (isCollapsed) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -634,26 +650,28 @@ private fun SwarmDock(
     onOpen: () -> Unit,
     onOpenMember: (String) -> Unit,
     modifier: Modifier = Modifier,
+    collapsedMaxWidthPx: Int = Int.MAX_VALUE,
 ) {
-    val settledCollapsed = expandState.isSettledCollapsed
+    val collapsed = !expanded
+    val density = LocalDensity.current
+    val collapsedContentMaxWidthPx = collapsedSwarmContentMaxWidthPx(density, collapsedMaxWidthPx)
     DockPanel(modifier, SwarmDockTag) {
         DockHeader(
             icon = ZetaIcons.SwarmTeam,
             expanded = expanded,
-            description = if (settledCollapsed) swarmDockDescription(crew) else "",
+            description = if (collapsed) swarmDockDescription(crew) else "",
             onToggle = onToggle,
         ) {
-            AnimatedContent(
-                targetState = settledCollapsed,
-                transitionSpec = {
-                    (fadeIn(ZetaMotion.EffectsFast) togetherWith fadeOut(ZetaMotion.EffectsFast))
-                        .using(SizeTransform(clip = false))
-                },
+            DockHeaderAnimatedContent(
+                targetState = collapsed,
                 label = "swarm-dock-header",
-                modifier = Modifier.weight(1f),
-            ) { collapsed ->
-                if (collapsed) {
-                    AvatarRow(crew.members, Modifier.fillMaxWidth())
+            ) { isCollapsed ->
+                if (isCollapsed) {
+                    AvatarRow(
+                        members = crew.members,
+                        modifier = Modifier.fillMaxWidth(),
+                        collapsedContentMaxWidthPx = collapsedContentMaxWidthPx,
+                    )
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -682,12 +700,57 @@ private fun swarmDockDescription(crew: SwarmCrew): String =
 private val DockAvatar = 28.dp
 private val DockAvatarGap = ZetaSpacing.Sm
 
+internal fun collapsedSwarmContentMaxWidthPx(
+    density: Density,
+    collapsedDockMaxWidthPx: Int,
+): Int =
+    if (
+        collapsedDockMaxWidthPx == Int.MAX_VALUE || collapsedDockMaxWidthPx == Constraints.Infinity
+    ) {
+        Int.MAX_VALUE
+    } else {
+        val headerChromePx =
+            with(density) {
+                DockPadding.roundToPx() * 2 +
+                    DockIconSize.roundToPx() +
+                    DockGap.roundToPx() * 2 +
+                    ZetaIconSize.Xs.roundToPx()
+            }
+        (collapsedDockMaxWidthPx - headerChromePx).coerceAtLeast(0)
+    }
+
+internal fun swarmAvatarShownCount(
+    memberCount: Int,
+    availableWidthPx: Int,
+    density: Density,
+    collapsedContentMaxWidthPx: Int = Int.MAX_VALUE,
+): Int {
+    if (memberCount <= 0) return 0
+    val budgetPx = minOf(availableWidthPx, collapsedContentMaxWidthPx).coerceAtLeast(0)
+    val avatarPx = with(density) { DockAvatar.roundToPx() }
+    val gapPx = with(density) { DockAvatarGap.roundToPx() }
+    if (budgetPx >= Int.MAX_VALUE - gapPx) return memberCount
+    val stridePx = (avatarPx + gapPx).coerceAtLeast(1)
+    val slots = (budgetPx + gapPx) / stridePx
+    return if (memberCount <= slots) memberCount else (slots - 1).coerceAtLeast(0)
+}
+
 @Composable
-private fun AvatarRow(members: List<SwarmCrewMember>, modifier: Modifier) {
+private fun AvatarRow(
+    members: List<SwarmCrewMember>,
+    modifier: Modifier,
+    collapsedContentMaxWidthPx: Int = Int.MAX_VALUE,
+) {
+    val density = LocalDensity.current
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
-        val slots = ((maxWidth + DockAvatarGap) / (DockAvatar + DockAvatarGap)).toInt()
-        val shown =
-            if (members.size <= slots) members else members.take((slots - 1).coerceAtLeast(0))
+        val shownCount =
+            swarmAvatarShownCount(
+                memberCount = members.size,
+                availableWidthPx = constraints.maxWidth,
+                density = density,
+                collapsedContentMaxWidthPx = collapsedContentMaxWidthPx,
+            )
+        val shown = members.take(shownCount)
         Row(
             horizontalArrangement = Arrangement.spacedBy(DockAvatarGap),
             verticalAlignment = Alignment.CenterVertically,
