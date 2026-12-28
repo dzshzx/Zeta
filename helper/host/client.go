@@ -200,7 +200,7 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 				if deadline.Before(joinDeadline) {
 					joinDeadline = deadline
 				}
-				link, err := m.attachConfirmed(existing.Key, existing.Lines+1, true, onJoin, joinDeadline)
+				link, err := m.attachConfirmed(existing.Key, existing.Lines+1, onJoin, joinDeadline)
 				if err == nil {
 					return link, nil
 				}
@@ -530,23 +530,31 @@ type Link struct {
 
 var errAttachRejected = errors.New("host attach rejected")
 
-func (m *Manager) attachConfirmed(key string, from int, joined bool, onJoin [][]byte, deadline time.Time) (*Link, error) {
+func sendAttach(conn net.Conn, from int, deadline time.Time) error {
 	if from < 1 {
 		from = 1
 	}
+	// 附着要等守护进程确认，收到确认后才是没有读期限的长连接。
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+		return err
+	}
+	if err := writeFrame(conn, sockReq{Type: frameAttach, From: from}); err != nil {
+		_ = conn.Close()
+		return err
+	}
+	_ = conn.SetWriteDeadline(time.Time{})
+	return nil
+}
+
+func (m *Manager) attachConfirmed(key string, from int, onJoin [][]byte, deadline time.Time) (*Link, error) {
 	conn, err := dialUnixSocket(m.sockPath(key), deadline)
 	if err != nil {
 		return nil, err
 	}
-	if err := conn.SetDeadline(deadline); err != nil {
-		_ = conn.Close()
+	if err := sendAttach(conn, from, deadline); err != nil {
 		return nil, err
 	}
-	if err := writeFrame(conn, sockReq{Type: frameAttach, From: from}); err != nil {
-		_ = conn.Close()
-		return nil, err
-	}
-	_ = conn.SetWriteDeadline(time.Time{})
 
 	r := bufio.NewReaderSize(conn, 64<<10)
 	raw, err := r.ReadBytes('\n')
@@ -568,42 +576,23 @@ func (m *Manager) attachConfirmed(key string, from int, joined bool, onJoin [][]
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 
-	actualFrom := resp.From
-	if actualFrom < 1 {
-		actualFrom = 1
-	}
-	actualKey := key
-	if resp.Key != "" {
-		actualKey = resp.Key
-	}
-	var queue []sockReq
-	if joined && len(onJoin) > 0 {
-		queue = make([]sockReq, 0, len(onJoin))
-		for _, j := range onJoin {
-			queue = append(queue, sockReq{Type: frameInput, Data: cloneRaw(j)})
-		}
-	}
 	s := &Link{
-		mgr:      m,
-		conn:     conn,
-		joined:   joined,
-		events:   make(chan Event, 1),
-		key:      actualKey,
-		attached: true,
-		queue:    queue,
-		done:     make(chan struct{}),
+		mgr:    m,
+		conn:   conn,
+		joined: true,
+		onJoin: onJoin,
+		events: make(chan Event, 1),
+		key:    key,
+		done:   make(chan struct{}),
 	}
 	s.wake = sync.NewCond(&s.mu)
-	s.events <- Attached{BusProtocol: resp.BusProtocol, From: actualFrom, Key: actualKey, Joined: joined}
+	s.handleAttached(resp)
 	go s.writeLoop()
 	go s.readLoopFrom(r)
 	return s, nil
 }
 
 func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte, deadline time.Time) (*Link, error) {
-	if from < 1 {
-		from = 1
-	}
 	conn, err := dialUnixSocket(m.sockPath(key), deadline)
 	if err != nil {
 		return nil, err
@@ -612,16 +601,9 @@ func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte, dea
 }
 
 func (m *Manager) attachConn(conn net.Conn, key string, from int, joined bool, onJoin [][]byte, deadline time.Time) (*Link, error) {
-	// 附着要等守护进程确认，收到确认后才是没有读期限的长连接。
-	if err := conn.SetDeadline(deadline); err != nil {
-		_ = conn.Close()
+	if err := sendAttach(conn, from, deadline); err != nil {
 		return nil, err
 	}
-	if err := writeFrame(conn, sockReq{Type: frameAttach, From: from}); err != nil {
-		_ = conn.Close()
-		return nil, err
-	}
-	_ = conn.SetWriteDeadline(time.Time{})
 	s := &Link{
 		mgr:    m,
 		conn:   conn,
@@ -841,6 +823,7 @@ func (s *Link) handleAttached(resp sockResp) {
 			first = append(first, sockReq{Type: frameInput, Data: cloneRaw(j)})
 		}
 		s.queue = append(first, s.queue...)
+		s.onJoin = nil
 	}
 	s.attached = true
 	ev := Attached{BusProtocol: resp.BusProtocol, From: from, Key: s.key, Joined: s.joined}

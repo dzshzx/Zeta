@@ -302,25 +302,9 @@ func (h *Hub) Close() {
 		h.search.cancel()
 		h.search.cancel = nil
 	}
-	werr := locales.Err(locales.MobileChatNotOpen)
 	for _, e := range h.convs.list() {
-		_, fgCleared := h.convs.remove(e.id)
-		if fgCleared {
-			h.revs.Foreground++
-			h.revs.Sessions++
-			h.revs.Side++
-			h.notifyForegroundChange()
-		}
-		if e.opening != nil {
-			att := e.opening
-			e.opening = nil
-			if e.conv != att.conv.Load() {
-				h.convs.unbindConv(att.conv.Load())
-			}
-			h.abandonOpenAttempt(att, false)
-		}
-		notifyReadyWaiters(e, nil, werr)
-		notifyOpenWaiters(e, nil, "", werr)
+		h.removeConvEntry(e.id)
+		h.abandonEntryOpen(e, false)
 		if e.conv != nil {
 			h.convs.unbindConv(e.conv)
 			e.conv = nil

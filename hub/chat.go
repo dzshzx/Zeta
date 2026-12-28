@@ -743,6 +743,30 @@ func (h *Hub) defocusCurrent() {
 	h.closeEntry(e, "closed", nil)
 }
 
+func (h *Hub) removeConvEntry(id string) {
+	_, fgCleared := h.convs.remove(id)
+	if fgCleared {
+		h.revs.Foreground++
+		h.revs.Sessions++
+		h.revs.Side++
+		h.notifyForegroundChange()
+	}
+}
+
+func (h *Hub) abandonEntryOpen(e *convEntry, sendClose bool) {
+	if e.opening != nil {
+		att := e.opening
+		e.opening = nil
+		if e.conv != att.conv.Load() {
+			h.convs.unbindConv(att.conv.Load())
+		}
+		h.abandonOpenAttempt(att, sendClose)
+	}
+	werr := locales.Err(locales.MobileChatNotOpen)
+	notifyReadyWaiters(e, nil, werr)
+	notifyOpenWaiters(e, nil, "", werr)
+}
+
 func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 	if e == nil {
 		if done != nil {
@@ -751,25 +775,9 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 		return
 	}
 	wasReady := e.status == convReady
-	_, fgCleared := h.convs.remove(e.id)
-	if fgCleared {
-		h.revs.Foreground++
-		h.revs.Sessions++
-		h.revs.Side++
-		h.notifyForegroundChange()
-	}
+	h.removeConvEntry(e.id)
 	log.Printf("chat: close conv=%s backend=%s session=%s status=%d reason=%s", e.id, e.backend, e.session.ID, e.status, reason)
-	if e.opening != nil {
-		att := e.opening
-		e.opening = nil
-		if e.conv != att.conv.Load() {
-			h.convs.unbindConv(att.conv.Load())
-		}
-		h.abandonOpenAttempt(att, true)
-	}
-	werr := locales.Err(locales.MobileChatNotOpen)
-	notifyReadyWaiters(e, nil, werr)
-	notifyOpenWaiters(e, nil, "", werr)
+	h.abandonEntryOpen(e, true)
 
 	conv := e.conv
 	e.conv = nil
