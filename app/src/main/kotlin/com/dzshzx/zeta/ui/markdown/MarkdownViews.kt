@@ -691,7 +691,7 @@ private fun LazyEntryView(
     val item = entry.item
     if (entry.gapDp == null && entry.gapSp == 0f) {
         when {
-            block != null -> MarkdownBlockView(block, scope, entryModifier)
+            block != null -> Box(entryModifier) { MarkdownBlockView(block, scope) }
             list != null && item != null -> ListItemRow(list, item, scope, entryModifier)
         }
     } else {

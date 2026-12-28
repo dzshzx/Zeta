@@ -12,6 +12,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net"
 	"os"
@@ -167,44 +168,64 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 		heldCheck = m.HeldElsewhere
 	}
 
+	var replacedKey string
 	if opts.Replace != nil && parsed.resume != "" {
 		if existing, ok := m.FindRunningSession(parsed.resume); ok && opts.Replace(existing) {
 			if err := m.Stop(existing.Key, true); err != nil && DirAlive(HostDir(m.home(), m.name(), existing.Key)) {
 				return nil, err
 			}
-		}
-	}
-
-	unlock, err := m.lockHosts()
-	if err != nil {
-		return nil, err
-	}
-
-	if parsed.resume != "" {
-		if existing, ok := m.FindRunningSession(parsed.resume); ok {
-			unlock()
-			onJoin := opts.OnJoin
-			if opts.OnJoinFor != nil {
-				if extra := opts.OnJoinFor(existing.Meta); len(extra) > 0 {
-					onJoin = append(slices.Clone(onJoin), extra...)
-				}
-			}
-			return m.attach(existing.Key, existing.Lines+1, true, onJoin, time.Now().Add(dialTimeout))
-		}
-		if heldCheck != nil && heldCheck(harness, parsed.resume) {
-			unlock()
-			return immediateExitLink(opts.Key, Exit{Code: 0, Reason: ReasonHeldElsewhere}), nil
+			replacedKey = existing.Key
 		}
 	}
 
 	// 启动和首次附着共享时限，为附着留出一次拨号的时间。
 	deadline := time.Now().Add(startReadyLimit)
-	if err := m.spawnDaemon(opts, harness, deadline.Add(-dialTimeout)); err != nil {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		unlock, err := m.lockHosts()
+		if err != nil {
+			return nil, err
+		}
+
+		if parsed.resume != "" {
+			if existing, ok := m.findRunningSessionExcept(parsed.resume, replacedKey); ok {
+				unlock()
+				onJoin := opts.OnJoin
+				if opts.OnJoinFor != nil {
+					if extra := opts.OnJoinFor(existing.Meta); len(extra) > 0 {
+						onJoin = append(slices.Clone(onJoin), extra...)
+					}
+				}
+				joinDeadline := time.Now().Add(dialTimeout)
+				if deadline.Before(joinDeadline) {
+					joinDeadline = deadline
+				}
+				link, err := m.attachConfirmed(existing.Key, existing.Lines+1, true, onJoin, joinDeadline)
+				if err == nil {
+					return link, nil
+				}
+				if attempt == 0 && time.Now().Before(deadline) && !errors.Is(err, os.ErrDeadlineExceeded) &&
+					(errors.Is(err, errAttachRejected) || !DirAlive(HostDir(m.home(), m.name(), existing.Key))) {
+					lastErr = err
+					replacedKey = existing.Key
+					continue
+				}
+				return nil, err
+			}
+			if heldCheck != nil && heldCheck(harness, parsed.resume) {
+				unlock()
+				return immediateExitLink(opts.Key, Exit{Code: 0, Reason: ReasonHeldElsewhere}), nil
+			}
+		}
+
+		if err := m.spawnDaemon(opts, harness, deadline.Add(-dialTimeout)); err != nil {
+			unlock()
+			return nil, err
+		}
 		unlock()
-		return nil, err
+		return m.attach(opts.Key, 1, false, nil, deadline)
 	}
-	unlock()
-	return m.attach(opts.Key, 1, false, nil, deadline)
+	return nil, lastErr
 }
 
 // Attach 连接到已运行的托管进程 key，从输出日志第 from 行（从 1 起）开始读取。
@@ -326,7 +347,14 @@ func (m *Manager) List() []Snapshot {
 
 // FindRunningSession 找正跑着会话 session 的托管进程；Start 用它决定接上哪个。
 func (m *Manager) FindRunningSession(session string) (Snapshot, bool) {
+	return m.findRunningSessionExcept(session, "")
+}
+
+func (m *Manager) findRunningSessionExcept(session, excludeKey string) (Snapshot, bool) {
 	for _, snap := range m.List() {
+		if excludeKey != "" && snap.Key == excludeKey {
+			continue
+		}
 		if snap.Meta.Session == session {
 			return snap, true
 		}
@@ -498,6 +526,78 @@ type Link struct {
 	silenced  bool
 	done      chan struct{}
 	closeOnce sync.Once
+}
+
+var errAttachRejected = errors.New("host attach rejected")
+
+func (m *Manager) attachConfirmed(key string, from int, joined bool, onJoin [][]byte, deadline time.Time) (*Link, error) {
+	if from < 1 {
+		from = 1
+	}
+	conn, err := dialUnixSocket(m.sockPath(key), deadline)
+	if err != nil {
+		return nil, err
+	}
+	if err := conn.SetDeadline(deadline); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if err := writeFrame(conn, sockReq{Type: frameAttach, From: from}); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	_ = conn.SetWriteDeadline(time.Time{})
+
+	r := bufio.NewReaderSize(conn, 64<<10)
+	raw, err := r.ReadBytes('\n')
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	var resp sockResp
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if resp.Type != frameAttached {
+		_ = conn.Close()
+		if resp.Type == frameError {
+			return nil, fmt.Errorf("%w: %s", errAttachRejected, resp.Error)
+		}
+		return nil, fmt.Errorf("%w: unexpected frame %q", errAttachRejected, resp.Type)
+	}
+	_ = conn.SetReadDeadline(time.Time{})
+
+	actualFrom := resp.From
+	if actualFrom < 1 {
+		actualFrom = 1
+	}
+	actualKey := key
+	if resp.Key != "" {
+		actualKey = resp.Key
+	}
+	var queue []sockReq
+	if joined && len(onJoin) > 0 {
+		queue = make([]sockReq, 0, len(onJoin))
+		for _, j := range onJoin {
+			queue = append(queue, sockReq{Type: frameInput, Data: cloneRaw(j)})
+		}
+	}
+	s := &Link{
+		mgr:      m,
+		conn:     conn,
+		joined:   joined,
+		events:   make(chan Event, 1),
+		key:      actualKey,
+		attached: true,
+		queue:    queue,
+		done:     make(chan struct{}),
+	}
+	s.wake = sync.NewCond(&s.mu)
+	s.events <- Attached{BusProtocol: resp.BusProtocol, From: actualFrom, Key: actualKey, Joined: joined}
+	go s.writeLoop()
+	go s.readLoopFrom(r)
+	return s, nil
 }
 
 func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte, deadline time.Time) (*Link, error) {
@@ -681,6 +781,10 @@ func (s *Link) nextOutgoing() (sockReq, bool) {
 }
 
 func (s *Link) readLoop() {
+	s.readLoopFrom(bufio.NewReaderSize(s.conn, 64<<10))
+}
+
+func (s *Link) readLoopFrom(r *bufio.Reader) {
 	defer func() {
 		if s.conn != nil {
 			_ = s.conn.Close()
@@ -693,7 +797,6 @@ func (s *Link) readLoop() {
 	}()
 
 	var exitEv *Exit
-	r := bufio.NewReaderSize(s.conn, 64<<10)
 	for {
 		raw, err := r.ReadBytes('\n')
 		if err != nil {

@@ -11,7 +11,7 @@ func TestAwayEndsTheServeOnTheDevice(t *testing.T) {
 	e := newE2E(t, "")
 	h := e.hub
 	h.Start()
-	e.until(t, "订阅起来、设备上有 serve", func() bool { return h.Hosts()[0].Hostname != "" && len(serves(e.server.Home)) > 0 })
+	e.untilConnect(t, "订阅起来、设备上有 serve", func() bool { return h.Hosts()[0].Hostname != "" && len(serves(e.server.Home)) > 0 })
 
 	h.SetAway(true)
 	e.until(t, "退到后台后 serve 都退出", func() bool { return len(serves(e.server.Home)) == 0 })

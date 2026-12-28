@@ -114,6 +114,7 @@ type Hub struct {
 	post      func(func())
 
 	started           bool
+	closed            bool
 	hosts             []sshlink.Host
 	coreSettings      map[string]*coreSettingsState
 	pins              localPins
@@ -281,8 +282,60 @@ func safeWrap(where string, sched func(func())) func(func()) {
 
 // Start 订阅侧栏列着的各台设备的会话列表。
 func (h *Hub) Start() {
+	if h.closed {
+		return
+	}
 	h.started = true
 	h.Refresh()
+}
+
+// Close 非阻塞幂等关闭中枢：撤销全部对话与打开等待者、取消全文检索、关闭会话订阅与长连、
+// 停止后台停泊定时器并静默断开底层 SSH（不触发 KickRemote 重拨）。主线程上调用。
+func (h *Hub) Close() {
+	if h.closed {
+		return
+	}
+	h.closed = true
+	h.started = false
+	h.stopAwayParkTimer()
+	if h.search.cancel != nil {
+		h.search.cancel()
+		h.search.cancel = nil
+	}
+	werr := locales.Err(locales.MobileChatNotOpen)
+	for _, e := range h.convs.list() {
+		_, fgCleared := h.convs.remove(e.id)
+		if fgCleared {
+			h.revs.Foreground++
+			h.revs.Sessions++
+			h.revs.Side++
+			h.notifyForegroundChange()
+		}
+		if e.opening != nil {
+			att := e.opening
+			e.opening = nil
+			if e.conv != att.conv.Load() {
+				h.convs.unbindConv(att.conv.Load())
+			}
+			h.abandonOpenAttempt(att, false)
+		}
+		notifyReadyWaiters(e, nil, werr)
+		notifyOpenWaiters(e, nil, "", werr)
+		if e.conv != nil {
+			h.convs.unbindConv(e.conv)
+			e.conv = nil
+		}
+	}
+	for id := range h.watches {
+		h.unwatch(id)
+	}
+	for id := range h.conns {
+		h.closeConn(id)
+	}
+	for id := range h.bulks {
+		h.closeBulk(id)
+	}
+	h.conn.Retain(nil)
 }
 
 // SetTimeZone 更新设备连接使用的 IANA 时区（如 "Asia/Shanghai"）。
@@ -299,6 +352,9 @@ func (h *Hub) DropAll() {
 // RecoverDeadLinks 在网络切换清理完成后恢复已停止的会话列表订阅并重试前台失败对话：
 // 仍在退避存活的 Serve 已由 DropAll 的 KickRemote 唤醒，不重复拆建；若真实 Serve 已 Ended，即便异步 Problem 尚未落盘也立即重建。主线程上调用。
 func (h *Hub) RecoverDeadLinks() {
+	if h.closed {
+		return
+	}
 	if h.started {
 		for _, id := range h.Listed() {
 			if !h.shouldWatchHost(id) || !h.Usable(id) {
@@ -447,6 +503,9 @@ func (h *Hub) ListAll() {
 // Refresh 让列着的各台的会话列表跟上那边：还没订阅的订阅上，订阅着但连不上的马上重连，不再列着的断开、它的会话拿掉；
 // 「连接」关着的不订阅，留着上次的会话，问题那一行不提它（断开是用户自己关的）；界面不在眼前时（SetAway）各台都这样。
 func (h *Hub) Refresh() {
+	if h.closed {
+		return
+	}
 	listed := h.Listed()
 	prevProb := h.Problem()
 	prevSessions := len(h.sessions)
@@ -506,6 +565,9 @@ func (h *Hub) Refresh() {
 }
 
 func (h *Hub) watch(id string) {
+	if h.closed {
+		return
+	}
 	x, _ := h.Host(id)
 	var w io.Closer
 	current := func() bool { return w != nil && h.watches[id] == w }

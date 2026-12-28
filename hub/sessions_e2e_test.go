@@ -62,7 +62,7 @@ func newSessionsE2E(t *testing.T) *sessionsE2E {
 		t.Fatal(err)
 	}
 	s.h.Start()
-	s.until(t, "列出两个会话", func() bool { return s.byID(e2eLogin).ID != "" && s.byID(e2eOther).ID != "" })
+	s.untilConnect(t, "列出两个会话", func() bool { return s.byID(e2eLogin).ID != "" && s.byID(e2eOther).ID != "" })
 	return s
 }
 

@@ -48,8 +48,11 @@ func NewCore(t *testing.T) *Core {
 	posts := make(chan func(), 1000)
 	run := func(f func()) { go f() }
 	post := func(f func()) { posts <- f }
+	h := hub.New(s, hub.Ports{Conn: devices, Files: devices}, run, post)
+	// LIFO：先注册停核心，再注册关客户端，确保清理时先停客户端连接再停远端核心与 sshtest。
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
-	return &Core{Server: server, Host: x, Hub: hub.New(s, hub.Ports{Conn: devices, Files: devices}, run, post), Posts: posts, Run: run, Post: post}
+	t.Cleanup(h.Close)
+	return &Core{Server: server, Host: x, Hub: h, Posts: posts, Run: run, Post: post}
 }
 
 // LoadProgram 按需从磁盘读取中枢测试用的程序 name（hub/scripts/assets.sh 放好的），返回独立克隆实例。

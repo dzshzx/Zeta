@@ -324,14 +324,27 @@ func TestPhoneRegisterRetryCanceledWhenDisabled(t *testing.T) {
 
 func TestPhoneRegisterCallerCancelDoesNotScheduleRetry(t *testing.T) {
 	ah, link, hostID := openPhoneRetryChat(t, 20*time.Millisecond)
+	var readyCount atomic.Int32
 	var conn *chatConn
 	ah.do(func() {
 		conn = ah.hub.conns[hostID]
+		ah.hub.OnConvEvent(func(ev ConvEvent) {
+			if ev.Type == EventPhoneProviderReady {
+				readyCount.Add(1)
+			}
+		})
 		ah.hub.SetPhoneProvider(testPhoneConfig())
 	})
 	waitUntil(t, 2*time.Second, "initial phone.register", func() bool {
-		return link.registerCalls.Load() >= 1
+		return readyCount.Load() == 1
 	})
+	// 等首次后台 syncPhoneProvider 完全退出并释放 phoneRegMu，避免后续替换钩子或递增 phoneGen 与旧循环竞态。
+	conn.phoneRegMu.Lock()
+	syncedGen := conn.phoneRegGen
+	conn.phoneRegMu.Unlock()
+	if syncedGen == 0 {
+		t.Fatal("initial phone.register did not record synced generation")
+	}
 	// 重置代次以便直接测试带可取消 ctx 的 syncPhoneProvider。
 	started := make(chan struct{}, 1)
 	link.setOnPhoneRegister(func(ctx context.Context, _ int) error {

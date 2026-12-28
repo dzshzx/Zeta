@@ -261,10 +261,7 @@ func (c *Core) Close() {
 	c.stopOnce.Do(func() {
 		c.closing.Store(true)
 		c.dirPickers.closeAll()
-		c.Do(func() {
-			c.hub.CloseChat()
-			c.hub.DropAll()
-		})
+		c.Do(c.hub.Close)
 		c.queueMu.Lock()
 		c.closed = true
 		close(c.wake)

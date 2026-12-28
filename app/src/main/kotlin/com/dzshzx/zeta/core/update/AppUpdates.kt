@@ -25,6 +25,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -91,6 +92,18 @@ internal class AppUpdates private constructor(private val app: Context) {
 
     internal val autoChecking: Boolean
         get() = fgCheckJob?.isActive == true
+
+    /** 测试用：scope 下所有在途子协程（检查、下载、安装）均已完全结束。 */
+    @VisibleForTesting
+    internal val operationCompleted: Boolean
+        get() = scope.coroutineContext[Job]?.children?.all { it.isCompleted } != false
+
+    /** 测试用：递增运行令牌并取消 scope 下所有在途子协程，供用例收尾排干后台任务。 */
+    @VisibleForTesting
+    internal fun cancelAllForTest() {
+        run++
+        scope.coroutineContext[Job]?.cancelChildren()
+    }
 
     private var cleaned = false
 

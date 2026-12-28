@@ -353,6 +353,7 @@ internal class HubPhoneBridge(
         val backend: String,
         val externalKey: String,
         val callKind: PhoneCallKind,
+        val active: ActiveCall,
     ) {
         val fallbackHarness: String = explicitHarness.ifEmpty { Harnesses.DEFAULT }
         val ref = AtomicReference<ResolvedPhoneCall?>()
@@ -372,7 +373,8 @@ internal class HubPhoneBridge(
             return ResolvedPhoneCall(null, fallbackHarness, bridged = false)
         }
         bridgedInFlight.merge(bridgedKey(backend, externalKey), 1, Int::plus)
-        val pending = PendingMainOpen(event, explicitHarness, backend, externalKey, callKind)
+        val pending =
+            PendingMainOpen(event, explicitHarness, backend, externalKey, callKind, active)
         val latch = CountDownLatch(1)
         try {
             if (!active.cancelled.get()) {
@@ -402,7 +404,7 @@ internal class HubPhoneBridge(
     }
 
     private fun resolveOnMainStep(pending: PendingMainOpen) {
-        if (pending.state.get() != OPEN_PENDING) return
+        if (pending.state.get() != OPEN_PENDING || pending.active.cancelled.get()) return
         val mainConv =
             if (pending.event.convId.isNotEmpty()) resolveConversation(pending.event) else null
         if (mainConv != null) {

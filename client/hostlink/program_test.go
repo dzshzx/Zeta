@@ -2,9 +2,11 @@ package hostlink
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,6 +60,71 @@ func TestProgramCloneSharesReadonlyBinariesAndIsolatesMutableState(t *testing.T)
 	cloned.Download = nil
 	if orig.Download == nil {
 		t.Fatal("mutating cloned.Download must not affect original")
+	}
+}
+
+func TestProgramPackedBinaryCachesGzipAcrossClonesConcurrently(t *testing.T) {
+	t.Parallel()
+	amd64Bin := bytes.Repeat([]byte("amd64-helper-payload-"), 256)
+	arm64Bin := bytes.Repeat([]byte("arm64-helper-payload-"), 256)
+	orig := NewProgram(ZetaHelper, map[string][]byte{"arm64": arm64Bin, "amd64": amd64Bin})
+	cloned := orig.Clone()
+
+	const workers = 16
+	results := make([][]byte, workers)
+	errs := make([]error, workers)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range workers {
+		p := orig
+		if i%2 == 1 {
+			p = cloned
+		}
+		wg.Go(func() {
+			<-start
+			results[i], errs[i] = p.packedBinary("amd64", amd64Bin)
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("worker %d packedBinary failed: %v", i, err)
+		}
+		if len(results[i]) == 0 {
+			t.Fatalf("worker %d returned empty gzip payload", i)
+		}
+		if &results[i][0] != &results[0][0] {
+			t.Fatalf("worker %d got distinct backing array; expected shared cached gzip slice across clones", i)
+		}
+	}
+
+	gr, err := gzip.NewReader(bytes.NewReader(results[0]))
+	if err != nil {
+		t.Fatalf("gzip.NewReader: %v", err)
+	}
+	defer gr.Close()
+	raw, err := io.ReadAll(gr)
+	if err != nil {
+		t.Fatalf("gunzip: %v", err)
+	}
+	if !bytes.Equal(raw, amd64Bin) {
+		t.Fatalf("gunzipped payload mismatch: len=%d want %d", len(raw), len(amd64Bin))
+	}
+
+	armPacked, err := cloned.packedBinary("arm64", arm64Bin)
+	if err != nil {
+		t.Fatalf("arm64 packedBinary: %v", err)
+	}
+	if bytes.Equal(armPacked, results[0]) {
+		t.Fatal("arm64 and amd64 should cache independent payloads")
+	}
+
+	// Zero-value Program without packedCache still falls back cleanly.
+	uncached, err := (&Program{}).packedBinary("amd64", amd64Bin)
+	if err != nil || !bytes.Equal(uncached, results[0]) {
+		t.Fatalf("zero-value packedBinary mismatch: err=%v eq=%v", err, bytes.Equal(uncached, results[0]))
 	}
 }
 

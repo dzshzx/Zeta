@@ -52,7 +52,18 @@ type Program struct {
 	Download func(arch string) string
 
 	binaries map[string][]byte
+	packed   *packedCache
 	queues   sync.Map
+}
+
+type packedEntry struct {
+	once sync.Once
+	data []byte
+	err  error
+}
+
+type packedCache struct {
+	entries sync.Map
 }
 
 // NewProgram 是由 binaries（键是 Arches 里的架构，arm64、amd64 各一份）组成的程序 name。
@@ -61,10 +72,10 @@ func NewProgram(name string, binaries map[string][]byte) *Program {
 	for _, arch := range Arches {
 		h.Write(binaries[arch])
 	}
-	return &Program{Name: name, Version: hex.EncodeToString(h.Sum(nil))[:16], binaries: binaries}
+	return &Program{Name: name, Version: hex.EncodeToString(h.Sum(nil))[:16], binaries: binaries, packed: &packedCache{}}
 }
 
-// Clone 复制一个独立的 Program 实例：共享只读 binaries 映射，拷贝 Name、Version 与 Download，
+// Clone 复制一个独立的 Program 实例：共享只读 binaries 映射与懒压缩缓存，拷贝 Name、Version 与 Download，
 // 使用全新的排队状态（queues），供测试模板安全复用而不互相污染可变字段。
 func (p *Program) Clone() *Program {
 	if p == nil {
@@ -76,7 +87,20 @@ func (p *Program) Clone() *Program {
 		Build:    p.Build,
 		Download: p.Download,
 		binaries: p.binaries,
+		packed:   p.packed,
 	}
+}
+
+func (p *Program) packedBinary(arch string, binary []byte) ([]byte, error) {
+	if p.packed == nil {
+		return gzipped(binary)
+	}
+	val, _ := p.packed.entries.LoadOrStore(arch, &packedEntry{})
+	entry := val.(*packedEntry)
+	entry.once.Do(func() {
+		entry.data, entry.err = gzipped(binary)
+	})
+	return entry.data, entry.err
 }
 
 // RelativePath 是装好的程序相对那边家目录的路径，linuxName 是 Zeta 在那边的目录名（ZETA_NAME）。
@@ -280,7 +304,7 @@ func (p *Program) EnsureContext(ctx context.Context, s Shell) (sshlink.Result, e
 }
 
 func (p *Program) installContext(ctx context.Context, s Shell, arch string, binary []byte) (sshlink.Result, error) {
-	packed, err := gzipped(binary)
+	packed, err := p.packedBinary(arch, binary)
 	if err != nil {
 		return sshlink.Result{}, err
 	}

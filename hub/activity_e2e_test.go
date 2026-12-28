@@ -14,7 +14,7 @@ func TestAnotherClientsTurnShowsAsAnsweringThenUnread(t *testing.T) {
 	const id = "aaaaaaaa-0000-4000-8000-000000000021"
 	seedAgySession(t, e.server.Home, id, e.server.Home, "", "别处的")
 	h.Start()
-	e.until(t, "侧栏列出它", func() bool { return find(h, id).ID != "" })
+	e.untilConnect(t, "侧栏列出它", func() bool { return find(h, id).ID != "" })
 	session := hostlink.Session{ID: id, Backend: h.Hosts()[0].ID, Harness: "agy"}
 	if got := h.Status(session, Local{}); got.Activity != Quiet {
 		t.Fatalf("还没人开着时：%+v", got)

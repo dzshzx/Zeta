@@ -529,7 +529,7 @@ func (h *Hub) reopenBackend(id string) {
 }
 
 func (h *Hub) reopenEntry(e *convEntry) {
-	if e == nil {
+	if e == nil || h.closed {
 		return
 	}
 	wasForeground := h.convs.foregroundID == e.id

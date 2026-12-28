@@ -29,6 +29,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.ui.overlay.SnapshotNotifier
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.Rule
@@ -64,6 +65,9 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
             private var defaultZone: TimeZone? = null
 
             override fun before() {
+                // Robolectric 用例间重置主线程队列会清掉 GlobalSnapshotManager 待发消息但保留其 sent=true 标记，
+                // 挂上基于主线程队列查询的快照观察者，确保后续用例的状态写入仍能可靠派发快照通知。
+                SnapshotNotifier.ensureStarted()
                 // View 一侧的动画（Miuix 对话框和玻璃效果用的 ValueAnimator）也直接跳到终点
                 setPlatformMotionScale(0f)
                 // 测试用的空 Activity 不进应用清单（免得装到手机上的包里多一个可启动入口），开测前登记给 Robolectric

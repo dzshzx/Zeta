@@ -123,20 +123,21 @@ type queuedInput struct {
 }
 
 type daemon struct {
-	home       string
-	name       string
-	cacheDir   string
-	dir        string
-	key        string
-	harness    string
-	outPath    string
-	errPath    string
-	outFile    *os.File
-	errFile    *os.File
-	child      childProc
-	ln         net.Listener
-	doneCh     chan struct{}
-	stdoutDone chan struct{}
+	home           string
+	name           string
+	cacheDir       string
+	dir            string
+	key            string
+	harness        string
+	outPath        string
+	errPath        string
+	outFile        *os.File
+	errFile        *os.File
+	child          childProc
+	ln             net.Listener
+	doneCh         chan struct{}
+	stdoutDone     chan struct{}
+	stopAcceptOnce sync.Once
 
 	mu         sync.Mutex
 	cond       *sync.Cond
@@ -296,6 +297,11 @@ func (d *daemon) run(notify func()) int {
 	d.exited = true
 	d.exitCode = code
 	d.exitStderr = stderrTail
+	d.mu.Unlock()
+
+	d.stopAccepting()
+
+	d.mu.Lock()
 	close(d.doneCh)
 	d.cond.Broadcast()
 	d.mu.Unlock()
@@ -312,11 +318,21 @@ func (d *daemon) startAccepting() {
 	go func() { defer close(d.acceptDone); d.acceptLoop() }()
 }
 
+func (d *daemon) stopAccepting() {
+	d.stopAcceptOnce.Do(func() {
+		if d.ln != nil {
+			_ = d.ln.Close()
+		}
+		if d.acceptDone != nil {
+			<-d.acceptDone
+		}
+	})
+}
+
 // 先等 Accept 返回的最后一条连接登记完。给尾帧和停止回执留出时间，
 // 到期用连接期限打断读写，等所有处理协程退出后才允许删除托管目录。
 func (d *daemon) shutdown(grace time.Duration) {
-	_ = d.ln.Close()
-	<-d.acceptDone
+	d.stopAccepting()
 	deadline := time.Now().Add(grace)
 	d.mu.Lock()
 	for conn := range d.conns {
@@ -536,6 +552,11 @@ func (d *daemon) handleConn(conn net.Conn) {
 
 func (d *daemon) handleSnapshot(conn net.Conn) {
 	d.mu.Lock()
+	if d.exited {
+		d.mu.Unlock()
+		_ = writeFrame(conn, sockResp{Type: frameError, Error: "exited"})
+		return
+	}
 	snap := d.tracker.Snapshot(d.key, d.meta, d.attachers)
 	d.mu.Unlock()
 	_ = writeFrame(conn, sockResp{Type: frameSnapshot, Snapshot: &snap})
@@ -586,6 +607,11 @@ func (d *daemon) handleAttach(conn net.Conn, r *bufio.Reader, from int) {
 		from = 1
 	}
 	d.mu.Lock()
+	if d.exited {
+		d.mu.Unlock()
+		_ = writeFrame(conn, sockResp{Type: frameError, Error: "exited"})
+		return
+	}
 	d.attachers++
 	d.mu.Unlock()
 	defer func() {

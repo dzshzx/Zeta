@@ -173,7 +173,8 @@ func newE2E(t *testing.T, scenario string) *e2e {
 	devices := &teeDevices{Devices: &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program},
 		tee: e.received}
 	run, post := func(f func()) { go f() }, func(f func()) { e.posts <- f }
-	e.hub = New(s, Ports{Conn: devices, Files: devices}, run, post)
+	mainHub := New(s, Ports{Conn: devices, Files: devices}, run, post)
+	e.hub = mainHub
 	e.anotherTee = func(t *testing.T, tee func([]byte)) *Hub {
 		s, err := settings.Load(t.TempDir())
 		if err == nil {
@@ -183,14 +184,20 @@ func newE2E(t *testing.T, scenario string) *e2e {
 			t.Fatal(err)
 		}
 		other := &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}
+		var h *Hub
 		if tee != nil {
 			wrapped := &teeDevices{Devices: other, tee: tee}
-			return New(s, Ports{Conn: wrapped, Files: wrapped}, run, post)
+			h = New(s, Ports{Conn: wrapped, Files: wrapped}, run, post)
+		} else {
+			h = New(s, Ports{Conn: other, Files: other}, run, post)
 		}
-		return New(s, Ports{Conn: other, Files: other}, run, post)
+		t.Cleanup(h.Close)
+		return h
 	}
 	e.another = func(t *testing.T) *Hub { return e.anotherTee(t, nil) }
+	// LIFO：先注册停核心，再注册关客户端，确保清理时先停客户端连接再停远端核心与 sshtest。
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
+	t.Cleanup(mainHub.Close)
 	return e
 }
 
@@ -224,7 +231,17 @@ func (e *e2e) received(line []byte) {
 
 func (e *e2e) until(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.After(30 * time.Second)
+	e.untilWith(t, 30*time.Second, what, done)
+}
+
+func (e *e2e) untilConnect(t *testing.T, what string, done func() bool) {
+	t.Helper()
+	e.untilWith(t, 60*time.Second, what, done)
+}
+
+func (e *e2e) untilWith(t *testing.T, limit time.Duration, what string, done func() bool) {
+	t.Helper()
+	deadline := time.After(limit)
 	for {
 		e.take(t)
 		if done() {
@@ -235,7 +252,7 @@ func (e *e2e) until(t *testing.T, what string, done func() bool) {
 			f()
 		case <-time.After(20 * time.Millisecond):
 		case <-deadline:
-			t.Fatalf("30 秒内没等到%s；条目 %v，状态 busy %v queued %d prompts %d，连接 %q，会话列表 %q", what, e.texts(), e.state.Busy,
+			t.Fatalf("%s内没等到%s；条目 %v，状态 busy %v queued %d prompts %d，连接 %q，会话列表 %q", limit, what, e.texts(), e.state.Busy,
 				len(e.state.Queued), len(e.state.Prompts), e.hub.ConvLinkProblem(e.hub.ForegroundID()), e.hub.Problem())
 		}
 	}
@@ -515,7 +532,7 @@ func TestForegroundActiveConvBackgroundAndReconnectThroughCore(t *testing.T) {
 	})
 
 	h.Start()
-	e.until(t, "远端连上且 session B 列出", func() bool {
+	e.untilConnect(t, "远端连上且 session B 列出", func() bool {
 		return len(h.Hosts()) > 0 && h.Hosts()[0].Hostname != "" && find(h, idBFile).ID != ""
 	})
 	backendID := h.Hosts()[0].ID

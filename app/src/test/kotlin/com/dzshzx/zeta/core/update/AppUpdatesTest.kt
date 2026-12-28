@@ -104,6 +104,12 @@ class AppUpdatesTest {
     @After
     fun tearDown() {
         runCatching { server.stop(0) }
+        runCatching {
+            val updates = AppUpdates.get(app)
+            updates.cancelAllForTest()
+            awaitMain(5_000L) { updates.operationCompleted }
+            shadowOf(Looper.getMainLooper()).idle()
+        }
         runtimes.forEach { runCatching { it.host.shutdown() } }
         runtimes.clear()
         ZetaRuntime.setForTest(null)
@@ -296,6 +302,7 @@ class AppUpdatesTest {
 
         updates.setStep(activeRun, UpdateStep.Verifying)
         releaseServer.countDown()
+        awaitMain { updates.operationCompleted }
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(UpdateState.Available(manifest, UpdateStep.Ready), updates.state)
     }
@@ -336,6 +343,8 @@ class AppUpdatesTest {
         shadowOf(app.packageManager).setCanRequestPackageInstalls(true)
         updates.installNow()
         awaitMain { installer.allSessions.size == 1 }
+        awaitMain { updates.operationCompleted }
+        shadowOf(Looper.getMainLooper()).idle()
         assertEquals(app.packageName, installer.allSessions.single().appPackageName)
     }
 

@@ -1005,14 +1005,7 @@ class HubPhoneBridgeTest {
                     key: String,
                     backend: String,
                     busy: () -> Boolean,
-                ): PhoneSession {
-                    // 模拟主线程刚完成 openBridged 并在同一窗口内收到取消：随后 resolveOnMainStep 仍会赢下 OPEN_OWNED 并调
-                    // onBridgeCall(true)
-                    bridge.handleEvent(
-                        phoneCancelEvent(requestId = "ph-inst-owned", backend = backend),
-                    )
-                    return session
-                }
+                ): PhoneSession = session
 
                 override fun onBridgeCall(
                     key: String,
@@ -1021,6 +1014,12 @@ class HubPhoneBridgeTest {
                     callKind: com.dzshzx.zeta.core.PhoneCallKind,
                 ) {
                     calls += Triple(key, started, backend)
+                    if (started) {
+                        // 在 OPEN_OWNED CAS 赢下后立刻收到取消：工作线程后续必须跳过 session.handle 并对称回调 false。
+                        bridge.handleEvent(
+                            phoneCancelEvent(requestId = "ph-inst-owned", backend = backend),
+                        )
+                    }
                 }
             }
 
@@ -1062,6 +1061,162 @@ class HubPhoneBridgeTest {
         assertEquals(0, bridge.activeCallCount())
         val replyObj = replyRef.get() as JsonObject
         assertEquals(61, replyObj["id"]?.jsonPrimitive?.int)
+        assertEquals(-32000, replyObj["error"]?.jsonObject?.get("code")?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun cancelBeforeMainStepRunsSkipsOpenBridgedAndCleansUpBridgedInFlight() {
+        val openCalls = AtomicInteger(0)
+        val calls = CopyOnWriteArrayList<Triple<String, Boolean, String>>()
+        val replyLatch = CountDownLatch(1)
+        val replyRef = AtomicReference<JsonElement>()
+        val registry =
+            object : PhoneRegistry {
+                override fun phoneFor(key: String, backend: String): PhoneSession? = null
+
+                override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+                override fun prune(ids: Set<String>) = Unit
+
+                override fun openBridged(
+                    key: String,
+                    backend: String,
+                    busy: () -> Boolean,
+                ): PhoneSession {
+                    openCalls.incrementAndGet()
+                    return RecordingSession()
+                }
+
+                override fun onBridgeCall(
+                    key: String,
+                    started: Boolean,
+                    backend: String,
+                    callKind: com.dzshzx.zeta.core.PhoneCallKind,
+                ) {
+                    calls += Triple(key, started, backend)
+                }
+            }
+
+        val bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = registry,
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, response ->
+                    replyRef.set(response)
+                    replyLatch.countDown()
+                },
+            )
+
+        assertTrue(
+            bridge.handleEvent(
+                phoneCallEvent(
+                    requestId = "ph-inst-pre-cancel",
+                    convId = "",
+                    backend = "r-1",
+                    convKey = "term-pre-cancel",
+                    method = "tools/call",
+                    rpcId = 62,
+                ),
+            ),
+        )
+        // 等工作线程进入 resolveOnMainOrOpenBridged 并向暂停的主线程 Looper 投递 resolveOnMainStep，先不排空主线程。
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (bridge.bridgedInFlightCount("r-1", "term-pre-cancel") == 0) {
+            if (System.currentTimeMillis() > deadline) {
+                throw AssertionError("等待工作线程投递主线程打开步骤超时")
+            }
+            Thread.sleep(5)
+        }
+
+        // 在主线程真正执行 resolveOnMainStep 前先取消：主线程随后执行时应直接早退，不创建多余桥接会话也不亮胶囊。
+        assertTrue(
+            bridge.handleEvent(
+                phoneCancelEvent(requestId = "ph-inst-pre-cancel", backend = "r-1"),
+            ),
+        )
+        awaitMain(5_000L) { replyLatch.count == 0L && bridge.activeCallCount() == 0 }
+
+        assertEquals("主线程调度前已取消时不得调用 openBridged", 0, openCalls.get())
+        assertTrue("早退时不得触发胶囊回调", calls.isEmpty())
+        assertEquals(0, bridge.bridgedInFlightCount("r-1", "term-pre-cancel"))
+        assertEquals(0, bridge.activeCallCount())
+        val replyObj = replyRef.get() as JsonObject
+        assertEquals(62, replyObj["id"]?.jsonPrimitive?.int)
+        assertEquals(-32000, replyObj["error"]?.jsonObject?.get("code")?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun cancelDuringOpenBridgedWhenWorkerWinsAbandonedLeavesNoCapsuleLeak() {
+        val session = RecordingSession()
+        val calls = CopyOnWriteArrayList<Triple<String, Boolean, String>>()
+        val replyLatch = CountDownLatch(1)
+        val replyRef = AtomicReference<JsonElement>()
+        lateinit var bridge: HubPhoneBridge
+        val registry =
+            object : PhoneRegistry {
+                override fun phoneFor(key: String, backend: String): PhoneSession? = null
+
+                override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+                override fun prune(ids: Set<String>) = Unit
+
+                override fun openBridged(
+                    key: String,
+                    backend: String,
+                    busy: () -> Boolean,
+                ): PhoneSession {
+                    bridge.handleEvent(
+                        phoneCancelEvent(requestId = "ph-inst-abandoned", backend = backend),
+                    )
+                    // 确定性等待工作线程中断醒来并赢下 OPEN_ABANDONED、发完取消回执，再返回让主线程走 OPEN_OWNED 失败分支。
+                    assertTrue(replyLatch.await(5, TimeUnit.SECONDS))
+                    return session
+                }
+
+                override fun onBridgeCall(
+                    key: String,
+                    started: Boolean,
+                    backend: String,
+                    callKind: com.dzshzx.zeta.core.PhoneCallKind,
+                ) {
+                    calls += Triple(key, started, backend)
+                }
+            }
+
+        bridge =
+            HubPhoneBridge(
+                phoneToolsEnabled = { true },
+                phoneRegistry = registry,
+                main = MainHandler(),
+                resolveConversation = { null },
+                sendMcpReply = { _, _, response ->
+                    replyRef.set(response)
+                    replyLatch.countDown()
+                },
+            )
+
+        assertTrue(
+            bridge.handleEvent(
+                phoneCallEvent(
+                    requestId = "ph-inst-abandoned",
+                    convId = "",
+                    backend = "r-1",
+                    convKey = "term-abandoned",
+                    method = "tools/call",
+                    rpcId = 63,
+                ),
+            ),
+        )
+        awaitMain(5_000L) { replyLatch.count == 0L && bridge.activeCallCount() == 0 }
+
+        assertTrue("worker 赢下 OPEN_ABANDONED 时不得调用 session.handle", session.handled.isEmpty())
+        assertTrue("worker 赢下 OPEN_ABANDONED 时主线程不得回调胶囊", calls.isEmpty())
+        assertEquals(0, bridge.bridgedInFlightCount("r-1", "term-abandoned"))
+        assertEquals(0, bridge.activeCallCount())
+        val replyObj = replyRef.get() as JsonObject
+        assertEquals(63, replyObj["id"]?.jsonPrimitive?.int)
         assertEquals(-32000, replyObj["error"]?.jsonObject?.get("code")?.jsonPrimitive?.int)
     }
 
