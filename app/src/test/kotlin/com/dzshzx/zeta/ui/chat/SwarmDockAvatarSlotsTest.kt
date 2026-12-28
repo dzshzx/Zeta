@@ -2,7 +2,11 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.TodoEntry
+import com.dzshzx.zeta.core.TodoList
+import com.dzshzx.zeta.core.TodoStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class SwarmDockAvatarSlotsTest {
@@ -128,6 +132,52 @@ class SwarmDockAvatarSlotsTest {
                 availableWidthPx = contentPx,
                 density = phoneDensity,
             ),
+        )
+    }
+
+    @Test
+    fun completedBadgesWhileCrewActiveDoNotReviveOnCrewExit() {
+        val retainer = LaneSummaryRetainer()
+        val activeTodos =
+            TodoList(
+                listOf(
+                    TodoEntry("1", "阶段一", "正在做阶段一", TodoStatus.InProgress),
+                ),
+            )
+        val withTodo =
+            ComposerStatusSummary(
+                agents = null,
+                background = null,
+                todos = activeTodos,
+                todoPosition = 1,
+                todoSummary = "正在做阶段一",
+            )
+        val empty =
+            ComposerStatusSummary(
+                agents = null,
+                background = null,
+                todos = null,
+                todoPosition = 0,
+                todoSummary = "",
+            )
+
+        // 1. 协同与待办同时活跃
+        assertEquals(
+            activeTodos,
+            retainer.resolve(withTodo, laneVisible = true).todos,
+        )
+        // 2. 待办先完成，协同仍活跃（laneVisible = true）
+        assertNull(retainer.resolve(empty, laneVisible = true).todos)
+        // 3. 协同随后结束进入退场过渡（laneVisible = false）：不得复活已完成的旧待办圆标
+        assertNull(retainer.resolve(empty, laneVisible = false).todos)
+        // 4. 若待办与整条状态栏同帧结束（laneVisible 直接从 true 变 false），则保留最后一帧摘要供退场淡出
+        assertEquals(
+            activeTodos,
+            retainer.resolve(withTodo, laneVisible = true).todos,
+        )
+        assertEquals(
+            activeTodos,
+            retainer.resolve(empty, laneVisible = false).todos,
         )
     }
 }

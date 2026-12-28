@@ -1213,6 +1213,25 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         return runtime to sampleTodos
     }
 
+    @Test
+    fun todoStatusPillStaysInForegroundAboveTrailingAgentBadge() {
+        sideBySideLane(lane = 2)
+        val todoA11y = Strings.chatTodoA11y(0, 2, "正在做阶段一")
+        val pillLayout =
+            compose
+                .onNodeWithContentDescription(todoA11y)
+                .fetchSemanticsNode()
+                .layoutInfo
+                .parentInfo
+        val modifiers =
+            if (pillLayout != null) pillLayout.getModifierInfo().map { it.modifier.toString() }
+            else emptyList()
+        assertTrue(
+            "TodoStatusPill 应与 CrewDock 一致挂载 zIndex(1f) 以防右侧圆标按 Alignment.End 进退场时叠画于胶囊文字之上，实际：$modifiers",
+            modifiers.any { it.contains("zIndex=1.0") },
+        )
+    }
+
     private companion object {
         const val SideBySideLaneTag = "status-lane-side-by-side"
     }

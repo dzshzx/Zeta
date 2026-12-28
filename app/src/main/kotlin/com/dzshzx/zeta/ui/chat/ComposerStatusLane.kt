@@ -129,6 +129,18 @@ internal data class ComposerStatusSummary(
     val todoSummary: String,
 )
 
+internal class LaneSummaryRetainer {
+    private var retained: ComposerStatusSummary? = null
+
+    fun resolve(
+        summary: ComposerStatusSummary,
+        laneVisible: Boolean,
+    ): ComposerStatusSummary {
+        if (laneVisible) retained = summary
+        return if (laneVisible) summary else (retained ?: summary)
+    }
+}
+
 @Composable
 internal fun ComposerStatusLane(
     conversation: Conversation,
@@ -144,7 +156,8 @@ internal fun ComposerStatusLane(
     val standaloneVisible = follow.following && hasBadges
     val laneVisible = crew != null || standaloneVisible
     val shownCrew = rememberRetained(CrewSlot(crew).takeIf { laneVisible })?.content
-    val shownSummary = rememberRetained(summary.takeIf { laneVisible && hasBadges }) ?: summary
+    val summaryRetainer = remember { LaneSummaryRetainer() }
+    val shownSummary = summaryRetainer.resolve(summary, laneVisible)
     FloatingBarVisibility(
         visible = laneVisible,
         placement = FloatingBarPlacement.AboveBottom,
@@ -174,17 +187,16 @@ internal fun ComposerStatusLane(
                     val expandState =
                         rememberExpandState(expanded, conversation.key, isSwarm, firstRunId)
                     val collapsed = !expanded
-                    val activeSummary = if (laneVisible) summary else shownSummary
                     val liveTodoSnapshot =
-                        activeSummary.todos?.let {
+                        shownSummary.todos?.let {
                             TodoBadgeSnapshot(
                                 it,
-                                activeSummary.todoPosition,
-                                activeSummary.todoSummary,
+                                shownSummary.todoPosition,
+                                shownSummary.todoSummary,
                             )
                         }
                     val retainedTodo = rememberRetained(liveTodoSnapshot)
-                    val liveAgents = activeSummary.agents
+                    val liveAgents = shownSummary.agents
                     val retainedAgents = rememberRetained(liveAgents)
                     val activeBadgeCount =
                         (if (liveTodoSnapshot != null) 1 else 0) +
@@ -249,11 +261,15 @@ internal fun ComposerStatusLane(
                     }
                 }
             } else {
+                val standaloneSummary =
+                    rememberRetained(
+                        shownSummary.takeIf { it.todos != null || it.agents != null },
+                    ) ?: shownSummary
                 val mode =
                     when {
-                        shownSummary.todos != null -> StandaloneLaneMode.Todo
-                        shownSummary.agents?.agentsOnly == true -> StandaloneLaneMode.AgentDock
-                        shownSummary.agents != null -> StandaloneLaneMode.AgentRow
+                        standaloneSummary.todos != null -> StandaloneLaneMode.Todo
+                        standaloneSummary.agents?.agentsOnly == true -> StandaloneLaneMode.AgentDock
+                        standaloneSummary.agents != null -> StandaloneLaneMode.AgentRow
                         else -> StandaloneLaneMode.Empty
                     }
                 AnimatedContent(
@@ -270,15 +286,15 @@ internal fun ComposerStatusLane(
                         StandaloneLaneMode.Todo -> {
                             val retainedTodos =
                                 rememberRetained(
-                                    shownSummary.todos?.let {
+                                    standaloneSummary.todos?.let {
                                         TodoBadgeSnapshot(
                                             it,
-                                            shownSummary.todoPosition,
-                                            shownSummary.todoSummary,
+                                            standaloneSummary.todoPosition,
+                                            standaloneSummary.todoSummary,
                                         )
                                     },
                                 )
-                            val retainedAgents = rememberRetained(shownSummary.agents)
+                            val retainedAgents = rememberRetained(standaloneSummary.agents)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -289,11 +305,11 @@ internal fun ComposerStatusLane(
                                         position = snap.position,
                                         summary = snap.summary,
                                         onClick = openTodos,
-                                        modifier = Modifier.weight(1f),
+                                        modifier = Modifier.weight(1f).zIndex(1f),
                                     )
                                 }
                                 InlineTrailingVisibility(
-                                    visible = shownSummary.agents != null,
+                                    visible = standaloneSummary.agents != null,
                                     scale = true,
                                     label = "todo-agent-badge",
                                 ) {
@@ -307,7 +323,7 @@ internal fun ComposerStatusLane(
                         }
                         StandaloneLaneMode.AgentDock -> {
                             val agents =
-                                rememberRetained(shownSummary.agents) ?: return@AnimatedContent
+                                rememberRetained(standaloneSummary.agents) ?: return@AnimatedContent
                             key(conversation.key) {
                                 var expanded by
                                     rememberSaveable(conversation.key) { mutableStateOf(false) }
@@ -334,7 +350,7 @@ internal fun ComposerStatusLane(
                         }
                         StandaloneLaneMode.AgentRow -> {
                             val agents =
-                                rememberRetained(shownSummary.agents) ?: return@AnimatedContent
+                                rememberRetained(standaloneSummary.agents) ?: return@AnimatedContent
                             AgentStatusRow(
                                 agents = agents,
                                 onClick = openAgents,
