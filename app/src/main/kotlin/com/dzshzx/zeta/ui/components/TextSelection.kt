@@ -472,19 +472,17 @@ internal class SelectableBlockRegistry {
     private fun alignedBlocks(containerCoords: LayoutCoordinates): List<AlignedBlock> {
         val aligned = ArrayList<AlignedBlock>(blocks.size)
         for (block in blocks) {
+            if (!block.isPlaced) continue
             val layout = block.layout ?: continue
-            val coords = block.coordinates?.takeIf { it.isAttached }
+            val coords = block.coordinates?.takeIf { it.isAttached } ?: continue
+            val origin = containerCoords.localPositionOf(coords, Offset.Zero)
             val bounds =
-                if (coords == null) Rect.Zero
-                else {
-                    val origin = containerCoords.localPositionOf(coords, Offset.Zero)
-                    Rect(
-                        origin.x,
-                        origin.y,
-                        origin.x + coords.size.width,
-                        origin.y + coords.size.height,
-                    )
-                }
+                Rect(
+                    origin.x,
+                    origin.y,
+                    origin.x + coords.size.width,
+                    origin.y + coords.size.height,
+                )
             aligned.add(AlignedBlock(block, layout, coords, bounds))
         }
         sortCount++

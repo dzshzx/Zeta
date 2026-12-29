@@ -534,7 +534,7 @@ private fun FileActivityListPageBody(
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
+                        SelectableText(
                             text = line.primary,
                             style = numberStyle,
                             color =
@@ -581,7 +581,7 @@ private fun FileActivityListPageBody(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(1.dp),
                         ) {
-                            Text(
+                            SelectableText(
                                 text = line.primary,
                                 style = mono,
                                 color = colors.onBackground,
@@ -589,7 +589,7 @@ private fun FileActivityListPageBody(
                                 overflow = TextOverflow.MiddleEllipsis,
                             )
                             if (line.secondary != null) {
-                                Text(
+                                SelectableText(
                                     text = line.secondary,
                                     style = metaStyle,
                                     color = colors.onSurfaceVariantSummary,
