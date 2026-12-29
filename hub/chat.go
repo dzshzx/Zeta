@@ -570,7 +570,7 @@ func (h *Hub) unarchiveOnSend(conv *chat.Conversation) {
 		return
 	}
 	s, ok := h.Session(e.backend, sid)
-	if !ok || s.ID != sid {
+	if !ok {
 		if e.session.ID != sid {
 			return
 		}

@@ -273,15 +273,7 @@ func (codexHarness) WatchDirs(e *Env) []string {
 }
 
 func (codexHarness) OwnsSession(e *Env, id string) bool {
-	if codexstore.HasRecordNamed(codexstore.Dir(e.Home), id) {
-		return true
-	}
-	for _, snap := range e.HostManager().List() {
-		if snap.Meta.Harness == sessionproto.HarnessCodex && snap.Meta.Session == id {
-			return true
-		}
-	}
-	return false
+	return codexstore.HasRecordNamed(codexstore.Dir(e.Home), id) || hostedSession(e, sessionproto.HarnessCodex, id)
 }
 
 func (codexHarness) Mark(*Env, string, string, bool) (bool, error) { return false, nil }
