@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/i18n"
 )
@@ -599,5 +601,52 @@ func TestSendUserSetsBusyMode(t *testing.T) {
 		if strings.Contains(calls[0].JSON(), `"steer"`) {
 			t.Fatalf("mode=%q unexpectedly sent legacy steer field: %s", mode, calls[0].JSON())
 		}
+	}
+}
+
+func TestChatLifecycleRunlogSeverity(t *testing.T) {
+	rl := runlog.Open(t.TempDir(), nil)
+	prevOut := log.Writer()
+	prevFlags := log.Flags()
+	log.SetFlags(0)
+	log.SetOutput(rl)
+	t.Cleanup(func() {
+		log.SetOutput(prevOut)
+		log.SetFlags(prevFlags)
+	})
+
+	f := newChatFixture(t)
+	_ = f.hub.NewChat()
+	convID := f.hub.OpenSession(hostlink.Session{ID: "s-reopen", Backend: f.id, Title: "已有会话", Cwd: "/repo", Harness: "agy"})
+	if f.hub.Conv(convID).Conv == nil {
+		t.Fatal("expected opened session")
+	}
+
+	for _, e := range rl.Entries() {
+		if e.Level != runlog.Info {
+			t.Fatalf("normal chat lifecycle should not emit warnings, got %+v (all=%+v)", e, rl.Entries())
+		}
+	}
+
+	f.link().Drop("connection refused")
+	f.link().Drop("connection refused")
+	f.link().Drop("connection refused")
+	f.link().Drop("protocol mismatch")
+	f.link().Connect()
+	f.link().Drop("connection refused")
+
+	var warnings []string
+	for _, e := range rl.Entries() {
+		if e.Level >= runlog.Warn {
+			warnings = append(warnings, e.Message)
+		}
+	}
+	wantWarnings := []string{
+		"conn[" + f.id + "] state=disconnected why=connection refused",
+		"conn[" + f.id + "] state=disconnected why=protocol mismatch",
+		"conn[" + f.id + "] state=disconnected why=connection refused",
+	}
+	if !slices.Equal(warnings, wantWarnings) {
+		t.Fatalf("warnings = %q, want %q (all=%+v)", warnings, wantWarnings, rl.Entries())
 	}
 }

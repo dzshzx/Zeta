@@ -445,13 +445,13 @@ func (s *server) handleCall(r request) {
 
 func (s *server) handleDropAll(r request) {
 	start := time.Now()
-	log.Printf("host: drop_all requested")
+	log.Printf("host info: drop_all requested")
 	if c := s.currentCore(); c != nil {
 		c.DropAll()
 	} else if links := s.currentLinks(); links != nil {
 		links.DropAll()
 	}
-	log.Printf("host: drop_all completed elapsed=%v", time.Since(start).Round(time.Millisecond))
+	log.Printf("host info: drop_all completed elapsed=%v", time.Since(start).Round(time.Millisecond))
 	s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)
 }
 

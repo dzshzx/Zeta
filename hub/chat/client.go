@@ -299,7 +299,7 @@ func (c *Client) reopenOne(ctx context.Context, conv *Conversation) error {
 		log.Printf("chat: reopen conv=%s session=%s err=%v", conv.name, conv.Session(), err)
 		return err
 	}
-	log.Printf("chat: reopen conv=%s session=%s ok", conv.name, conv.Session())
+	log.Printf("chat info: reopen conv=%s session=%s ok", conv.name, conv.Session())
 	return nil
 }
 

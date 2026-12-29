@@ -85,6 +85,8 @@ type chatConn struct {
 	phoneDisconnected bool
 	phoneClosed       bool
 	problem           string
+	problemLogMu      sync.Mutex
+	loggedProblem     string
 	ever              bool
 	harnesses         []sessionproto.HarnessInfo
 	reconnMu          sync.Mutex
@@ -109,7 +111,11 @@ func (c *chatConn) Call(ctx context.Context, method string, params map[string]an
 	start := time.Now()
 	result, err := c.link.Call(ctx, method, params)
 	if took := time.Since(start); took >= slowCall {
-		log.Printf("chat: conn[%s] call %s took=%v err=%v", c.id, method, took.Round(time.Millisecond), err)
+		prefix := "chat info"
+		if err != nil {
+			prefix = "chat"
+		}
+		log.Printf("%s: conn[%s] call %s took=%v err=%v", prefix, c.id, method, took.Round(time.Millisecond), err)
 	}
 	return result, err
 }
@@ -776,7 +782,7 @@ func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
 	}
 	wasReady := e.status == convReady
 	h.removeConvEntry(e.id)
-	log.Printf("chat: close conv=%s backend=%s session=%s status=%d reason=%s", e.id, e.backend, e.session.ID, e.status, reason)
+	log.Printf("chat info: close conv=%s backend=%s session=%s status=%d reason=%s", e.id, e.backend, e.session.ID, e.status, reason)
 	h.abandonEntryOpen(e, true)
 
 	conv := e.conv
@@ -974,10 +980,10 @@ func (c *chatConn) reopenStale(h *Hub, ctx context.Context, gen uint64) bool {
 	if !c.client.HasStale() {
 		return true
 	}
-	log.Printf("chat: conn[%s] reopen start gen=%d", c.id, gen)
+	log.Printf("chat info: conn[%s] reopen start gen=%d", c.id, gen)
 	for attempt := 1; ; attempt++ {
 		if ctx.Err() != nil || !c.isCurrentGen(gen) {
-			log.Printf("chat: conn[%s] reopen canceled gen=%d attempt=%d", c.id, gen, attempt)
+			log.Printf("chat info: conn[%s] reopen canceled gen=%d attempt=%d", c.id, gen, attempt)
 			return false
 		}
 		if !c.client.HasStale() {
@@ -987,11 +993,11 @@ func (c *chatConn) reopenStale(h *Hub, ctx context.Context, gen uint64) bool {
 		err := c.client.Reconnected(attemptCtx)
 		cancel()
 		if err == nil && !c.client.HasStale() {
-			log.Printf("chat: conn[%s] reopen done gen=%d attempt=%d", c.id, gen, attempt)
+			log.Printf("chat info: conn[%s] reopen done gen=%d attempt=%d", c.id, gen, attempt)
 			return true
 		}
 		if ctx.Err() != nil || !c.isCurrentGen(gen) {
-			log.Printf("chat: conn[%s] reopen canceled gen=%d attempt=%d err=%v", c.id, gen, attempt, err)
+			log.Printf("chat info: conn[%s] reopen canceled gen=%d attempt=%d err=%v", c.id, gen, attempt, err)
 			return false
 		}
 		delay := h.retryDelay(attempt)
@@ -1013,14 +1019,27 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 	}
 }
 
+func (c *chatConn) updateLoggedProblem(why string) bool {
+	c.problemLogMu.Lock()
+	defer c.problemLogMu.Unlock()
+	if c.loggedProblem == why {
+		return false
+	}
+	c.loggedProblem = why
+	return true
+}
+
 func (c *chatConn) handleProblem(h *Hub, why string, ready bool) {
 	if why == "" {
-		log.Printf("chat: conn[%s] state=connected ready=%v", c.id, ready)
+		c.updateLoggedProblem("")
+		log.Printf("chat info: conn[%s] state=connected ready=%v", c.id, ready)
 		if ready {
 			c.handleConnected(h)
 		}
 	} else {
-		log.Printf("chat: conn[%s] state=disconnected why=%s", c.id, why)
+		if c.updateLoggedProblem(why) {
+			log.Printf("chat: conn[%s] state=disconnected why=%s", c.id, why)
+		}
 		c.phoneInFlight.Store(0)
 		c.stopPhoneSync(false)
 		c.resetPhoneRegistered()

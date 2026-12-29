@@ -2,8 +2,9 @@
 // zeta.log；它满 MaxBytes 时换名成 zeta.log.1（旧的那份被替掉），所以两份加起来最多约 2×MaxBytes。内存里留最近 Capacity 条，
 // 给设置里诊断页的「运行日志」看；导出诊断包时这两个文件和 diag 下别的文件一起带上。
 //
-// 标准库 log 的输出也接到这里（入口 log.SetOutput 成 Log，见 Write）：各处的 log.Printf 不用改，按消息开头的「zeta:」「chat:」
-// 「host:」分类，记成警告（它们都是出了岔子、程序接着跑的事）。记之前先打码（helper/redact），文件里不留 token、密码。
+// 标准库 log 的输出也接到这里（入口 log.SetOutput 成 Log，见 Write）：各处的 log.Printf 不用改，按消息开头的「zeta:」「hub:」
+// 「chat:」「host:」分类；带「 info」「 error」后缀的（如「chat info:」「host info:」）按对应轻重记，其余默认记成警告（出了岔子、
+// 程序接着跑的事）。记之前先打码（helper/redact），文件里不留 token、密码。
 //
 // 文件一条一行：「2026-11-23 10:00:00.123 警告 [对话] 消息」，消息里的换行换成换行加四个空格，读取时按此拼回去。
 package runlog
@@ -68,7 +69,7 @@ func (t Topic) Name() string {
 	return string(t)
 }
 
-var prefixes = map[string]Topic{"zeta": App, "chat": Chat, "host": Device}
+var prefixes = map[string]Topic{"zeta": App, "hub": App, "chat": Chat, "host": Device}
 
 // Entry 是一条记录。
 type Entry struct {
@@ -165,17 +166,25 @@ func (l *Log) Add(level Level, topic Topic, message string) {
 	}
 }
 
-// Write 接标准库 log 的输出（log.SetOutput）：一次是一条消息。开头是「zeta: 」「chat: 」「host: 」的按它分类、去掉它，
-// 别的算应用、原样记；都记成警告。
+// Write 接标准库 log 的输出（log.SetOutput）：一次是一条消息。开头是「zeta: 」「hub: 」「chat: 」「host: 」的按它分类、去掉它，
+// 带「 info」或「 error」后缀的（如「chat info: 」「host info: 」）按对应轻重记，其余默认记成警告；别的算应用、原样记成警告。
 func (l *Log) Write(p []byte) (int, error) {
 	text := strings.TrimRight(string(p), "\n")
 	topic := App
+	level := Warn
 	if head, rest, ok := strings.Cut(text, ": "); ok {
-		if t, known := prefixes[head]; known {
-			topic, text = t, rest
+		candidate := Warn
+		prefix := head
+		if base, ok := strings.CutSuffix(head, " info"); ok {
+			prefix, candidate = base, Info
+		} else if base, ok := strings.CutSuffix(head, " error"); ok {
+			prefix, candidate = base, Error
+		}
+		if t, known := prefixes[prefix]; known {
+			topic, level, text = t, candidate, rest
 		}
 	}
-	l.Add(Warn, topic, text)
+	l.Add(level, topic, text)
 	return len(p), nil
 }
 

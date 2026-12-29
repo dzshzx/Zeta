@@ -250,7 +250,7 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host) {
 		cancel: cancel,
 	}
 	e.opening = att
-	log.Printf("chat: open start conv=%s backend=%s session=%s key=%s foreground=%v slot=%s keepAlive=%v",
+	log.Printf("chat info: open start conv=%s backend=%s session=%s key=%s foreground=%v slot=%s keepAlive=%v",
 		e.id, e.backend, e.session.ID, e.key, h.convs.foregroundID == e.id, slot, e.keepAlive)
 
 	opts := h.options(e.backend, e.session.Harness)
@@ -335,7 +335,11 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	e := att.entry
 	wasUnnamed := e.session.ID == ""
 	done := func(outcome string) {
-		log.Printf("chat: open done conv=%s backend=%s session=%s outcome=%s err=%v", e.id, e.backend, e.session.ID, outcome, err)
+		prefix := "chat info"
+		if outcome == "failed" {
+			prefix = "chat"
+		}
+		log.Printf("%s: open done conv=%s backend=%s session=%s outcome=%s err=%v", prefix, e.id, e.backend, e.session.ID, outcome, err)
 	}
 
 	if att.abandoned || e.opening != att || h.convs.get(e.id) != e {

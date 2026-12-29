@@ -322,16 +322,18 @@ func (s *Serve) Ended() bool {
 	return s.ended
 }
 
-func (s *Serve) waitBackoff(attempt int) (stopped, woken bool) {
+func (s *Serve) waitBackoff(attempt int, quiet bool) (stopped, woken bool) {
 	delay := s.opts.Backoff(attempt)
-	log.Printf("host: serve[%s] backoff attempt=%d delay=%v", s.tag(), attempt, delay)
+	if !quiet {
+		log.Printf("host info: serve[%s] backoff attempt=%d delay=%v", s.tag(), attempt, delay)
+	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	select {
 	case <-s.stop:
 		return true, false
 	case <-s.kick:
-		log.Printf("host: serve[%s] backoff woken by kick", s.tag())
+		log.Printf("host info: serve[%s] backoff woken by kick", s.tag())
 		return false, true
 	case <-timer.C:
 		return false, false
@@ -355,23 +357,31 @@ func (s *Serve) loop() {
 	}()
 	attempt := 0
 	everConnected := false
+	lastWhy := ""
 	for {
+		quiet := attempt > 1 && lastWhy != ""
 		if attempt > 0 {
-			stopped, woken := s.waitBackoff(attempt)
+			stopped, woken := s.waitBackoff(attempt, quiet)
 			if stopped {
 				return
 			}
 			if woken {
 				attempt = 0
+				quiet = false
 			}
 		}
-		log.Printf("host: serve[%s] dial attempt=%d", s.tag(), attempt)
+		if !quiet {
+			log.Printf("host info: serve[%s] dial attempt=%d", s.tag(), attempt)
+		}
 		kicksBefore := s.kickSeq.Load()
 		connected, why, fatal := s.connectOnce()
 		if s.isClosed() {
 			return
 		}
-		log.Printf("host: serve[%s] disconnected connected=%v fatal=%v why=%s", s.tag(), connected, fatal, why)
+		if connected || attempt == 0 || why != lastWhy {
+			log.Printf("host: serve[%s] disconnected connected=%v fatal=%v why=%s", s.tag(), connected, fatal, why)
+		}
+		lastWhy = why
 		s.notifyProblem(why)
 		everConnected = everConnected || connected
 		if fatal {
@@ -422,9 +432,6 @@ func (s *Serve) connectOnce() (connected bool, why string, fatal bool) {
 	}()
 	p, err := s.opts.Open(s.ctx)
 	if err != nil {
-		if !s.isClosed() {
-			log.Printf("host: serve[%s] open failed: %v", s.tag(), err)
-		}
 		return false, err.Error(), false
 	}
 	s.mu.Lock()
@@ -603,7 +610,7 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			wantZstd := !s.opts.DisableCompress && slices.Contains(methods, "zstd")
 			*connected = true
 			s.drainKick()
-			log.Printf("host: serve[%s] connected hostname=%q zstd=%v", s.tag(), head.Hostname, wantZstd)
+			log.Printf("host info: serve[%s] connected hostname=%q zstd=%v", s.tag(), head.Hostname, wantZstd)
 			// 排在能 Call 之前：这条连接上的第一条消息就记在这台设备名下、按这个语言出字
 			s.write(p, "core.client", s.introduction(wantZstd), nil)
 			for _, method := range s.opts.Subscriptions {

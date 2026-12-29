@@ -44,18 +44,34 @@ func TestStandardLogGoesIn(t *testing.T) {
 	std.Printf("chat: %s 的 conv.state 解不开：%v", "w1", "boom")
 	std.Printf("host: 会话列表的推送解不开")
 	std.Printf("zeta: 设置没存上")
+	std.Printf("hub: 清理已删会话布局失败")
+	std.Printf("chat info: open start conv=w1")
+	std.Printf("host info: serve[chat:r-1] connected")
+	std.Printf("zeta error: 崩溃恢复")
 	std.Printf("mygo: 别的库")
+	std.Printf("mygo info: 未知前缀带 info 不吞头")
 	got := l.Entries()
 	want := []struct {
+		level Level
 		topic Topic
 		text  string
-	}{{Chat, "w1 的 conv.state 解不开：boom"}, {Device, "会话列表的推送解不开"}, {App, "设置没存上"}, {App, "mygo: 别的库"}}
+	}{
+		{Warn, Chat, "w1 的 conv.state 解不开：boom"},
+		{Warn, Device, "会话列表的推送解不开"},
+		{Warn, App, "设置没存上"},
+		{Warn, App, "清理已删会话布局失败"},
+		{Info, Chat, "open start conv=w1"},
+		{Info, Device, "serve[chat:r-1] connected"},
+		{Error, App, "崩溃恢复"},
+		{Warn, App, "mygo: 别的库"},
+		{Warn, App, "mygo info: 未知前缀带 info 不吞头"},
+	}
 	if len(got) != len(want) {
 		t.Fatalf("记了 %d 条：%+v", len(got), got)
 	}
 	for i, w := range want {
-		if got[i].Topic != w.topic || got[i].Message != w.text || got[i].Level != Warn {
-			t.Errorf("第 %d 条：%+v，要 %v %q 警告", i, got[i], w.topic, w.text)
+		if got[i].Topic != w.topic || got[i].Message != w.text || got[i].Level != w.level {
+			t.Errorf("第 %d 条：%+v，要 level=%v topic=%v text=%q", i, got[i], w.level, w.topic, w.text)
 		}
 	}
 }
