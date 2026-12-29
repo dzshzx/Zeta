@@ -366,8 +366,15 @@ func isSharedBlocked(st chat.State) bool {
 }
 
 func (h *Hub) syncForegroundState(e *convEntry, prev, next chat.State) {
+	changed := false
 	if next.Key != "" && e.key != next.Key {
 		e.key = next.Key
+		changed = true
+	}
+	if e.syncNewSessionID(next) {
+		changed = true
+	}
+	if changed {
 		e.touchMeta()
 	}
 	if prev.Session != next.Session || ((next.Session != "" || e.session.ID != "") && LocalFromState(prev) != LocalFromState(next)) {

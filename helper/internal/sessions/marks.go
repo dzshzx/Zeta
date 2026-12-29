@@ -156,7 +156,7 @@ func editMarks(e *harness.Env, path string, edit func(marks map[string]string)) 
 		if len(marks) > 0 {
 			existing := e.SessionIDs()
 			for id := range marks {
-				if !existing[id] && (!fsutil.IsSessionID(id) || len(e.SessionFilesNamed(id)) == 0) {
+				if !existing[id] && (!fsutil.IsSessionID(id) || len(e.SessionFilesNamed(id)) == 0) && harness.SessionHarness(e, id) == nil {
 					delete(marks, id)
 				}
 			}

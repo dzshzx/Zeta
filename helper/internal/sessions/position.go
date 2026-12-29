@@ -64,14 +64,14 @@ func OrderSession(e *harness.Env, id string, rank float64) (uint64, error) {
 		return 0, ErrBadSession
 	}
 	files := validCopies(context.Background(), SortedSessionFiles(e.SessionFilesNamed(id)))
-	if len(files) == 0 {
+	if len(files) == 0 && harness.SessionHarness(e, id) == nil {
 		return 0, ErrNoSession
 	}
 	var rev uint64
 	err := editMarks(e, e.Order, func(lines map[string]string) {
 		p, _ := decodePosition(lines[id])
 		// 拖拽前已经写入、尚未推送的续聊不能在下一次扫描时覆盖这次拖拽。
-		if files[0].Exists {
+		if len(files) > 0 && files[0].Exists {
 			p.scan(context.Background(), files[0], e.OccupancyManager().SessionOwners()[id])
 		}
 		p.Rank = rank

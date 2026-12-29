@@ -670,3 +670,25 @@ func TestArchiveCanReturnAfterZoom(t *testing.T) {
 	f.clickMenuItem(t, locales.SessionArchive())
 	f.see(t, "部署脚本", locales.SessionBackToAll())
 }
+
+func TestPinUnlistedNewChat(t *testing.T) {
+	f := newOpsFixture(t)
+	f.newChat(t)
+	f.devices.TakeCalls("sessions.")
+
+	const newSID = "09bcfb16-001c-4fa7-914e-cd4d77baecff"
+	f.push(`"full":true,"session":"` + newSID + `","harness":"agy","title":"分析 Zeta 运行日志警告","cwd":"/home/box/web","busy":true`)
+
+	f.see(t, "分析 Zeta 运行日志警告")
+	f.menu(t, "分析 Zeta 运行日志警告", "置顶")
+	f.notSee(t, "置顶失败", "bad session id")
+	f.see(t, locales.SidebarGroupPinned())
+	if got := f.devices.TakeCallStrings("sessions."); !slices.Equal(got, []string{
+		f.id + ` sessions.pin {"pinned":true,"session":"` + newSID + `"}`,
+	}) {
+		t.Fatalf("置顶新对话发出的请求 = %v", got)
+	}
+	if !f.hub.Pinned(f.app.currentSession()) {
+		t.Fatalf("置顶后当前会话未处于置顶态：%+v", f.app.currentSession())
+	}
+}

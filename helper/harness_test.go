@@ -192,3 +192,22 @@ func TestSystemHarnesses(t *testing.T) {
 		}
 	}
 }
+
+func TestPinAndOrderLiveHostedAgyBeforeTranscriptFlushes(t *testing.T) {
+	e := testEnv(t)
+	_, _, _ = hosted(t, e, "zeta", handoffID, turnOn...)
+	c := startSessions(t, e)
+
+	if got := asObj(c.ok("sessions.pin", `"session":"`+handoffID+`","pinned":true`)); got["pinned"] != true {
+		t.Fatalf("置顶未落盘托管会话：%v", got)
+	}
+	if !agystore.ReadAnnotation(e.Agy, handoffID).Pinned {
+		t.Fatal("未写入 agy annotations 置顶标记")
+	}
+	if _, leaked := sessions.ReadMarkLines(e.Pinned)[handoffID]; leaked {
+		t.Fatalf("agy 会话不应误写入通用 pinned 文件：%v", sessions.ReadMarkLines(e.Pinned))
+	}
+	if got := asObj(c.ok("sessions.order", `"session":"`+handoffID+`","rank":12345`)); fmt.Sprint(got["rank"]) != "12345" {
+		t.Fatalf("排序未落盘托管会话：%v", got)
+	}
+}

@@ -427,9 +427,17 @@ func (agyHarness) OwnsSession(e *Env, id string) bool {
 	return false
 }
 
-func (agyHarness) Mark(e *Env, id, mark string, on bool) (bool, error) {
-	if !agystore.IsSessionID(id) || !agystore.HasSessionData(e.Agy, id) {
+func (h agyHarness) Mark(e *Env, id, mark string, on bool) (bool, error) {
+	if !agystore.IsSessionID(id) {
 		return false, nil
+	}
+	if !agystore.HasSessionData(e.Agy, id) {
+		if !h.OwnsSession(e, id) {
+			return false, nil
+		}
+		if !on {
+			return true, nil
+		}
 	}
 	if mark == MarkPinned {
 		return true, agystore.SetAnnotationPinned(e.Agy, id, on)

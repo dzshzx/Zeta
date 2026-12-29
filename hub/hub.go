@@ -703,7 +703,10 @@ func (h *Hub) Session(backend, id string) (hostlink.Session, bool) {
 		return s, true
 	}
 	if e := h.convs.findByIdentity(backend, id, "", true); e != nil {
-		return e.session, true
+		s := e.resolvedSession()
+		s.Backend = cmp.Or(s.Backend, backend)
+		s.ID = cmp.Or(s.ID, id)
+		return s, true
 	}
 	return hostlink.Session{}, false
 }

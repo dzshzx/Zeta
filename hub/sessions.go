@@ -83,7 +83,9 @@ func (h *Hub) updateCopies(s hostlink.Session, change func(x *hostlink.Session),
 		h.search.extra[key] = extra
 	}
 	for _, e := range h.convs.entries {
-		if sameSession(e.session, s) {
+		if sameSession(e.session, s) || (e.session.ID == "" && s.ID != "" && e.matchesIdentity(s.Backend, s.ID, "")) {
+			e.session.Backend = cmp.Or(e.session.Backend, e.backend, s.Backend)
+			e.session.ID = cmp.Or(e.session.ID, s.ID)
 			change(&e.session)
 			if notify {
 				e.touchMeta()

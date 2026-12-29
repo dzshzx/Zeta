@@ -399,6 +399,9 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 	if !inForeground {
 		e.syncBackgroundState(conv.State())
 	} else {
+		if wasUnnamed && e.syncNewSessionID(conv.State()) {
+			e.touchMeta()
+		}
 		h.notifyForegroundChange()
 	}
 	if !inForeground && !e.keepAlive && !(h.trackRunning && (isConvActive(conv) || h.activityInProgress(e.backend, e.session.ID))) && len(e.openWaiters) == 0 && len(e.readyWaiters) == 0 {

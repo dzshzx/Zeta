@@ -157,6 +157,28 @@ func (e *convEntry) setUnattended(u *Unattended) {
 	}
 }
 
+func (e *convEntry) syncNewSessionID(next chat.State) bool {
+	if next.Session == "" || e.session.ID != "" {
+		return false
+	}
+	e.session.Backend = cmp.Or(e.session.Backend, e.backend)
+	e.session.ID = next.Session
+	return true
+}
+
+func (e *convEntry) resolvedSession() hostlink.Session {
+	if e == nil {
+		return hostlink.Session{}
+	}
+	s := e.session
+	s.Backend = cmp.Or(s.Backend, e.backend)
+	if c := e.activeOrPendingConv(); c != nil {
+		st := c.State()
+		return MergeCurrentSession(&Chat{Backend: s.Backend, Session: s}, &st)
+	}
+	return MergeCurrentSession(&Chat{Backend: s.Backend, Session: s}, nil)
+}
+
 func (e *convEntry) syncBackgroundState(next chat.State) {
 	changed := false
 	if next.Session != "" && e.session.ID != next.Session {
