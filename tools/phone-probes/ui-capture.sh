@@ -50,6 +50,7 @@ launch_main_on_fixture() {
   for ((i = 0; i < 60; i++)); do
     if (($(grep -c 'Accepted publickey' "$PROBE_TMP/sshd.log" || true) > before)); then
       sleep 2.2
+      dismiss_system_anr_main
       return 0
     fi
     sleep 0.5
@@ -108,7 +109,15 @@ has_node_main() {
   return 1
 }
 
+dismiss_system_anr_main() {
+  if has_node_main "^aerr_wait$"; then
+    tap_main_re "^aerr_wait$" 0 || true
+    sleep 0.6
+  fi
+}
+
 ensure_app_foreground_main() {
+  dismiss_system_anr_main
   if has_node_main "^search_container_all_apps$|^apps_list_view$"; then
     android "am start --activity-single-top -n $COMPONENT >/dev/null"
     sleep 1.0
@@ -598,6 +607,15 @@ run_chat_capture() {
   new_chat_main
   cap_screen "40_chat_empty" "core"
 
+  if tap_main_re "^更多$|^更多操作$" 0; then
+    if tap_main_re "^启动项$" 0; then
+      cap_screen "47b_chat_launch_options" "popups_sheets"
+      back_until_node_main "^历史对话$" 2
+    else
+      cap_tap 610 900; sleep 0.5
+    fi
+  fi
+
   if tap_main_re "探针主机|home$" 0; then
     cap_screen "59_remote_dir_picker" "popups_sheets"
     cap_key 4; sleep 0.6
@@ -686,13 +704,11 @@ run_chat_capture() {
       cap_tap 610 900; sleep 0.5
     fi
   fi
-  if tap_main_re "^更多$|^更多操作$" 0 && tap_main_re "^启动项$" 0; then
-    cap_screen "47b_chat_launch_options" "popups_sheets"
-    back_until_node_main "^历史对话$" 2
-  fi
-
+  # 故意在展开「更多」菜单时发送外部分享文本，验证 IntakeChooser 弹出后自动收起残留锚点菜单。
+  tap_main_re "^更多$|^更多操作$" 0 || true
   share_text_main "分享触发目标选择框"
   if wait_node_main "选择目标对话|继续当前对话" 5; then
+    sleep 0.4
     cap_screen "58_intake_chooser" "popups_sheets"
     cap_tap 610 600; sleep 0.6
   fi

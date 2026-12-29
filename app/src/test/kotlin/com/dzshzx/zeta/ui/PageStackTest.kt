@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -680,6 +681,59 @@ class PageStackTest {
             exitingBounds.left > idleBounds.left,
         )
         compose.advanceUi(600)
+    }
+
+    @Test
+    fun occludedLayerClearsUnderlyingSemanticsAndRestoresOnUnocclude() {
+        val stack = PageStack()
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                Box(Modifier.fillMaxSize()) {
+                    ProvidePageOcclusion(
+                        occluded = { stack.occludesUnderlying },
+                        isolateNavigation = { stack.hasVisiblePages },
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().testTag("underlying-action").clickable {},
+                        )
+                    }
+                    Host(stack) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .background(Color.White)
+                                .testTag("foreground-page"),
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(
+            "未遮挡时底层可交互节点应出现在无障碍语义树中",
+            1,
+            compose.onAllNodesWithTag("underlying-action").fetchSemanticsNodes().size,
+        )
+
+        compose.runOnIdle { stack.open(AppPage.Settings) }
+        compose.waitForIdle()
+        assertTrue(stack.occludesUnderlying)
+        assertEquals(
+            "前景全屏页静止遮挡后，底层节点不得再泄漏到无障碍语义树",
+            0,
+            compose.onAllNodesWithTag("underlying-action").fetchSemanticsNodes().size,
+        )
+        assertEquals(
+            1,
+            compose.onAllNodesWithTag("foreground-page").fetchSemanticsNodes().size,
+        )
+
+        back()
+        assertFalse(stack.occludesUnderlying)
+        assertEquals(
+            "前景页退出解除遮挡后，底层节点语义应同步恢复",
+            1,
+            compose.onAllNodesWithTag("underlying-action").fetchSemanticsNodes().size,
+        )
     }
 
     @Composable

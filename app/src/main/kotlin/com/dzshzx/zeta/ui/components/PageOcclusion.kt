@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -12,11 +13,13 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.platform.InspectorInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -166,9 +169,22 @@ fun ProvidePageOcclusion(
             )
         }
     CompositionLocalProvider(*providers) {
-        Box(modifier.skipDrawWhenOccluded(layer.occluded)) { content() }
+        Box(
+            modifier
+                .skipDrawWhenOccluded(layer.occluded)
+                .shieldSemanticsAndFocusWhen(layer.occluded),
+        ) {
+            content()
+        }
     }
 }
+
+internal fun Modifier.shieldSemanticsAndFocusWhen(occluded: Boolean): Modifier =
+    if (occluded) {
+        clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    } else {
+        this
+    }
 
 @Composable
 fun ProvidePageOcclusion(

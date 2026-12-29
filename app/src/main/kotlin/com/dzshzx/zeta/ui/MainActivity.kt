@@ -52,6 +52,7 @@ import com.dzshzx.zeta.ui.chat.chatKeyboardShortcuts
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPageNavigationIsolated
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -336,7 +337,9 @@ internal fun ZetaApp(conversationRequests: Int) {
         ) {
             ProvidePageOcclusion(
                 occluded = { pages.occludesUnderlying },
-                isolateNavigation = { pages.hasVisiblePages },
+                isolateNavigation = {
+                    pages.hasVisiblePages || conversations.pendingIntake != null
+                },
             ) {
                 ConversationSidePaneScaffold(
                     visible = paneVisible,
@@ -416,70 +419,76 @@ internal fun ZetaApp(conversationRequests: Int) {
             }
         }
     }
-    PageStackHost(pages) { page ->
-        when (page) {
-            AppPage.Settings ->
-                SettingsScreen(
-                    onBack = { pages.close(page) },
-                    onRevealSession = { id ->
-                        sessionList.requestReveal(id)
-                        pages.close(page)
-                        setPaneVisible(true)
-                        sessionList.refresh()
-                    },
-                    onShowChat = { showChat() },
-                )
-            is AppPage.HarnessConfig -> HarnessConfigPage(pages, page, onShowChat = { showChat() })
-            AppPage.RemoteHosts -> RemoteHostsScreen(onBack = { pages.close(page) })
-            is AppPage.Tasks ->
-                BackgroundTasksScreen(
-                    scope = page.scope,
-                    task = page.task,
-                    onBack = { pages.close(page) },
-                    onOpenConversation = { key ->
-                        conversations.openConversation(key)
-                        showChat()
-                    },
-                )
-            is AppPage.Subagent ->
-                SubagentScreen(
-                    conversationKey = page.conversation,
-                    toolUseId = page.toolUse,
-                    onBack = { pages.close(page) },
-                )
-            is AppPage.SwarmBoard ->
-                SwarmBoardScreen(
-                    conversationKey = page.conversation,
-                    onBack = { pages.close(page) },
-                    onOpenConversation = { key ->
-                        conversations.openConversation(key)
-                        showChat()
-                    },
-                )
-            is AppPage.AgentTreeBoard ->
-                AgentTreeBoardScreen(
-                    conversationKey = page.conversationKey,
-                    onBack = { pages.close(page) },
-                    onOpenConversation = { key ->
-                        conversations.openConversation(key)
-                        showChat()
-                    },
-                )
-            is AppPage.Workflow ->
-                WorkflowScreen(
-                    conversationKey = page.conversation,
-                    runId = page.run,
-                    onBack = { pages.close(page) },
-                    onOpenConversation = { key ->
-                        conversations.openConversation(key)
-                        showChat()
-                    },
-                )
-            is AppPage.Artifacts ->
-                ArtifactsScreen(
-                    conversationKey = page.conversation,
-                    onBack = { pages.close(page) },
-                )
+    CompositionLocalProvider(
+        LocalPageNavigationIsolated provides
+            (LocalPageNavigationIsolated.current || conversations.pendingIntake != null),
+    ) {
+        PageStackHost(pages) { page ->
+            when (page) {
+                AppPage.Settings ->
+                    SettingsScreen(
+                        onBack = { pages.close(page) },
+                        onRevealSession = { id ->
+                            sessionList.requestReveal(id)
+                            pages.close(page)
+                            setPaneVisible(true)
+                            sessionList.refresh()
+                        },
+                        onShowChat = { showChat() },
+                    )
+                is AppPage.HarnessConfig ->
+                    HarnessConfigPage(pages, page, onShowChat = { showChat() })
+                AppPage.RemoteHosts -> RemoteHostsScreen(onBack = { pages.close(page) })
+                is AppPage.Tasks ->
+                    BackgroundTasksScreen(
+                        scope = page.scope,
+                        task = page.task,
+                        onBack = { pages.close(page) },
+                        onOpenConversation = { key ->
+                            conversations.openConversation(key)
+                            showChat()
+                        },
+                    )
+                is AppPage.Subagent ->
+                    SubagentScreen(
+                        conversationKey = page.conversation,
+                        toolUseId = page.toolUse,
+                        onBack = { pages.close(page) },
+                    )
+                is AppPage.SwarmBoard ->
+                    SwarmBoardScreen(
+                        conversationKey = page.conversation,
+                        onBack = { pages.close(page) },
+                        onOpenConversation = { key ->
+                            conversations.openConversation(key)
+                            showChat()
+                        },
+                    )
+                is AppPage.AgentTreeBoard ->
+                    AgentTreeBoardScreen(
+                        conversationKey = page.conversationKey,
+                        onBack = { pages.close(page) },
+                        onOpenConversation = { key ->
+                            conversations.openConversation(key)
+                            showChat()
+                        },
+                    )
+                is AppPage.Workflow ->
+                    WorkflowScreen(
+                        conversationKey = page.conversation,
+                        runId = page.run,
+                        onBack = { pages.close(page) },
+                        onOpenConversation = { key ->
+                            conversations.openConversation(key)
+                            showChat()
+                        },
+                    )
+                is AppPage.Artifacts ->
+                    ArtifactsScreen(
+                        conversationKey = page.conversation,
+                        onBack = { pages.close(page) },
+                    )
+            }
         }
     }
     IntakeChooser()

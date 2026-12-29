@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -163,6 +164,49 @@ class MiuixPageCollapseTest : ComposeUiTest() {
             rootBounds.bottom,
             bodyBounds.bottom,
             1f,
+        )
+    }
+
+    @Test
+    fun bottomGestureSafeViewportClipsContentAboveBottomInset() {
+        val insetPx = 48
+        compose.setContent {
+            ZetaTheme {
+                Box(Modifier.fillMaxSize().testTag("outer_root")) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .bottomGestureSafeViewport(
+                                enabled = true,
+                                bottomInsetPx = { insetPx },
+                            )
+                            .testTag("clipped_viewport"),
+                    ) {
+                        Column(Modifier.fillMaxSize()) {
+                            Spacer(Modifier.weight(1f))
+                            Text(
+                                "底部临界操作行",
+                                Modifier.fillMaxWidth().height(80.dp).testTag("tail_row"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val outerBounds = compose.onNodeWithTag("outer_root").fetchSemanticsNode().boundsInRoot
+        val viewportBounds =
+            compose.onNodeWithTag("clipped_viewport").fetchSemanticsNode().boundsInRoot
+        val rowBounds = compose.onNodeWithTag("tail_row").fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "视口底边应精确停在底部手势安全区上方",
+            outerBounds.bottom - insetPx,
+            viewportBounds.bottom,
+            1f,
+        )
+        assertTrue(
+            "视口内文字节点底边不得越入底部手势条禁区：row.bottom=${rowBounds.bottom}, limit=${outerBounds.bottom - insetPx}",
+            rowBounds.bottom <= outerBounds.bottom - insetPx + 0.5f,
         )
     }
 

@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.window.PopupPositionProvider as ComposePopupPositionProvider
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.LocalPageNavigationIsolated
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaElevation
@@ -418,6 +420,13 @@ private fun AnchoredPopupOverlay(
     val latestDismissFinished by rememberUpdatedState(onDismissFinished)
     val latestAnchorBounds by rememberUpdatedState(anchorBounds)
     val latestBottomMarginState = rememberUpdatedState(bottomMarginPx)
+    val pageBlocked = LocalPageOccluded.current || LocalPageNavigationIsolated.current
+
+    LaunchedEffect(show, pageBlocked) {
+        if (show && pageBlocked) {
+            guardedDismiss()
+        }
+    }
 
     LaunchedEffect(show) {
         if (show) {

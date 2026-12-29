@@ -21,9 +21,14 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
+import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Scaffold
 
 /**
  * [IntakeChooser] 窗口对话框退场防重入与吞触摸回归：退场期内点击暗幕不得重入 `onDismissRequest`，点击按钮或无障碍/键盘
@@ -223,5 +228,63 @@ class IntakeChooserExitGuardTest : ComposeUiTest(motionScale = 1f) {
 
         advanceUi(1000)
         compose.onAllNodesWithText(Strings.composerContinueThis()).assertCountEquals(0)
+    }
+
+    @Test
+    fun openTopBarMoreMenuAutoDismissesWhenIntakeChooserArrives() {
+        val runtime = Fixtures.readyRuntime(app)
+        val conversations = runtime.conversations
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    Scaffold {
+                        ProvidePageOcclusion(
+                            occluded = { false },
+                            isolateNavigation = { conversations.pendingIntake != null },
+                        ) {
+                            TopBarMoreMenu(
+                                listOf(
+                                    MenuEntry(
+                                        listOf(
+                                            MenuItem(Strings.chatFindInChat(), onClick = {}),
+                                        ),
+                                    ),
+                                ),
+                            )
+                        }
+                    }
+                    IntakeChooserDialog(
+                        conversations = conversations,
+                        onDismissRequest = { conversations.pendingIntake = null },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 1. 先展开顶栏「更多」菜单
+        compose.onNodeWithText(Strings.chatFindInChat()).assertDoesNotExist()
+        compose.onAllNodesWithText(Strings.componentsMore()).fetchSemanticsNodes().let { nodes ->
+            if (nodes.isNotEmpty()) {
+                compose.onNodeWithText(Strings.componentsMore()).performClick()
+            } else {
+                compose
+                    .onNode(
+                        androidx.compose.ui.test.hasContentDescription(
+                            Strings.componentsMore(),
+                        ),
+                    )
+                    .performClick()
+            }
+        }
+        advanceUi(500)
+        compose.onNodeWithText(Strings.chatFindInChat()).assertExists()
+
+        // 2. 外部分享到达弹出 IntakeChooser 后，残留的「更多」菜单应自动收起卸载
+        conversations.pendingIntake = Intake(source = IntakeSource.Share, text = "外部分享文本")
+        advanceUi(600)
+        compose.onNodeWithText(Strings.composerIntakeTitle()).assertExists()
+        compose.onAllNodesWithText(Strings.chatFindInChat()).assertCountEquals(0)
     }
 }

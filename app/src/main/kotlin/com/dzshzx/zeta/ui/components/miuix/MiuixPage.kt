@@ -29,10 +29,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -96,6 +98,7 @@ fun MiuixPageScaffold(
                 (safeBottom - imeBottom).coerceAtLeast(0)
             }
         }
+    val hasBottomBar = bottomBar != null
     Scaffold(
         modifier = modifier.fillMaxSize().imeInsetBackground(windowFocused).then(imePadding),
         containerColor = MiuixTheme.colorScheme.surface,
@@ -119,21 +122,63 @@ fun MiuixPageScaffold(
         WidePageContent(modifier = Modifier.background(MiuixTheme.colorScheme.surface)) {
             sidePadding ->
             val scope =
-                remember(innerPadding, sidePadding, density, remainingBottomPx) {
+                remember(innerPadding, sidePadding, density, remainingBottomPx, hasBottomBar) {
                     MiuixPageContentScope(
                         MiuixPagePadding(
                             innerPadding = innerPadding,
                             sidePadding = sidePadding,
                             density = density,
                             remainingBottomPx = remainingBottomPx,
+                            hasBottomBar = hasBottomBar,
                         ),
                     )
                 }
-            CompositionLocalProvider(LocalScaffoldExtraDialogs provides null) { content(scope) }
+            Box(
+                Modifier.fillMaxSize()
+                    .bottomGestureSafeViewport(
+                        enabled = !hasBottomBar,
+                        bottomInsetPx = remainingBottomPx,
+                    ),
+            ) {
+                CompositionLocalProvider(LocalScaffoldExtraDialogs provides null) { content(scope) }
+            }
             ScaffoldExtraDialogsSlot()
         }
     }
 }
+
+internal fun Modifier.bottomGestureSafeViewport(
+    enabled: Boolean,
+    bottomInsetPx: () -> Int,
+): Modifier =
+    if (!enabled) {
+        this
+    } else {
+        this.layout { measurable, constraints ->
+                val inset = bottomInsetPx().coerceAtLeast(0)
+                val maxH =
+                    if (constraints.hasBoundedHeight) {
+                        (constraints.maxHeight - inset).coerceAtLeast(0)
+                    } else {
+                        Constraints.Infinity
+                    }
+                val minH =
+                    if (
+                        constraints.hasBoundedHeight &&
+                            constraints.minHeight == constraints.maxHeight
+                    ) {
+                        maxH
+                    } else {
+                        constraints.minHeight.coerceAtMost(maxH)
+                    }
+                val placeable =
+                    measurable.measure(constraints.copy(minHeight = minH, maxHeight = maxH))
+                val outerW = placeable.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+                val outerH = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight)
+                layout(outerW, outerH) { placeable.placeRelative(0, 0) }
+            }
+            .clipToBounds()
+    }
 
 @Composable
 private fun ScaffoldExtraDialogsSlot() {
@@ -147,6 +192,7 @@ private class MiuixPagePadding(
     private val sidePadding: Dp,
     private val density: Density,
     private val remainingBottomPx: () -> Int,
+    private val hasBottomBar: Boolean,
 ) : PaddingValues {
     override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
         innerPadding.calculateLeftPadding(layoutDirection) + sidePadding
@@ -156,11 +202,14 @@ private class MiuixPagePadding(
     override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
         innerPadding.calculateRightPadding(layoutDirection) + sidePadding
 
-    override fun calculateBottomPadding(): Dp =
-        max(
-            innerPadding.calculateBottomPadding(),
-            with(density) { remainingBottomPx().toDp() },
-        )
+    override fun calculateBottomPadding(): Dp {
+        val remainingDp = with(density) { remainingBottomPx().toDp() }
+        return if (hasBottomBar) {
+            max(innerPadding.calculateBottomPadding(), remainingDp)
+        } else {
+            (innerPadding.calculateBottomPadding() - remainingDp).coerceAtLeast(0.dp)
+        }
+    }
 }
 
 @Composable
