@@ -23,38 +23,51 @@ func TestWithMygoPatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	dir := t.TempDir()
 	script, err := filepath.Abs("with-mygo.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	cmd := exec.Command("bash", script, "go", "test", "-c", "-o", filepath.Join(dir, "windows.test.exe"), "github.com/egoist/mygo/internal/windows")
-	cmd.Env = append(os.Environ(), "GOOS=windows", "GOARCH=amd64", "CGO_ENABLED=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("with-mygo.sh windows/amd64 test compile failed: %v\n%s", err, out)
-	}
+	t.Run("compile_and_vet", func(t *testing.T) {
+		t.Parallel()
+		outExe := filepath.Join(t.TempDir(), "windows.test.exe")
+		cmd := exec.Command("bash", script, "bash", "-ec",
+			`GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go test -c -o "$1" github.com/egoist/mygo/internal/windows && GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go vet github.com/egoist/mygo/internal/windows`,
+			"--", outExe)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("with-mygo.sh compile/vet failed: %v\n%s", err, out)
+		}
+	})
 
-	vet := exec.Command("bash", script, "go", "vet", "github.com/egoist/mygo/internal/windows")
-	vet.Env = append(os.Environ(), "GOOS=windows", "GOARCH=arm64", "CGO_ENABLED=0")
-	if out, err := vet.CombinedOutput(); err != nil {
-		t.Fatalf("with-mygo.sh windows/arm64 vet failed: %v\n%s", err, out)
-	}
-
-	mismatchDir := filepath.Join(dir, "mismatch")
-	if err := os.MkdirAll(mismatchDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(mismatchDir, "go.mod"), []byte("module example.com/mismatch\n\ngo 1.27.5\n\nrequire github.com/egoist/mygo v1.0.0-beta.99\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	mismatch := exec.Command("bash", script, "true")
-	mismatch.Dir = mismatchDir
-	out, err := mismatch.CombinedOutput()
-	if err == nil {
-		t.Fatalf("expected with-mygo.sh to fail on version mismatch, got success:\n%s", out)
-	}
-	if !strings.Contains(string(out), "v1.0.0-beta.99") {
-		t.Fatalf("unexpected mismatch error output:\n%s", out)
-	}
+	t.Run("version_mismatch", func(t *testing.T) {
+		t.Parallel()
+		tmp := t.TempDir()
+		proxyV := filepath.Join(tmp, "proxy", "github.com", "egoist", "mygo", "@v")
+		if err := os.MkdirAll(proxyV, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(proxyV, "v1.0.0-beta.99.info"), []byte(`{"Version":"v1.0.0-beta.99"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(proxyV, "v1.0.0-beta.99.mod"), []byte("module github.com/egoist/mygo\n\ngo 1.27.5\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mismatchDir := filepath.Join(tmp, "mod")
+		if err := os.MkdirAll(mismatchDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(mismatchDir, "go.mod"), []byte("module example.com/mismatch\n\ngo 1.27.5\n\nrequire github.com/egoist/mygo v1.0.0-beta.99\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mismatch := exec.Command("bash", script, "true")
+		mismatch.Dir = mismatchDir
+		mismatch.Env = append(os.Environ(), "GOPROXY=file://"+filepath.ToSlash(filepath.Join(tmp, "proxy")), "GOSUMDB=off", "GOMODCACHE="+filepath.Join(tmp, "modcache"))
+		out, err := mismatch.CombinedOutput()
+		if err == nil {
+			t.Fatalf("expected with-mygo.sh to fail on version mismatch, got success:\n%s", out)
+		}
+		if !strings.Contains(string(out), "v1.0.0-beta.99") {
+			t.Fatalf("unexpected mismatch error output:\n%s", out)
+		}
+	})
 }

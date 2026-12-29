@@ -43,10 +43,25 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
  	dmHandlers        = map[uintptr]*dmHandler{}
  	// dmZoomToRect calls IDirectManipulationViewport::ZoomToRect, which
  	// takes floats.
-@@ -218,65 +219,136 @@
+@@ -218,66 +219,112 @@
  	pending atomic.Bool
  }
  
+-func initDM() {
+-	handler := func(this uintptr) *dmHandler { return dmHandlers[this] }
+-	// The interaction interface is the handler's second word.
+-	second := func(this uintptr) uintptr { return this - unsafe.Sizeof(uintptr(0)) }
+-	query := func(h *dmHandler, riid, out uintptr) uintptr {
+-		switch *(*GUID)(native(riid)) {
+-		case iidIUnknown, iidDirectManipulationViewportHandler:
+-			*(*uintptr)(native(out)) = uintptr(unsafe.Pointer(h))
+-		case iidDirectManipulationInteractionEvent:
+-			*(*uintptr)(native(out)) = uintptr(unsafe.Pointer(&h.interaction))
+-		default:
+-			*(*uintptr)(native(out)) = 0
+-			return eNoInterface
+-		}
+-		h.refs++
 +func dmViewportOf(this uintptr) *dmViewport {
 +	dmMu.Lock()
 +	defer dmMu.Unlock()
@@ -54,6 +69,26 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
 +		return h.d
 +	}
 +	return nil
++}
++
++func dmDispatch(this uintptr, fn func(*dmViewport)) uintptr {
++	d := dmViewportOf(this)
++	if d == nil {
+ 		return sOK
+ 	}
+-	addRef := func(h *dmHandler) uintptr {
+-		h.refs++
+-		return uintptr(h.refs)
++	if !onUIThread() {
++		d.s.w.b.post(func() {
++			if d := dmViewportOf(this); d != nil {
++				fn(d)
++			}
++		})
++		return sOK
++	}
++	fn(d)
++	return sOK
 +}
 +
 +func dmQuery(this, riid, out uintptr) uintptr {
@@ -96,31 +131,13 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
 +	if h.refs <= 0 {
 +		delete(dmHandlers, this)
 +		return 0
-+	}
+ 	}
 +	return uintptr(h.refs)
 +}
 +
- func initDM() {
--	handler := func(this uintptr) *dmHandler { return dmHandlers[this] }
- 	// The interaction interface is the handler's second word.
- 	second := func(this uintptr) uintptr { return this - unsafe.Sizeof(uintptr(0)) }
--	query := func(h *dmHandler, riid, out uintptr) uintptr {
--		switch *(*GUID)(native(riid)) {
--		case iidIUnknown, iidDirectManipulationViewportHandler:
--			*(*uintptr)(native(out)) = uintptr(unsafe.Pointer(h))
--		case iidDirectManipulationInteractionEvent:
--			*(*uintptr)(native(out)) = uintptr(unsafe.Pointer(&h.interaction))
--		default:
--			*(*uintptr)(native(out)) = 0
--			return eNoInterface
--		}
--		h.refs++
--		return sOK
--	}
--	addRef := func(h *dmHandler) uintptr {
--		h.refs++
--		return uintptr(h.refs)
--	}
++func initDM() {
++	// The interaction interface is the handler's second word.
++	second := func(this uintptr) uintptr { return this - unsafe.Sizeof(uintptr(0)) }
  	dmVtbl = [6]uintptr{
 -		syscall.NewCallback(func(this, riid, out uintptr) uintptr { return query(handler(this), riid, out) }),
 -		syscall.NewCallback(func(this uintptr) uintptr { return addRef(handler(this)) }),
@@ -132,22 +149,10 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
  		syscall.NewCallback(func(this, viewport, current, previous uintptr) uintptr {
 -			if h := handler(this); h != nil && h.d != nil {
 -				h.d.statusChanged(int32(uint32(current)), int32(uint32(previous)))
-+			d := dmViewportOf(this)
-+			if d == nil {
-+				return sOK
-+			}
+-			}
+-			return sOK
 +			cur, prev := int32(uint32(current)), int32(uint32(previous))
-+			if !onUIThread() {
-+				p := this
-+				d.s.w.b.post(func() {
-+					if d := dmViewportOf(p); d != nil {
-+						d.statusChanged(cur, prev)
-+					}
-+				})
-+				return sOK
- 			}
-+			d.statusChanged(cur, prev)
- 			return sOK
++			return dmDispatch(this, func(d *dmViewport) { d.statusChanged(cur, prev) })
  		}),
  		// OnViewportUpdated(viewport)
  		syscall.NewCallback(func(this, viewport uintptr) uintptr { return sOK }),
@@ -155,28 +160,15 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
  		syscall.NewCallback(func(this, viewport, content uintptr) uintptr {
 -			if h := handler(this); h != nil && h.d != nil && content != 0 {
 -				h.d.contentUpdated(content)
-+			if content == 0 {
++			if content == 0 || dmViewportOf(this) == nil {
 +				return sOK
-+			}
-+			d := dmViewportOf(this)
-+			if d == nil {
-+				return sOK
-+			}
+ 			}
+-			return sOK
 +			var m [6]float32
 +			if failed(comCall(content, dmContentGetContentTransform, uintptr(unsafe.Pointer(&m[0])), 6)) {
 +				return sOK
 +			}
-+			if !onUIThread() {
-+				p := this
-+				d.s.w.b.post(func() {
-+					if d := dmViewportOf(p); d != nil {
-+						d.contentTransform(m)
-+					}
-+				})
-+				return sOK
- 			}
-+			d.contentTransform(m)
- 			return sOK
++			return dmDispatch(this, func(d *dmViewport) { d.contentTransform(m) })
  		}),
  	}
  	dmInteractionVtbl = [4]uintptr{
@@ -198,25 +190,14 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
 -					h.d.interacting = false
 -				}
 -				h.d.tick()
-+			p := second(this)
-+			d := dmViewportOf(p)
-+			if d == nil {
-+				return sOK
- 			}
+-			}
+-			return sOK
 +			kind := int32(uint32(interaction))
-+			if !onUIThread() {
-+				d.s.w.b.post(func() {
-+					if d := dmViewportOf(p); d != nil {
-+						d.interactionChanged(kind)
-+					}
-+				})
-+				return sOK
-+			}
-+			d.interactionChanged(kind)
- 			return sOK
++			return dmDispatch(second(this), func(d *dmViewport) { d.interactionChanged(kind) })
  		}),
  	}
-@@ -315,9 +387,12 @@
+ }
+@@ -315,9 +362,12 @@
  		return nil
  	}
  	h := &dmHandler{vtbl: &dmVtbl, interaction: &dmInteractionVtbl, refs: 1, d: d}
@@ -231,7 +212,7 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
  		d.cookie = 0
  		return nil
  	}
-@@ -351,8 +426,11 @@
+@@ -351,8 +401,11 @@
  		}
  	}
  	if h := d.handler; h != nil {
@@ -244,7 +225,7 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
  		d.handler = nil
  	}
  	release(d.viewport)
-@@ -361,14 +439,6 @@
+@@ -361,14 +414,6 @@
  	d.viewport, d.update, d.manager = 0, 0, 0
  }
  
@@ -259,32 +240,37 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
  // resize gives the viewport the surface's size, in pixels.
  func (d *dmViewport) resize(width, height int32) {
  	if d == nil || d.viewport == 0 || width <= 0 || height <= 0 || width == d.width && height == d.height {
-@@ -440,11 +510,25 @@
+@@ -440,11 +485,17 @@
  	dmZoomToRect(d.viewport, x, y, x+float32(d.width), y+float32(d.height), a)
  }
  
+-func (d *dmViewport) contentUpdated(content uintptr) {
+-	var m [6]float32
+-	if failed(comCall(content, dmContentGetContentTransform, uintptr(unsafe.Pointer(&m[0])), 6)) {
+-		return
 +func (d *dmViewport) interactionChanged(interaction int32) {
 +	switch interaction {
 +	case dmInteractionBegin:
 +		d.interacting = true
 +	case dmInteractionEnd:
 +		d.interacting = false
-+	}
-+	d.tick()
-+}
-+
- func (d *dmViewport) contentUpdated(content uintptr) {
- 	var m [6]float32
- 	if failed(comCall(content, dmContentGetContentTransform, uintptr(unsafe.Pointer(&m[0])), 6)) {
- 		return
  	}
-+	d.contentTransform(m)
++	d.tick()
 +}
 +
 +func (d *dmViewport) contentTransform(m [6]float32) {
  	g, phase, dx, dy, ratio := d.tracker.content(m[0], m[4], m[5])
  	if g == dmIdle {
  		return
+@@ -503,7 +554,7 @@
+ }
+ 
+ // updateNow moves the viewport's content to where the fingers and its
+-// inertia have it now, which calls back contentUpdated.
++// inertia have it now, which calls back OnContentUpdated.
+ func (d *dmViewport) updateNow() {
+ 	d.pending.Store(false)
+ 	if d.stop != nil && d.update != 0 {
 --- a/internal/windows/dmanip_test.go
 +++ b/internal/windows/dmanip_test.go
 @@ -3,7 +3,10 @@
@@ -298,16 +284,14 @@ patch --silent --fuzz=0 -d "$work/mygo" -p1 <<'PATCH'
  
  	"github.com/egoist/mygo/internal/platform"
  )
-@@ -79,3 +82,83 @@
+@@ -79,3 +82,81 @@
  	status(dmReady, dmInertia, true, false)
  	content(1, 0, 1, want{dmScroll, began, 0, 1, 1})
  }
 +
 +func TestDMHandlerConcurrent(t *testing.T) {
 +	dmOnce.Do(initDM)
-+	origPost := postAppMessage
-+	postAppMessage = func(uintptr, uint32, uintptr, uintptr) {}
-+	defer func() { postAppMessage = origPost }()
++	stubPostAppMessage(t, func(uintptr, uint32, uintptr, uintptr) {})
 +
 +	b := New()
 +	b.appHwnd = 1
