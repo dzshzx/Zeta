@@ -443,7 +443,13 @@ func TestSearchMultiSelectActsOnBeyondLimitHit(t *testing.T) {
 	f.menu(t, "早期配置", "删除")
 	f.clickNamed(t, "删除", 0)
 	f.tt.Frame()
-	f.notSee(t, "早期配置")
+	// Texts() 包含搜索输入框当前文本，不能用 notSee 判断结果项已删。
+	f.see(t, "没有匹配的对话")
+	for _, a := range f.tt.AccessAll() {
+		if a.Name == "早期配置" {
+			t.Fatalf("删除后仍存在 %q 结果项：%+v", "早期配置", a)
+		}
+	}
 	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"old-1"}`) {
 		t.Fatalf("delete call = %q", got)
 	}

@@ -183,11 +183,9 @@ func main() {
 		updater.Start()
 	})
 	closeToasts := func() { _ = toasts.Close() }
-	// 退出时反注册 COM Toast 激活类厂（排在 exitWhenSessionEnds 之前，保证关机/升级时也能跑完）。
+	// WM_ENDSESSION 下 OnQuit 在进程被系统结束前同步执行，defer 仅在 App.Run 返回时跑到。
 	mygo.App.OnQuit(closeToasts)
 	defer closeToasts()
-	// 最后注册：系统结束会话时等别的退出回调都跑完再结束进程（endsession.go）
-	exitWhenSessionEnds(func(s string) { runLog.Add(runlog.Info, runlog.App, s) })
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

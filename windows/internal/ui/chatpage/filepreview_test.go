@@ -26,6 +26,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -52,7 +53,7 @@ func (f *fakePreviewWebView) callerPage() *mygo.Page { return &f.page }
 func (f *fakePreviewWebView) LoadURL(rawURL string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.opts.URL != "" || f.willNav == nil || f.winOpen == nil || !mygo.Protocol.IsHandled(previewScheme) {
+	if f.opts.URL != "" || f.willNav == nil || f.winOpen == nil || !protocol.IsHandled(previewScheme) {
 		return errors.New("首次导航前必须注册协议和导航拦截")
 	}
 	if v, ok := previewPages.Load(&f.page); !ok || v.(*previewSession).url != rawURL {

@@ -23,6 +23,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/assets/swarmdash"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 )
 
 type previewKind int
@@ -107,7 +108,7 @@ type previewByteReader func(ctx context.Context, path string, limit int64) ([]by
 // mygo 在创建 WebView 时安装协议过滤器。Windows 上的虚拟主机请求由 WebView2
 // 直接交给这个处理函数，不监听本机端口，也不把远端目录映射到本地磁盘。
 var registerPreviewProtocol = sync.OnceValue(func() error {
-	return mygo.Protocol.HandleFunc(previewScheme, func(w http.ResponseWriter, req *http.Request) {
+	return protocol.HandleFunc(previewScheme, func(w http.ResponseWriter, req *http.Request) {
 		servePreview(mygo.CallerPage(req.Context()), w, req)
 	})
 })

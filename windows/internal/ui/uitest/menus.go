@@ -53,15 +53,34 @@ func CloseMenu(tt *ui.Tester) {
 }
 
 func popoverItems(tt *ui.Tester) []ui.AccessInfo {
-	tree, info := tt.Access(), tt.AccessAll()
-	inMenu := make([]bool, len(tree.Nodes))
+	info := tt.AccessAll()
+	byParent := make(map[uint64]uint64, len(info))
+	isMenu := make(map[uint64]bool)
+	for _, item := range info {
+		byParent[item.ID] = item.ParentID
+		if item.Role == ui.RoleMenu {
+			isMenu[item.ID] = true
+		}
+	}
+	inMenu := func(id uint64) bool {
+		for id != 0 {
+			if isMenu[id] {
+				return true
+			}
+			parent, ok := byParent[id]
+			if !ok || parent == id {
+				return false
+			}
+			id = parent
+		}
+		return false
+	}
 	var items []ui.AccessInfo
-	for i, node := range tree.Nodes {
-		inMenu[i] = node.Role == ui.RoleMenu || node.Parent >= 0 && inMenu[node.Parent]
-		if inMenu[i] {
-			switch node.Role {
+	for _, item := range info {
+		if inMenu(item.ID) {
+			switch item.Role {
 			case ui.RoleMenuItem, ui.RoleMenuItemRadio, ui.RoleMenuItemCheckBox, ui.RoleSeparator:
-				items = append(items, info[i])
+				items = append(items, item)
 			}
 		}
 	}

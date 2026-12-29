@@ -255,8 +255,9 @@ func New() *Chat {
 	thinkingCode := CodeBlockHandler(&ch.thinking, ch.wrapLines, ch.setWrapLines)
 	ch.answer.CodeBlock = answerCode
 	ch.thinking.CodeBlock = thinkingCode
-	onLink := func(raw string) {
+	onLink := func(raw string) bool {
 		openMarkdownLinkAt(raw, ch.OnOpenFile, ch.OnOpenFileAt, ch.OpenConversation, ch.OpenLink)
+		return true
 	}
 	codeLink := func(code string) (string, bool) {
 		cwd, home := ch.resolveBase()

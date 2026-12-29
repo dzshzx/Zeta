@@ -39,7 +39,7 @@ func In(locale string) Messages { return Messages{locale} }
 //
 // 对话里的灰色提示：用户停止了这一轮。
 func NoticeStopped() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeStopped() })
+	return Catalog.Say("noticeStopped", nil)
 }
 
 // NoticeStopped says "已停止"
@@ -55,7 +55,7 @@ func (msgs Messages) NoticeStopped() string {
 //
 // 对话里的灰色提示：用户插话，引擎停下当前这一轮先处理插的话。
 func NoticeSteered() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeSteered() })
+	return Catalog.Say("noticeSteered", nil)
 }
 
 // NoticeSteered says "已打断，先处理插话"
@@ -71,7 +71,7 @@ func (msgs Messages) NoticeSteered() string {
 //
 // 几项并列时中间的顿号（比如「正式版、测试版」）。
 func ListSeparator() string {
-	return i18n.Say(func(l string) string { return In(l).ListSeparator() })
+	return Catalog.Say("listSeparator", nil)
 }
 
 // ListSeparator says "、"
@@ -87,7 +87,7 @@ func (msgs Messages) ListSeparator() string {
 //
 // 工具那一步的结果：这一轮停了或进程没了，工具没跑完。
 func StepInterrupted() string {
-	return i18n.Say(func(l string) string { return In(l).StepInterrupted() })
+	return Catalog.Say("stepInterrupted", nil)
 }
 
 // StepInterrupted says "已中断"
@@ -103,7 +103,7 @@ func (msgs Messages) StepInterrupted() string {
 //
 // 工具那一步的结果：同一条回复里这次调用排在提问后面，引擎停下等回答，没有执行它（没出错，也没被拒绝）。
 func StepSkipped() string {
-	return i18n.Say(func(l string) string { return In(l).StepSkipped() })
+	return Catalog.Say("stepSkipped", nil)
 }
 
 // StepSkipped says "已跳过"
@@ -119,7 +119,7 @@ func (msgs Messages) StepSkipped() string {
 //
 // 输入栏里 ! 命令那一步的结果：命令什么也没输出。
 func StepShellNoOutput() string {
-	return i18n.Say(func(l string) string { return In(l).StepShellNoOutput() })
+	return Catalog.Say("stepShellNoOutput", nil)
 }
 
 // StepShellNoOutput says "（无输出）"
@@ -137,7 +137,7 @@ func (msgs Messages) StepShellNoOutput() string {
 // 命令那一步的结果：命令的输出，后面一行是不为 0
 // 的退出码。
 func StepShellExit(output string, code string) string {
-	return i18n.Say(func(l string) string { return In(l).StepShellExit(output, code) })
+	return Catalog.Say("stepShellExit", map[string]any{"output": output, "code": code})
 }
 
 // StepShellExit says "{output}\n退出码 {code}"
@@ -156,7 +156,7 @@ func (msgs Messages) StepShellExit(output string, code string) string {
 // 输入栏里 ! 命令那一步的结果：没有输出，退出码不为
 // 0。
 func StepShellNoOutputExit(code string) string {
-	return i18n.Say(func(l string) string { return In(l).StepShellNoOutputExit(code) })
+	return Catalog.Say("stepShellNoOutputExit", map[string]any{"code": code})
 }
 
 // StepShellNoOutputExit says "（无输出）\n退出码 {code}"
@@ -173,7 +173,7 @@ func (msgs Messages) StepShellNoOutputExit(code string) string {
 //
 // 对话里的灰色提示：/clear 之后引擎换了一个新会话。
 func NoticeContextCleared() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeContextCleared() })
+	return Catalog.Say("noticeContextCleared", nil)
 }
 
 // NoticeContextCleared says "上下文已清空，下面是新的对话"
@@ -190,7 +190,7 @@ func (msgs Messages) NoticeContextCleared() string {
 // 对话里的灰色提示：Antigravity
 // 的协调者自己醒来输出时你发了新消息，当时等你回应的确认随之取消。
 func NoticePromptCancelledByMessage() string {
-	return i18n.Say(func(l string) string { return In(l).NoticePromptCancelledByMessage() })
+	return Catalog.Say("noticePromptCancelledByMessage", nil)
 }
 
 // NoticePromptCancelledByMessage says "这条确认已因新消息取消"
@@ -207,7 +207,7 @@ func (msgs Messages) NoticePromptCancelledByMessage() string {
 //
 // 对话里的灰色提示：手动压缩了上下文。
 func NoticeCompacted() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeCompacted() })
+	return Catalog.Say("noticeCompacted", nil)
 }
 
 // NoticeCompacted says "上下文已压缩"
@@ -223,7 +223,7 @@ func (msgs Messages) NoticeCompacted() string {
 //
 // 对话里的灰色提示：引擎自动压缩了上下文。
 func NoticeAutoCompacted() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeAutoCompacted() })
+	return Catalog.Say("noticeAutoCompacted", nil)
 }
 
 // NoticeAutoCompacted says "上下文已自动压缩"
@@ -240,7 +240,7 @@ func (msgs Messages) NoticeAutoCompacted() string {
 // 对话里的灰色提示：手动压缩了上下文，tokens
 // 是压缩前的大小，如 26.9K。
 func NoticeCompactedFrom(tokens string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeCompactedFrom(tokens) })
+	return Catalog.Say("noticeCompactedFrom", map[string]any{"tokens": tokens})
 }
 
 // NoticeCompactedFrom says "上下文已压缩（压缩前 {tokens}）"
@@ -258,7 +258,7 @@ func (msgs Messages) NoticeCompactedFrom(tokens string) string {
 // 对话里的灰色提示：自动压缩了上下文，tokens
 // 是压缩前的大小，如 26.9K。
 func NoticeAutoCompactedFrom(tokens string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeAutoCompactedFrom(tokens) })
+	return Catalog.Say("noticeAutoCompactedFrom", map[string]any{"tokens": tokens})
 }
 
 // NoticeAutoCompactedFrom says "上下文已自动压缩（压缩前 {tokens}）"
@@ -276,7 +276,7 @@ func (msgs Messages) NoticeAutoCompactedFrom(tokens string) string {
 // 对话里的出错提示：一轮出错结束，未给原因，subtype
 // 是 result 的 subtype 原样。
 func NoticeTurnAbnormal(subtype string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeTurnAbnormal(subtype) })
+	return Catalog.Say("noticeTurnAbnormal", map[string]any{"subtype": subtype})
 }
 
 // NoticeTurnAbnormal says "本轮未正常结束（{subtype}）"
@@ -294,7 +294,7 @@ func (msgs Messages) NoticeTurnAbnormal(subtype string) string {
 // 对话里的灰色提示：一轮输出因达到 max_tokens
 // 长度上限而结束，内容可能不完整。
 func NoticeTurnMaxTokens() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeTurnMaxTokens() })
+	return Catalog.Say("noticeTurnMaxTokens", nil)
 }
 
 // NoticeTurnMaxTokens says "本轮输出已达长度上限，内容可能被截断"
@@ -312,7 +312,7 @@ func (msgs Messages) NoticeTurnMaxTokens() string {
 // 对话里的出错提示：引擎自动换成了备用模型，from 和
 // to 是模型 ID 原样。
 func NoticeModelFallback(from string, to string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeModelFallback(from, to) })
+	return Catalog.Say("noticeModelFallback", map[string]any{"from": from, "to": to})
 }
 
 // NoticeModelFallback says "模型已从 {from} 降级为 {to}"
@@ -330,7 +330,7 @@ func (msgs Messages) NoticeModelFallback(from string, to string) string {
 // 对话里的出错提示：引擎自动换成了备用模型，没说原来是哪个，to
 // 是模型 ID 原样。
 func NoticeModelFallbackTo(to string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeModelFallbackTo(to) })
+	return Catalog.Say("noticeModelFallbackTo", map[string]any{"to": to})
 }
 
 // NoticeModelFallbackTo says "模型已降级为 {to}"
@@ -347,7 +347,7 @@ func (msgs Messages) NoticeModelFallbackTo(to string) string {
 //
 // 对话里的出错提示：引擎说换了备用模型，但没说换成哪个。
 func NoticeModelFallbackUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeModelFallbackUnknown() })
+	return Catalog.Say("noticeModelFallbackUnknown", nil)
 }
 
 // NoticeModelFallbackUnknown says "模型已触发降级"
@@ -364,7 +364,7 @@ func (msgs Messages) NoticeModelFallbackUnknown() string {
 // 上面三句模型降级提示后面带上原因：notice
 // 是那句提示，trigger 是引擎给的原因原样，如 overloaded。
 func NoticeModelFallbackTrigger(notice string, trigger string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeModelFallbackTrigger(notice, trigger) })
+	return Catalog.Say("noticeModelFallbackTrigger", map[string]any{"notice": notice, "trigger": trigger})
 }
 
 // NoticeModelFallbackTrigger says "{notice}（{trigger}）"
@@ -383,7 +383,7 @@ func (msgs Messages) NoticeModelFallbackTrigger(notice string, trigger string) s
 // locales.List）：head 是前面已连好的几项，tail
 // 是下一项。中间的分隔与 listSeparator 一致。
 func ListJoin(head string, tail string) string {
-	return i18n.Say(func(l string) string { return In(l).ListJoin(head, tail) })
+	return Catalog.Say("listJoin", map[string]any{"head": head, "tail": tail})
 }
 
 // ListJoin says "{head}、{tail}"
@@ -402,7 +402,7 @@ func (msgs Messages) ListJoin(head string, tail string) string {
 // 对话里的出错提示：压缩上下文失败；引擎给了原因时用
 // noticeActionFailed 接在后面。
 func NoticeCompactFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeCompactFailed() })
+	return Catalog.Say("noticeCompactFailed", nil)
 }
 
 // NoticeCompactFailed says "压缩上下文失败"
@@ -420,7 +420,7 @@ func (msgs Messages) NoticeCompactFailed() string {
 // 对话里的灰色提示：MCP
 // 服务器要的授权（如浏览器里登录）已完成，没说是哪个服务器。
 func NoticeMcpAuthDone() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeMcpAuthDone() })
+	return Catalog.Say("noticeMcpAuthDone", nil)
 }
 
 // NoticeMcpAuthDone says "MCP 授权已完成"
@@ -438,7 +438,7 @@ func (msgs Messages) NoticeMcpAuthDone() string {
 // 对话里的灰色提示：MCP 服务器要的授权已完成，server
 // 是服务器名原样。
 func NoticeMcpServerAuthDone(server string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeMcpServerAuthDone(server) })
+	return Catalog.Say("noticeMcpServerAuthDone", map[string]any{"server": server})
 }
 
 // NoticeMcpServerAuthDone says "MCP 服务器 {server} 授权已完成"
@@ -456,7 +456,7 @@ func (msgs Messages) NoticeMcpServerAuthDone(server string) string {
 // 对话里的出错提示：引擎没能把数据写到本机磁盘，reason
 // 是原因（下面几句之一，或错误码原样）。
 func NoticeWritesLost(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeWritesLost(reason) })
+	return Catalog.Say("noticeWritesLost", map[string]any{"reason": reason})
 }
 
 // NoticeWritesLost says "本地持久化写入丢失（{reason}）"
@@ -474,7 +474,7 @@ func (msgs Messages) NoticeWritesLost(reason string) string {
 // 同上，targets
 // 是丢了的几样东西（会话记录、全局配置，或引擎给的名称原样）。
 func NoticeWritesLostTargets(reason string, targets string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostTargets(reason, targets) })
+	return Catalog.Say("noticeWritesLostTargets", map[string]any{"reason": reason, "targets": targets})
 }
 
 // NoticeWritesLostTargets says "本地持久化写入丢失（{reason}）：{targets}"
@@ -491,7 +491,7 @@ func (msgs Messages) NoticeWritesLostTargets(reason string, targets string) stri
 //
 // 本地持久化写入丢失提示里的原因：引擎没给错误码。
 func NoticeWritesLostFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostFailed() })
+	return Catalog.Say("noticeWritesLostFailed", nil)
 }
 
 // NoticeWritesLostFailed says "写入失败"
@@ -507,7 +507,7 @@ func (msgs Messages) NoticeWritesLostFailed() string {
 //
 // 本地持久化写入丢失提示里的原因：错误码 ENOSPC。
 func NoticeWritesLostNoSpace() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostNoSpace() })
+	return Catalog.Say("noticeWritesLostNoSpace", nil)
 }
 
 // NoticeWritesLostNoSpace says "磁盘空间不足"
@@ -523,7 +523,7 @@ func (msgs Messages) NoticeWritesLostNoSpace() string {
 //
 // 本地持久化写入丢失提示里的原因：错误码 EDQUOT。
 func NoticeWritesLostQuota() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostQuota() })
+	return Catalog.Say("noticeWritesLostQuota", nil)
 }
 
 // NoticeWritesLostQuota says "磁盘配额已满"
@@ -539,7 +539,7 @@ func (msgs Messages) NoticeWritesLostQuota() string {
 //
 // 本地持久化写入丢失提示里丢了的东西：会话记录文件。
 func NoticeWritesLostTranscript() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostTranscript() })
+	return Catalog.Say("noticeWritesLostTranscript", nil)
 }
 
 // NoticeWritesLostTranscript says "会话记录"
@@ -555,7 +555,7 @@ func (msgs Messages) NoticeWritesLostTranscript() string {
 //
 // 本地持久化写入丢失提示里丢了的东西：引擎的全局配置。
 func NoticeWritesLostGlobalConfig() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeWritesLostGlobalConfig() })
+	return Catalog.Say("noticeWritesLostGlobalConfig", nil)
 }
 
 // NoticeWritesLostGlobalConfig says "全局配置"
@@ -571,7 +571,7 @@ func (msgs Messages) NoticeWritesLostGlobalConfig() string {
 //
 // 对话里的出错提示：请求模型接口出错，引擎没给原因。
 func NoticeApiError() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeApiError() })
+	return Catalog.Say("noticeApiError", nil)
 }
 
 // NoticeApiError says "接口请求出错"
@@ -588,7 +588,7 @@ func (msgs Messages) NoticeApiError() string {
 // 对话里的出错提示：请求模型接口出错，hints
 // 是看得出的线索（网络断开、证书校验失败、限流，下面几句）。
 func NoticeApiErrorHints(hints string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeApiErrorHints(hints) })
+	return Catalog.Say("noticeApiErrorHints", map[string]any{"hints": hints})
 }
 
 // NoticeApiErrorHints says "接口请求出错：{hints}"
@@ -605,7 +605,7 @@ func (msgs Messages) NoticeApiErrorHints(hints string) string {
 //
 // 同上，detail 是引擎给的报错原文。
 func NoticeApiErrorHintsDetail(hints string, detail string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeApiErrorHintsDetail(hints, detail) })
+	return Catalog.Say("noticeApiErrorHintsDetail", map[string]any{"hints": hints, "detail": detail})
 }
 
 // NoticeApiErrorHintsDetail says "接口请求出错（{hints}）：{detail}"
@@ -621,7 +621,7 @@ func (msgs Messages) NoticeApiErrorHintsDetail(hints string, detail string) stri
 //
 // 接口请求出错提示里的线索：网络断了。
 func NoticeApiErrorNetworkDown() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeApiErrorNetworkDown() })
+	return Catalog.Say("noticeApiErrorNetworkDown", nil)
 }
 
 // NoticeApiErrorNetworkDown says "网络连接断开"
@@ -637,7 +637,7 @@ func (msgs Messages) NoticeApiErrorNetworkDown() string {
 //
 // 接口请求出错提示里的线索：SSL 证书校验没通过。
 func NoticeApiErrorSSL() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeApiErrorSSL() })
+	return Catalog.Say("noticeApiErrorSSL", nil)
 }
 
 // NoticeApiErrorSSL says "SSL 证书校验失败"
@@ -654,7 +654,7 @@ func (msgs Messages) NoticeApiErrorSSL() string {
 // 接口请求出错提示里的线索：被限流了，resetsAt
 // 是引擎给的恢复时刻原样。
 func NoticeApiErrorRateLimited(resetsAt string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeApiErrorRateLimited(resetsAt) })
+	return Catalog.Say("noticeApiErrorRateLimited", map[string]any{"resetsAt": resetsAt})
 }
 
 // NoticeApiErrorRateLimited says "触发限流，恢复时间 {resetsAt}"
@@ -672,7 +672,7 @@ func (msgs Messages) NoticeApiErrorRateLimited(resetsAt string) string {
 // 对话里的出错提示：工具调用被拒绝，tool
 // 是工具名，reason 是引擎给的原因原样。
 func NoticeToolDeniedReason(tool string, reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeToolDeniedReason(tool, reason) })
+	return Catalog.Say("noticeToolDeniedReason", map[string]any{"tool": tool, "reason": reason})
 }
 
 // NoticeToolDeniedReason says "工具 {tool} 已被拒绝：{reason}"
@@ -690,7 +690,7 @@ func (msgs Messages) NoticeToolDeniedReason(tool string, reason string) string {
 // 对话里的出错提示：工具调用被权限规则拒绝，tool
 // 是工具名，没给原因。
 func NoticeToolDenied(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeToolDenied(tool) })
+	return Catalog.Say("noticeToolDenied", map[string]any{"tool": tool})
 }
 
 // NoticeToolDenied says "工具 {tool} 已被权限规则拒绝"
@@ -708,7 +708,7 @@ func (msgs Messages) NoticeToolDenied(tool string) string {
 // 对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason
 // 是引擎给的原因原样。
 func NoticeToolCallDeniedReason(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeToolCallDeniedReason(reason) })
+	return Catalog.Say("noticeToolCallDeniedReason", map[string]any{"reason": reason})
 }
 
 // NoticeToolCallDeniedReason says "工具调用已被拒绝：{reason}"
@@ -725,7 +725,7 @@ func (msgs Messages) NoticeToolCallDeniedReason(reason string) string {
 //
 // 对话里的出错提示：工具调用被权限规则拒绝，没说工具和原因。
 func NoticeToolCallDenied() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeToolCallDenied() })
+	return Catalog.Say("noticeToolCallDenied", nil)
 }
 
 // NoticeToolCallDenied says "工具调用已被权限规则拒绝"
@@ -743,7 +743,7 @@ func (msgs Messages) NoticeToolCallDenied() string {
 // 这类指令文件超过大小上限，file 是路径，size
 // 是字符数，limit 是上限。
 func NoticeInstructionTooLargeSize(file string, size string, limit string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeInstructionTooLargeSize(file, size, limit) })
+	return Catalog.Say("noticeInstructionTooLargeSize", map[string]any{"file": file, "size": size, "limit": limit})
 }
 
 // NoticeInstructionTooLargeSize says "指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断"
@@ -761,7 +761,7 @@ func (msgs Messages) NoticeInstructionTooLargeSize(file string, size string, lim
 //
 // 同上，没给字符数。
 func NoticeInstructionTooLargeFile(file string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeInstructionTooLargeFile(file) })
+	return Catalog.Say("noticeInstructionTooLargeFile", map[string]any{"file": file})
 }
 
 // NoticeInstructionTooLargeFile says "指令文件 {file} 过大，部分内容可能被截断"
@@ -777,7 +777,7 @@ func (msgs Messages) NoticeInstructionTooLargeFile(file string) string {
 //
 // 同上，没给路径和字符数。
 func NoticeInstructionTooLarge() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeInstructionTooLarge() })
+	return Catalog.Say("noticeInstructionTooLarge", nil)
 }
 
 // NoticeInstructionTooLarge says "指令文件过大，部分内容可能被截断"
@@ -795,7 +795,7 @@ func (msgs Messages) NoticeInstructionTooLarge() string {
 // 是那句「X 失败」（如 noticeCompactFailed
 // 或下面几句控制请求失败），detail 是报错原文。
 func NoticeActionFailed(action string, detail string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeActionFailed(action, detail) })
+	return Catalog.Say("noticeActionFailed", map[string]any{"action": action, "detail": detail})
 }
 
 // NoticeActionFailed says "{action}：{detail}"
@@ -813,7 +813,7 @@ func (msgs Messages) NoticeActionFailed(action string, detail string) string {
 //
 // 控制请求出错：把权限规则交给引擎失败。
 func NoticeApplyRulesFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeApplyRulesFailed() })
+	return Catalog.Say("noticeApplyRulesFailed", nil)
 }
 
 // NoticeApplyRulesFailed says "应用权限规则失败"
@@ -829,7 +829,7 @@ func (msgs Messages) NoticeApplyRulesFailed() string {
 //
 // 控制请求出错：切换权限模式失败。
 func NoticeSetModeFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeSetModeFailed() })
+	return Catalog.Say("noticeSetModeFailed", nil)
 }
 
 // NoticeSetModeFailed says "切换权限模式失败"
@@ -845,7 +845,7 @@ func (msgs Messages) NoticeSetModeFailed() string {
 //
 // 控制请求出错：切换模型失败。
 func NoticeSetModelFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeSetModelFailed() })
+	return Catalog.Say("noticeSetModelFailed", nil)
 }
 
 // NoticeSetModelFailed says "切换模型失败"
@@ -861,7 +861,7 @@ func (msgs Messages) NoticeSetModelFailed() string {
 //
 // 控制请求出错：调整思考强度失败。
 func NoticeSetEffortFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeSetEffortFailed() })
+	return Catalog.Say("noticeSetEffortFailed", nil)
 }
 
 // NoticeSetEffortFailed says "调整思考强度失败"
@@ -878,7 +878,7 @@ func (msgs Messages) NoticeSetEffortFailed() string {
 // 控制请求出错：在 Codex
 // 对话里切换速度档（标准、Fast、Ultrafast）失败。
 func NoticeSetSpeedFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeSetSpeedFailed() })
+	return Catalog.Say("noticeSetSpeedFailed", nil)
 }
 
 // NoticeSetSpeedFailed says "切换速度失败"
@@ -897,7 +897,7 @@ func (msgs Messages) NoticeSetSpeedFailed() string {
 // 对话里选了速度档（标准、Fast、Ultrafast），但背后的进程是旧版本启动的，不认速度档。/exit
 // 是在输入框里发的命令，不翻译。
 func NoticeSpeedNeedsNewProcess() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeSpeedNeedsNewProcess() })
+	return Catalog.Say("noticeSpeedNeedsNewProcess", nil)
 }
 
 // NoticeSpeedNeedsNewProcess says "没能切换速度：这个对话的 Codex 进程是 Zeta 更新前启动的。发送 /exit 结束它，再重新选。"
@@ -915,7 +915,7 @@ func (msgs Messages) NoticeSpeedNeedsNewProcess() string {
 //
 // 控制请求出错：对话打开后，把之前别的对话发给它、还没送到的消息送进去失败。
 func NoticePeerDeliverFailed() string {
-	return i18n.Say(func(l string) string { return In(l).NoticePeerDeliverFailed() })
+	return Catalog.Say("noticePeerDeliverFailed", nil)
 }
 
 // NoticePeerDeliverFailed says "投递待打开的跨对话消息失败"
@@ -931,7 +931,7 @@ func (msgs Messages) NoticePeerDeliverFailed() string {
 //
 // 等待指示旁的一句：正在压缩上下文。
 func StatusCompacting() string {
-	return i18n.Say(func(l string) string { return In(l).StatusCompacting() })
+	return Catalog.Say("statusCompacting", nil)
 }
 
 // StatusCompacting says "正在压缩上下文"
@@ -948,7 +948,7 @@ func (msgs Messages) StatusCompacting() string {
 // 等待指示旁的一句：模型请求出错，引擎在重试；attempt
 // 是第几次，不知道时为 0。
 func StatusRetrying(attempt int) string {
-	return i18n.Say(func(l string) string { return In(l).StatusRetrying(attempt) })
+	return Catalog.Say("statusRetrying", map[string]any{"attempt": attempt})
 }
 
 // StatusRetrying says "请求出错，正在重试{attempt, plural, =0 {} other {（第 # 次）}}"
@@ -965,7 +965,7 @@ func (msgs Messages) StatusRetrying(attempt int) string {
 //
 // 一轮结束的通知：正常回答完了。
 func TurnDone() string {
-	return i18n.Say(func(l string) string { return In(l).TurnDone() })
+	return Catalog.Say("turnDone", nil)
 }
 
 // TurnDone says "已完成"
@@ -981,7 +981,7 @@ func (msgs Messages) TurnDone() string {
 //
 // 一轮结束的通知：用户停止了这一轮。
 func TurnStopped() string {
-	return i18n.Say(func(l string) string { return In(l).TurnStopped() })
+	return Catalog.Say("turnStopped", nil)
 }
 
 // TurnStopped says "已停止"
@@ -997,7 +997,7 @@ func (msgs Messages) TurnStopped() string {
 //
 // 一轮结束的通知：这一轮出错结束。
 func TurnFailed() string {
-	return i18n.Say(func(l string) string { return In(l).TurnFailed() })
+	return Catalog.Say("turnFailed", nil)
 }
 
 // TurnFailed says "发生错误"
@@ -1013,7 +1013,7 @@ func (msgs Messages) TurnFailed() string {
 //
 // 一轮结束的通知：引擎进程意外退出。
 func TurnInterrupted() string {
-	return i18n.Say(func(l string) string { return In(l).TurnInterrupted() })
+	return Catalog.Say("turnInterrupted", nil)
 }
 
 // TurnInterrupted says "已中断"
@@ -1029,7 +1029,7 @@ func (msgs Messages) TurnInterrupted() string {
 //
 // 对话里的出错提示：启动引擎进程失败，reason 是原因。
 func NoticeStartFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeStartFailed(reason) })
+	return Catalog.Say("noticeStartFailed", map[string]any{"reason": reason})
 }
 
 // NoticeStartFailed says "启动失败：{reason}"
@@ -1046,7 +1046,7 @@ func (msgs Messages) NoticeStartFailed(reason string) string {
 // 对话里的出错提示：工具进不去工作目录
 // cwd，告诉用户去哪改。
 func NoticeNoWorkDir(tool string, cwd string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeNoWorkDir(tool, cwd) })
+	return Catalog.Say("noticeNoWorkDir", map[string]any{"tool": tool, "cwd": cwd})
 }
 
 // NoticeNoWorkDir says "{tool} 无法启动：无法进入工作目录 {cwd}…"
@@ -1064,7 +1064,7 @@ func (msgs Messages) NoticeNoWorkDir(tool string, cwd string) string {
 // 对话里的出错提示：新对话的 CLI
 // 一启动就退出了，没说原因。
 func NoticeHarnessNotStarted(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeHarnessNotStarted(tool) })
+	return Catalog.Say("noticeHarnessNotStarted", map[string]any{"tool": tool})
 }
 
 // NoticeHarnessNotStarted says "{tool} 未能启动"
@@ -1082,7 +1082,7 @@ func (msgs Messages) NoticeHarnessNotStarted(tool string) string {
 // 对话里的出错提示：CLI 进程被信号结束（退出码 143 或
 // 137）。
 func NoticeHarnessKilled(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeHarnessKilled(tool) })
+	return Catalog.Say("noticeHarnessKilled", map[string]any{"tool": tool})
 }
 
 // NoticeHarnessKilled says "{tool} 进程已被终止"
@@ -1099,7 +1099,7 @@ func (msgs Messages) NoticeHarnessKilled(tool string) string {
 //
 // 对话里的出错提示：CLI 进程意外退出，code 是退出码。
 func NoticeHarnessExited(tool string, code string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeHarnessExited(tool, code) })
+	return Catalog.Say("noticeHarnessExited", map[string]any{"tool": tool, "code": code})
 }
 
 // NoticeHarnessExited says "{tool} 进程已退出（{code}）"
@@ -1116,7 +1116,7 @@ func (msgs Messages) NoticeHarnessExited(tool string, code string) string {
 // 对话里的出错提示：CLI 进程意外退出，code
 // 是退出码，detail 是它最后的标准错误（原文）。
 func NoticeHarnessExitedDetail(tool string, code string, detail string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeHarnessExitedDetail(tool, code, detail) })
+	return Catalog.Say("noticeHarnessExitedDetail", map[string]any{"tool": tool, "code": code, "detail": detail})
 }
 
 // NoticeHarnessExitedDetail says "{tool} 进程已退出（{code}）\n{detail}"
@@ -1133,7 +1133,7 @@ func (msgs Messages) NoticeHarnessExitedDetail(tool string, code string, detail 
 //
 // 对话里的灰色提示：用户在终端里把会话接过去了。
 func NoticeHandedToTerminal() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeHandedToTerminal() })
+	return Catalog.Say("noticeHandedToTerminal", nil)
 }
 
 // NoticeHandedToTerminal says "对话已转到电脑终端继续"
@@ -1149,7 +1149,7 @@ func (msgs Messages) NoticeHandedToTerminal() string {
 //
 // 对话里的灰色提示：分支出的新对话开头的说明。
 func NoticeForkStarted() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeForkStarted() })
+	return Catalog.Say("noticeForkStarted", nil)
 }
 
 // NoticeForkStarted says "已从此处分支出新对话，原对话保持不变。发送消息后保存。"
@@ -1166,7 +1166,7 @@ func (msgs Messages) NoticeForkStarted() string {
 // 对话里的出错提示：回答进行中用户发了 !
 // 命令，命令已放回输入框。
 func NoticeShellWhileBusy() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeShellWhileBusy() })
+	return Catalog.Say("noticeShellWhileBusy", nil)
 }
 
 // NoticeShellWhileBusy says "回答进行中无法直接执行命令，请等待本轮结束后再发送。"
@@ -1184,7 +1184,7 @@ func (msgs Messages) NoticeShellWhileBusy() string {
 // 对话里的出错提示：上一条 !
 // 命令还没出结果，这条已放回输入框。
 func NoticeShellRunning() string {
-	return i18n.Say(func(l string) string { return In(l).NoticeShellRunning() })
+	return Catalog.Say("noticeShellRunning", nil)
 }
 
 // NoticeShellRunning says "上一条 ! 命令仍在运行，请等待结果返回后再发送。"
@@ -1201,7 +1201,7 @@ func (msgs Messages) NoticeShellRunning() string {
 //
 // 对话里的出错提示：核心重启后接回托管的引擎进程失败。
 func NoticeReattachFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeReattachFailed(reason) })
+	return Catalog.Say("noticeReattachFailed", map[string]any{"reason": reason})
 }
 
 // NoticeReattachFailed says "重新连接后台进程失败：{reason}"
@@ -1217,7 +1217,7 @@ func (msgs Messages) NoticeReattachFailed(reason string) string {
 //
 // 对话里的出错提示：打开对话时读会话记录失败。
 func NoticeHistoryFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeHistoryFailed(reason) })
+	return Catalog.Say("noticeHistoryFailed", map[string]any{"reason": reason})
 }
 
 // NoticeHistoryFailed says "读取历史记录失败：{reason}"
@@ -1235,7 +1235,7 @@ func (msgs Messages) NoticeHistoryFailed(reason string) string {
 // hook（比如 SessionStart）附加上下文，event 是 hook
 // 事件名，text 是 hook 给的原文。
 func NoticeHookContext(event string, text string) string {
-	return i18n.Say(func(l string) string { return In(l).NoticeHookContext(event, text) })
+	return Catalog.Say("noticeHookContext", map[string]any{"event": event, "text": text})
 }
 
 // NoticeHookContext says "{event} hook 附加上下文：\n{text}"
@@ -1253,7 +1253,7 @@ func (msgs Messages) NoticeHookContext(event string, text string) string {
 //
 // 等你回应的通知：MCP 服务器要用户去网页上做一件事。
 func PromptMcpUrl(server string) string {
-	return i18n.Say(func(l string) string { return In(l).PromptMcpUrl(server) })
+	return Catalog.Say("promptMcpUrl", map[string]any{"server": server})
 }
 
 // PromptMcpUrl says "MCP 服务器 {server} 需要你在网页中完成操作"
@@ -1269,7 +1269,7 @@ func (msgs Messages) PromptMcpUrl(server string) string {
 //
 // 等你回应的通知：MCP 服务器要用户填一张表。
 func PromptMcpForm(server string) string {
-	return i18n.Say(func(l string) string { return In(l).PromptMcpForm(server) })
+	return Catalog.Say("promptMcpForm", map[string]any{"server": server})
 }
 
 // PromptMcpForm says "MCP 服务器 {server} 需要你填写信息"
@@ -1285,7 +1285,7 @@ func (msgs Messages) PromptMcpForm(server string) string {
 //
 // 等你回应的通知：计划审批。
 func PromptPlan() string {
-	return i18n.Say(func(l string) string { return In(l).PromptPlan() })
+	return Catalog.Say("promptPlan", nil)
 }
 
 // PromptPlan says "计划已提交，等待审批"
@@ -1301,7 +1301,7 @@ func (msgs Messages) PromptPlan() string {
 //
 // 等你回应的通知：引擎提问。
 func PromptQuestion() string {
-	return i18n.Say(func(l string) string { return In(l).PromptQuestion() })
+	return Catalog.Say("promptQuestion", nil)
 }
 
 // PromptQuestion says "有问题需要你回答"
@@ -1317,7 +1317,7 @@ func (msgs Messages) PromptQuestion() string {
 //
 // 等你回应的通知：工具确认，tool 是工具名。
 func PromptTool(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).PromptTool(tool) })
+	return Catalog.Say("promptTool", map[string]any{"tool": tool})
 }
 
 // PromptTool says "请求使用 {tool}"
@@ -1334,7 +1334,7 @@ func (msgs Messages) PromptTool(tool string) string {
 // 等你回应的通知：另一个对话发来的消息被扣留，待用户放行或丢弃，peer
 // 是发信对话名称。
 func PromptPeerHold(peer string) string {
-	return i18n.Say(func(l string) string { return In(l).PromptPeerHold(peer) })
+	return Catalog.Say("promptPeerHold", map[string]any{"peer": peer})
 }
 
 // PromptPeerHold says "来自对话 {peer} 的消息待放行"
@@ -1351,7 +1351,7 @@ func (msgs Messages) PromptPeerHold(peer string) string {
 //
 // 跨对话消息未知发信名时的兜底称呼。
 func PeerOtherSession() string {
-	return i18n.Say(func(l string) string { return In(l).PeerOtherSession() })
+	return Catalog.Say("peerOtherSession", nil)
 }
 
 // PeerOtherSession says "其他对话"
@@ -1367,7 +1367,7 @@ func (msgs Messages) PeerOtherSession() string {
 //
 // 步骤标题：zeta-peers 列出本机可互通对话。
 func ToolPeerList() string {
-	return i18n.Say(func(l string) string { return In(l).ToolPeerList() })
+	return Catalog.Say("toolPeerList", nil)
 }
 
 // ToolPeerList says "查看可互通对话"
@@ -1384,7 +1384,7 @@ func (msgs Messages) ToolPeerList() string {
 // 步骤标题：zeta-peers 向另一个对话发送消息，target
 // 是目标会话标识。
 func ToolPeerSend(target string) string {
-	return i18n.Say(func(l string) string { return In(l).ToolPeerSend(target) })
+	return Catalog.Say("toolPeerSend", map[string]any{"target": target})
 }
 
 // ToolPeerSend says "向对话 {target} 发消息"
@@ -1401,7 +1401,7 @@ func (msgs Messages) ToolPeerSend(target string) string {
 //
 // 确认卡上发起确认的后台子代理的叫法：找不到它的说明时用。
 func PromptBackgroundSubagent() string {
-	return i18n.Say(func(l string) string { return In(l).PromptBackgroundSubagent() })
+	return Catalog.Say("promptBackgroundSubagent", nil)
 }
 
 // PromptBackgroundSubagent says "后台子代理"
@@ -1419,7 +1419,7 @@ func (msgs Messages) PromptBackgroundSubagent() string {
 // 是 allow、ask、deny，target 是工具名和参数，where
 // 是规则记在哪（userSettings、projectSettings、session，别的不说明）。
 func SuggestRule(behavior string, target string, where string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestRule(behavior, target, where) })
+	return Catalog.Say("suggestRule", map[string]any{"behavior": behavior, "target": target, "where": where})
 }
 
 // SuggestRule says "{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, userSettings {…"
@@ -1438,7 +1438,7 @@ func (msgs Messages) SuggestRule(behavior string, target string, where string) s
 // 确认卡「以后不再询问」列的一条：允许访问一个目录，where
 // 同 suggestRule。
 func SuggestDirectory(dir string, where string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestDirectory(dir, where) })
+	return Catalog.Say("suggestDirectory", map[string]any{"dir": dir, "where": where})
 }
 
 // SuggestDirectory says "允许访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
@@ -1456,7 +1456,7 @@ func (msgs Messages) SuggestDirectory(dir string, where string) string {
 // 确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode
 // 是引擎的模式名。
 func SuggestMode(mode string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestMode(mode) })
+	return Catalog.Say("suggestMode", map[string]any{"mode": mode})
 }
 
 // SuggestMode says "{mode, select, acceptEdits {当前对话自动接受编辑} bypassPermissions {当前对话完全放行} default {…"
@@ -1474,7 +1474,7 @@ func (msgs Messages) SuggestMode(mode string) string {
 // 确认卡「以后不再询问」列的一条：认不出的建议，type
 // 是引擎给的类型名原样。
 func SuggestOther(type_ string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestOther(type_) })
+	return Catalog.Say("suggestOther", map[string]any{"type": type_})
 }
 
 // SuggestOther says "{type}"
@@ -1492,7 +1492,7 @@ func (msgs Messages) SuggestOther(type_ string) string {
 // 确认卡「以后不再询问」列的一条：用一条规则替换原有的权限规则，behavior、target、where
 // 同 suggestRule。
 func SuggestReplaceRule(behavior string, target string, where string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestReplaceRule(behavior, target, where) })
+	return Catalog.Say("suggestReplaceRule", map[string]any{"behavior": behavior, "target": target, "where": where})
 }
 
 // SuggestReplaceRule says "替换规则为{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, user…"
@@ -1510,7 +1510,7 @@ func (msgs Messages) SuggestReplaceRule(behavior string, target string, where st
 // 确认卡「以后不再询问」列的一条：替换权限规则，引擎没给具体规则，where
 // 同 suggestRule。
 func SuggestReplaceRules(where string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestReplaceRules(where) })
+	return Catalog.Say("suggestReplaceRules", map[string]any{"where": where})
 }
 
 // SuggestReplaceRules says "替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
@@ -1528,7 +1528,7 @@ func (msgs Messages) SuggestReplaceRules(where string) string {
 // 确认卡「以后不再询问」列的一条：移除一条权限规则，target、where
 // 同 suggestRule。
 func SuggestRemoveRule(target string, where string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestRemoveRule(target, where) })
+	return Catalog.Say("suggestRemoveRule", map[string]any{"target": target, "where": where})
 }
 
 // SuggestRemoveRule says "移除规则 {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git…"
@@ -1546,7 +1546,7 @@ func (msgs Messages) SuggestRemoveRule(target string, where string) string {
 // 确认卡「以后不再询问」列的一条：移除权限规则，引擎没给具体规则，where
 // 同 suggestRule。
 func SuggestRemoveRules(where string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestRemoveRules(where) })
+	return Catalog.Say("suggestRemoveRules", map[string]any{"where": where})
 }
 
 // SuggestRemoveRules says "移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）}…"
@@ -1564,7 +1564,7 @@ func (msgs Messages) SuggestRemoveRules(where string) string {
 // 确认卡「以后不再询问」列的一条：不再允许访问一个目录，where
 // 同 suggestRule。
 func SuggestRemoveDirectory(dir string, where string) string {
-	return i18n.Say(func(l string) string { return In(l).SuggestRemoveDirectory(dir, where) })
+	return Catalog.Say("suggestRemoveDirectory", map[string]any{"dir": dir, "where": where})
 }
 
 // SuggestRemoveDirectory says "移除目录访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 G…"
@@ -1582,7 +1582,7 @@ func (msgs Messages) SuggestRemoveDirectory(dir string, where string) string {
 // 任务清单里的一项：引擎没给标题时的兜底标题，id
 // 是任务号。
 func TodoUntitled(id string) string {
-	return i18n.Say(func(l string) string { return In(l).TodoUntitled(id) })
+	return Catalog.Say("todoUntitled", map[string]any{"id": id})
 }
 
 // TodoUntitled says "任务 #{id}"
@@ -1599,7 +1599,7 @@ func (msgs Messages) TodoUntitled(id string) string {
 //
 // 分支标题里原对话没有标题时的叫法（会存进会话记录）。
 func ConvUntitled() string {
-	return i18n.Say(func(l string) string { return In(l).ConvUntitled() })
+	return Catalog.Say("convUntitled", nil)
 }
 
 // ConvUntitled says "新对话"
@@ -1615,7 +1615,7 @@ func (msgs Messages) ConvUntitled() string {
 //
 // 新对话只发了图时的临时标题（会存进会话记录）。
 func ConvImageTitle() string {
-	return i18n.Say(func(l string) string { return In(l).ConvImageTitle() })
+	return Catalog.Say("convImageTitle", nil)
 }
 
 // ConvImageTitle says "图片"
@@ -1633,7 +1633,7 @@ func (msgs Messages) ConvImageTitle() string {
 // 是原对话的标题。认它的正则在 helper/conv/fork.go 的
 // branchPrefix，改这里要一起改。
 func ForkTitle(title string) string {
-	return i18n.Say(func(l string) string { return In(l).ForkTitle(title) })
+	return Catalog.Say("forkTitle", map[string]any{"title": title})
 }
 
 // ForkTitle says "分支 · {title}"
@@ -1652,7 +1652,7 @@ func (msgs Messages) ForkTitle(title string) string {
 // 同名的分支已经有了时的标题，n 是第几个（从 2
 // 起）。认它的正则同 forkTitle。
 func ForkTitleNumbered(n string, title string) string {
-	return i18n.Say(func(l string) string { return In(l).ForkTitleNumbered(n, title) })
+	return Catalog.Say("forkTitleNumbered", map[string]any{"n": n, "title": title})
 }
 
 // ForkTitleNumbered says "分支 {n} · {title}"
@@ -1669,7 +1669,7 @@ func (msgs Messages) ForkTitleNumbered(n string, title string) string {
 //
 // 出错应答：对话已经关了。也是剪会话没成的原因。
 func ErrConvClosed() string {
-	return i18n.Say(func(l string) string { return In(l).ErrConvClosed() })
+	return Catalog.Say("errConvClosed", nil)
 }
 
 // ErrConvClosed says "对话已关闭"
@@ -1686,7 +1686,7 @@ func (msgs Messages) ErrConvClosed() string {
 // 出错应答：客户端指的对话已经不在核心里（客户端据
 // code 重新打开）。
 func ErrConvGone() string {
-	return i18n.Say(func(l string) string { return In(l).ErrConvGone() })
+	return Catalog.Say("errConvGone", nil)
 }
 
 // ErrConvGone says "该对话已关闭或已失效，请重新打开"
@@ -1703,7 +1703,7 @@ func (msgs Messages) ErrConvGone() string {
 //
 // 出错应答：这条连接没有打开这个对话。
 func ErrConvNotOpen() string {
-	return i18n.Say(func(l string) string { return In(l).ErrConvNotOpen() })
+	return Catalog.Say("errConvNotOpen", nil)
 }
 
 // ErrConvNotOpen says "尚未打开该对话"
@@ -1719,7 +1719,7 @@ func (msgs Messages) ErrConvNotOpen() string {
 //
 // 出错应答：发消息时会话正被别处的 CLI 进程占着。
 func ErrConvBlocked() string {
-	return i18n.Say(func(l string) string { return In(l).ErrConvBlocked() })
+	return Catalog.Say("errConvBlocked", nil)
 }
 
 // ErrConvBlocked says "该对话正被其他位置的进程占用，请先接管对话"
@@ -1736,7 +1736,7 @@ func (msgs Messages) ErrConvBlocked() string {
 // 出错：要启动对话的托管进程时找不到 zeta-helper
 // 程序本身。会跟在「启动失败」提示后面。
 func ErrHelperBinNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).ErrHelperBinNotFound() })
+	return Catalog.Say("errHelperBinNotFound", nil)
 }
 
 // ErrHelperBinNotFound says "无法定位 zeta-helper 可执行文件"
@@ -1755,7 +1755,7 @@ func (msgs Messages) ErrHelperBinNotFound() string {
 // 是退出原因原文（如 exit status
 // 1）。跟在「启动失败」提示后面。
 func ErrHostExited(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrHostExited(reason) })
+	return Catalog.Say("errHostExited", map[string]any{"reason": reason})
 }
 
 // ErrHostExited says "托管进程提前退出（{reason}）"
@@ -1773,7 +1773,7 @@ func (msgs Messages) ErrHostExited(reason string) string {
 //
 // 同上，output 是它最后写进报错文件的原文。
 func ErrHostExitedOutput(reason string, output string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrHostExitedOutput(reason, output) })
+	return Catalog.Say("errHostExitedOutput", map[string]any{"reason": reason, "output": output})
 }
 
 // ErrHostExitedOutput says "托管进程提前退出（{reason}）：{output}"
@@ -1789,7 +1789,7 @@ func (msgs Messages) ErrHostExitedOutput(reason string, output string) string {
 //
 // 出错：对话的托管进程起来了，但规定时间内没准备好接连接。会跟在「启动失败」提示后面。
 func ErrHostReadyTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ErrHostReadyTimeout() })
+	return Catalog.Say("errHostReadyTimeout", nil)
 }
 
 // ErrHostReadyTimeout says "等待托管进程就绪超时"
@@ -1805,7 +1805,7 @@ func (msgs Messages) ErrHostReadyTimeout() string {
 //
 // 出错应答：读对话的产物时，这个对话还没有会话号，或它的工具没有产物。
 func ErrNoArtifacts() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoArtifacts() })
+	return Catalog.Say("errNoArtifacts", nil)
 }
 
 // ErrNoArtifacts says "当前对话没有可读取的产物"
@@ -1821,7 +1821,7 @@ func (msgs Messages) ErrNoArtifacts() string {
 //
 // 出错应答：放行另一个对话发来、被扣下的消息时，当前设置不允许直接放行（只能丢弃）。
 func ErrPeerDeliverForbidden() string {
-	return i18n.Say(func(l string) string { return In(l).ErrPeerDeliverForbidden() })
+	return Catalog.Say("errPeerDeliverForbidden", nil)
 }
 
 // ErrPeerDeliverForbidden says "当前配置禁止直接放行该跨对话消息"
@@ -1837,7 +1837,7 @@ func (msgs Messages) ErrPeerDeliverForbidden() string {
 //
 // 出错：给另一个对话投递消息时，没能把那个对话的引擎进程启动起来。会交给发消息的模型，也会跟在对话提示后面。
 func ErrPeerStartFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ErrPeerStartFailed() })
+	return Catalog.Say("errPeerStartFailed", nil)
 }
 
 // ErrPeerStartFailed says "启动目标对话进程失败"
@@ -1853,7 +1853,7 @@ func (msgs Messages) ErrPeerStartFailed() string {
 //
 // 出错应答：历史还没载入完。
 func ErrHistoryLoading() string {
-	return i18n.Say(func(l string) string { return In(l).ErrHistoryLoading() })
+	return Catalog.Say("errHistoryLoading", nil)
 }
 
 // ErrHistoryLoading says "历史记录正在加载"
@@ -1869,7 +1869,7 @@ func (msgs Messages) ErrHistoryLoading() string {
 //
 // 出错应答：等引擎的控制应答超时。
 func ErrHarnessNoAnswer() string {
-	return i18n.Say(func(l string) string { return In(l).ErrHarnessNoAnswer() })
+	return Catalog.Say("errHarnessNoAnswer", nil)
 }
 
 // ErrHarnessNoAnswer says "等待 30 秒后仍无响应"
@@ -1885,7 +1885,7 @@ func (msgs Messages) ErrHarnessNoAnswer() string {
 //
 // 出错应答：要问额度等时对话没有进程。
 func ErrNoProcess() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoProcess() })
+	return Catalog.Say("errNoProcess", nil)
 }
 
 // ErrNoProcess says "该对话的命令行工具进程未在运行"
@@ -1901,7 +1901,7 @@ func (msgs Messages) ErrNoProcess() string {
 //
 // 出错应答：问额度时引擎答了出错，detail 是原文。
 func ErrNoQuotaAnswer(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoQuotaAnswer(detail) })
+	return Catalog.Say("errNoQuotaAnswer", map[string]any{"detail": detail})
 }
 
 // ErrNoQuotaAnswer says "未收到额度信息：{detail}"
@@ -1918,7 +1918,7 @@ func (msgs Messages) ErrNoQuotaAnswer(detail string) string {
 // 出错应答：对话已经有会话号或消息后又改
 // --agent、--add-dir、--sandbox 启动项。
 func ErrLaunchLocked() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLaunchLocked() })
+	return Catalog.Say("errLaunchLocked", nil)
 }
 
 // ErrLaunchLocked says "对话已经开始，不能再修改启动项"
@@ -1936,7 +1936,7 @@ func (msgs Messages) ErrLaunchLocked() string {
 // 出错应答：在不支持终端沙箱的对话里设了 --sandbox
 // 启动项。
 func ErrSandboxAgyOnly() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSandboxAgyOnly() })
+	return Catalog.Say("errSandboxAgyOnly", nil)
 }
 
 // ErrSandboxAgyOnly says "仅 Antigravity 对话支持终端沙箱"
@@ -1954,7 +1954,7 @@ func (msgs Messages) ErrSandboxAgyOnly() string {
 // 出错应答：在没有速度档的对话（不是
 // Codex）里切换速度，或给了不认识的速度档。
 func ErrSpeedUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSpeedUnsupported() })
+	return Catalog.Say("errSpeedUnsupported", nil)
 }
 
 // ErrSpeedUnsupported says "此对话不支持这一档速度"
@@ -1971,7 +1971,7 @@ func (msgs Messages) ErrSpeedUnsupported() string {
 //
 // 出错应答：在不支持的对话里开关本对话全部放行（conv.set_allow_all）。
 func ErrAllowAllAgyOnly() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAllowAllAgyOnly() })
+	return Catalog.Say("errAllowAllAgyOnly", nil)
 }
 
 // ErrAllowAllAgyOnly says "仅 Antigravity 对话有「本对话全部放行」"
@@ -1987,7 +1987,7 @@ func (msgs Messages) ErrAllowAllAgyOnly() string {
 //
 // 出错应答：现在不能编辑、重新生成、删除或分支。
 func ErrRewindNotNow() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRewindNotNow() })
+	return Catalog.Say("errRewindNotNow", nil)
 }
 
 // ErrRewindNotNow says "当前无法修改：请等待本轮结束并回应待处理的请求后再试"
@@ -2003,7 +2003,7 @@ func (msgs Messages) ErrRewindNotNow() string {
 //
 // 出错应答：还没有会话记录的对话不能分支。
 func ErrForkNoSession() string {
-	return i18n.Say(func(l string) string { return In(l).ErrForkNoSession() })
+	return Catalog.Say("errForkNoSession", nil)
 }
 
 // ErrForkNoSession says "该对话尚无记录，无法创建分支"
@@ -2019,7 +2019,7 @@ func (msgs Messages) ErrForkNoSession() string {
 //
 // 出错应答：分支点不对。
 func ErrForkHere() string {
-	return i18n.Say(func(l string) string { return In(l).ErrForkHere() })
+	return Catalog.Say("errForkHere", nil)
 }
 
 // ErrForkHere says "无法从此处创建分支：未找到该项，或当前引擎无法识别下一轮消息"
@@ -2035,7 +2035,7 @@ func (msgs Messages) ErrForkHere() string {
 //
 // 出错应答：没有更早的一页了。
 func ErrNoEarlier() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoEarlier() })
+	return Catalog.Say("errNoEarlier", nil)
 }
 
 // ErrNoEarlier says "没有更早的记录了"
@@ -2051,7 +2051,7 @@ func (msgs Messages) ErrNoEarlier() string {
 //
 // 出错应答：已经在载入更早的一页。
 func ErrEarlierBusy() string {
-	return i18n.Say(func(l string) string { return In(l).ErrEarlierBusy() })
+	return Catalog.Say("errEarlierBusy", nil)
 }
 
 // ErrEarlierBusy says "正在加载更早的记录"
@@ -2067,7 +2067,7 @@ func (msgs Messages) ErrEarlierBusy() string {
 //
 // 出错应答：载入更早的一页时会话记录对不上了。
 func ErrEarlierStale() string {
-	return i18n.Say(func(l string) string { return In(l).ErrEarlierStale() })
+	return Catalog.Say("errEarlierStale", nil)
 }
 
 // ErrEarlierStale says "对话记录已在其他位置被修改，请重新打开该对话后再查看更早内容"
@@ -2083,7 +2083,7 @@ func (msgs Messages) ErrEarlierStale() string {
 //
 // 出错应答：读更早的一页失败，detail 是原因原文。
 func ErrEarlierReadFailed(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrEarlierReadFailed(detail) })
+	return Catalog.Say("errEarlierReadFailed", map[string]any{"detail": detail})
 }
 
 // ErrEarlierReadFailed says "读取更早记录失败：{detail}"
@@ -2099,7 +2099,7 @@ func (msgs Messages) ErrEarlierReadFailed(detail string) string {
 //
 // 出错应答：按 key 取图时找不到。
 func ErrNoImage() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoImage() })
+	return Catalog.Say("errNoImage", nil)
 }
 
 // ErrNoImage says "该对话中没有这张图片"
@@ -2115,7 +2115,7 @@ func (msgs Messages) ErrNoImage() string {
 //
 // 出错应答：按 step_id 取工具详情时找不到。
 func ErrNoToolDetail() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoToolDetail() })
+	return Catalog.Say("errNoToolDetail", nil)
 }
 
 // ErrNoToolDetail says "该对话中没有这一步工具调用"
@@ -2131,7 +2131,7 @@ func (msgs Messages) ErrNoToolDetail() string {
 //
 // 出错应答：按 notice_id 取压缩详情时找不到对应记录。
 func ErrNoNoticeDetail() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoNoticeDetail() })
+	return Catalog.Say("errNoNoticeDetail", nil)
 }
 
 // ErrNoNoticeDetail says "该提示没有更多详情"
@@ -2147,7 +2147,7 @@ func (msgs Messages) ErrNoNoticeDetail() string {
 //
 // 出错应答：还没有会话号的对话不能改名。
 func ErrRenameNoSession() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRenameNoSession() })
+	return Catalog.Say("errRenameNoSession", nil)
 }
 
 // ErrRenameNoSession says "该对话尚未保存，请发送第一条消息后再重命名"
@@ -2163,7 +2163,7 @@ func (msgs Messages) ErrRenameNoSession() string {
 //
 // 出错应答：改名时找不到会话记录。
 func ErrRenameNoFile() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRenameNoFile() })
+	return Catalog.Say("errRenameNoFile", nil)
 }
 
 // ErrRenameNoFile says "未找到该对话的记录文件，无法重命名"
@@ -2180,7 +2180,7 @@ func (msgs Messages) ErrRenameNoFile() string {
 // 会话列表里一行的预览：第一句话只有图（sessions
 // 推送的 preview_code）；也是这种会话导出时的标题。
 func PreviewImage() string {
-	return i18n.Say(func(l string) string { return In(l).PreviewImage() })
+	return Catalog.Say("previewImage", nil)
 }
 
 // PreviewImage says "[图片]"
@@ -2197,7 +2197,7 @@ func (msgs Messages) PreviewImage() string {
 //
 // 导出的标题和文件名：会话没有标题也没有第一句话时。
 func ExportUntitled() string {
-	return i18n.Say(func(l string) string { return In(l).ExportUntitled() })
+	return Catalog.Say("exportUntitled", nil)
 }
 
 // ExportUntitled says "对话"
@@ -2214,7 +2214,7 @@ func (msgs Messages) ExportUntitled() string {
 // 一次导出几个会话时合成那份的标题和文件名，count
 // 是几个。
 func ExportCombinedTitle(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ExportCombinedTitle(count) })
+	return Catalog.Say("exportCombinedTitle", map[string]any{"count": count})
 }
 
 // ExportCombinedTitle says "{count, plural, other {#个对话}}"
@@ -2232,7 +2232,7 @@ func (msgs Messages) ExportCombinedTitle(count int) string {
 // 导出里另一个会话发来的消息的小标题，name
 // 是发信会话的名字。
 func ExportPeer(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ExportPeer(name) })
+	return Catalog.Say("exportPeer", map[string]any{"name": name})
 }
 
 // ExportPeer says "来自对话 {name}"
@@ -2249,7 +2249,7 @@ func (msgs Messages) ExportPeer(name string) string {
 //
 // 导出里助手回答的小标题。
 func ExportAssistant() string {
-	return i18n.Say(func(l string) string { return In(l).ExportAssistant() })
+	return Catalog.Say("exportAssistant", nil)
 }
 
 // ExportAssistant says "助手"
@@ -2265,7 +2265,7 @@ func (msgs Messages) ExportAssistant() string {
 //
 // 导出里用户消息的小标题。
 func ExportUser() string {
-	return i18n.Say(func(l string) string { return In(l).ExportUser() })
+	return Catalog.Say("exportUser", nil)
 }
 
 // ExportUser says "用户"
@@ -2281,7 +2281,7 @@ func (msgs Messages) ExportUser() string {
 //
 // 导出里折叠起来的思考过程的标题。
 func ExportThinking() string {
-	return i18n.Say(func(l string) string { return In(l).ExportThinking() })
+	return Catalog.Say("exportThinking", nil)
 }
 
 // ExportThinking says "思考过程"
@@ -2297,7 +2297,7 @@ func (msgs Messages) ExportThinking() string {
 //
 // 导出里用户消息带的图，只记张数。
 func ExportImages(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ExportImages(count) })
+	return Catalog.Say("exportImages", map[string]any{"count": count})
 }
 
 // ExportImages says "{count, plural, other {图片：# 张}}"
@@ -2314,7 +2314,7 @@ func (msgs Messages) ExportImages(count int) string {
 // 导出里一次工具调用的摘要，name 是工具名，status 是
 // exportToolDone、exportToolFailed、exportToolUnknown 之一。
 func ExportTool(name string, status string) string {
-	return i18n.Say(func(l string) string { return In(l).ExportTool(name, status) })
+	return Catalog.Say("exportTool", map[string]any{"name": name, "status": status})
 }
 
 // ExportTool says "工具：{name}（{status}）"
@@ -2331,7 +2331,7 @@ func (msgs Messages) ExportTool(name string, status string) string {
 //
 // 导出里工具调用没有名字时的叫法。
 func ExportToolNameless() string {
-	return i18n.Say(func(l string) string { return In(l).ExportToolNameless() })
+	return Catalog.Say("exportToolNameless", nil)
 }
 
 // ExportToolNameless says "工具"
@@ -2347,7 +2347,7 @@ func (msgs Messages) ExportToolNameless() string {
 //
 // 导出里工具调用的状态：成功。
 func ExportToolDone() string {
-	return i18n.Say(func(l string) string { return In(l).ExportToolDone() })
+	return Catalog.Say("exportToolDone", nil)
 }
 
 // ExportToolDone says "已完成"
@@ -2363,7 +2363,7 @@ func (msgs Messages) ExportToolDone() string {
 //
 // 导出里工具调用的状态：出错。
 func ExportToolFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ExportToolFailed() })
+	return Catalog.Say("exportToolFailed", nil)
 }
 
 // ExportToolFailed says "失败"
@@ -2379,7 +2379,7 @@ func (msgs Messages) ExportToolFailed() string {
 //
 // 导出里工具调用的状态：没找到结果。
 func ExportToolUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).ExportToolUnknown() })
+	return Catalog.Say("exportToolUnknown", nil)
 }
 
 // ExportToolUnknown says "结果未知"
@@ -2395,7 +2395,7 @@ func (msgs Messages) ExportToolUnknown() string {
 //
 // 导出里工具调用的参数摘要。
 func ExportToolInput(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ExportToolInput(detail) })
+	return Catalog.Say("exportToolInput", map[string]any{"detail": detail})
 }
 
 // ExportToolInput says "参数：{detail}"
@@ -2411,7 +2411,7 @@ func (msgs Messages) ExportToolInput(detail string) string {
 //
 // 导出里出错的工具调用的结果摘要。
 func ExportToolResult(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ExportToolResult(detail) })
+	return Catalog.Say("exportToolResult", map[string]any{"detail": detail})
 }
 
 // ExportToolResult says "结果：{detail}"
@@ -2428,7 +2428,7 @@ func (msgs Messages) ExportToolResult(detail string) string {
 // 账号或额度的套餐名：还不知道这个号是什么套餐（Antigravity
 // 要开过一次会话才报，Codex 要读过一次账号资料）。
 func PlanUnknown() string {
-	return i18n.Say(func(l string) string { return In(l).PlanUnknown() })
+	return Catalog.Say("planUnknown", nil)
 }
 
 // PlanUnknown says "套餐未知"
@@ -2445,7 +2445,7 @@ func (msgs Messages) PlanUnknown() string {
 //
 // 额度窗口的名字：5 小时窗口。
 func QuotaSession() string {
-	return i18n.Say(func(l string) string { return In(l).QuotaSession() })
+	return Catalog.Say("quotaSession", nil)
 }
 
 // QuotaSession says "5 小时"
@@ -2462,7 +2462,7 @@ func (msgs Messages) QuotaSession() string {
 // 额度窗口的名字：5 小时里按模型组分的，scope
 // 是模型组名（如 Gemini）。
 func QuotaSessionScoped(scope string) string {
-	return i18n.Say(func(l string) string { return In(l).QuotaSessionScoped(scope) })
+	return Catalog.Say("quotaSessionScoped", map[string]any{"scope": scope})
 }
 
 // QuotaSessionScoped says "5 小时 · {scope}"
@@ -2479,7 +2479,7 @@ func (msgs Messages) QuotaSessionScoped(scope string) string {
 //
 // 额度窗口的名字：每周、全部模型。
 func QuotaWeeklyAll() string {
-	return i18n.Say(func(l string) string { return In(l).QuotaWeeklyAll() })
+	return Catalog.Say("quotaWeeklyAll", nil)
 }
 
 // QuotaWeeklyAll says "每周 · 全部模型"
@@ -2496,7 +2496,7 @@ func (msgs Messages) QuotaWeeklyAll() string {
 // 额度窗口的名字：每周里按模型分的，scope
 // 是服务器给的显示名（如 Opus）。
 func QuotaWeeklyScoped(scope string) string {
-	return i18n.Say(func(l string) string { return In(l).QuotaWeeklyScoped(scope) })
+	return Catalog.Say("quotaWeeklyScoped", map[string]any{"scope": scope})
 }
 
 // QuotaWeeklyScoped says "每周 · {scope}"
@@ -2513,7 +2513,7 @@ func (msgs Messages) QuotaWeeklyScoped(scope string) string {
 //
 // 额度窗口的名字：每周（不分模型）。
 func QuotaWeekly() string {
-	return i18n.Say(func(l string) string { return In(l).QuotaWeekly() })
+	return Catalog.Say("quotaWeekly", nil)
 }
 
 // QuotaWeekly says "每周"
@@ -2529,7 +2529,7 @@ func (msgs Messages) QuotaWeekly() string {
 //
 // 出错应答：核心正在退出（退出或换核心前等手上的换号做完），这时到的改登录状态的请求不做。
 func ErrAccountsClosing() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAccountsClosing() })
+	return Catalog.Say("errAccountsClosing", nil)
 }
 
 // ErrAccountsClosing says "核心正在退出，未改动账号；请稍后再试"
@@ -2547,7 +2547,7 @@ func (msgs Messages) ErrAccountsClosing() string {
 // 时出了程序错误（已记进核心的日志），detail
 // 是错误原文。
 func ErrAccountsInternal(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrAccountsInternal(detail) })
+	return Catalog.Say("errAccountsInternal", map[string]any{"detail": detail})
 }
 
 // ErrAccountsInternal says "核心处理账号请求时出错：{detail}"
@@ -2566,7 +2566,7 @@ func (msgs Messages) ErrAccountsInternal(detail string) string {
 // 出错应答（code 是
 // busy）：换号时本包自己的对话进程还没退出。
 func ErrSwitchOwnBusy() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSwitchOwnBusy() })
+	return Catalog.Say("errSwitchOwnBusy", nil)
 }
 
 // ErrSwitchOwnBusy says "当前应用的对话进程尚未退出"
@@ -2585,7 +2585,7 @@ func (msgs Messages) ErrSwitchOwnBusy() string {
 // 是那些包的叫法（zetaRelease 等），count 是几个对话，busy
 // 是其中几个在进行。
 func ErrSwitchBlockedZeta(apps string, count int, busy int) string {
-	return i18n.Say(func(l string) string { return In(l).ErrSwitchBlockedZeta(apps, count, busy) })
+	return Catalog.Say("errSwitchBlockedZeta", map[string]any{"apps": apps, "count": count, "busy": busy})
 }
 
 // ErrSwitchBlockedZeta says "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # …"
@@ -2603,7 +2603,7 @@ func (msgs Messages) ErrSwitchBlockedZeta(apps string, count int, busy int) stri
 //
 // 换号被挡住时说的 Zeta 包：正式版。
 func ZetaRelease() string {
-	return i18n.Say(func(l string) string { return In(l).ZetaRelease() })
+	return Catalog.Say("zetaRelease", nil)
 }
 
 // ZetaRelease says "正式版"
@@ -2620,7 +2620,7 @@ func (msgs Messages) ZetaRelease() string {
 // 换号被挡住时说的 Zeta 包：测试版，suffix 是包名 zeta-dev
 // 后面多出的部分（通常为空）。
 func ZetaDev(suffix string) string {
-	return i18n.Say(func(l string) string { return In(l).ZetaDev(suffix) })
+	return Catalog.Say("zetaDev", map[string]any{"suffix": suffix})
 }
 
 // ZetaDev says "测试版{suffix}"
@@ -2638,7 +2638,7 @@ func (msgs Messages) ZetaDev(suffix string) string {
 // 换号被挡住时说的 Zeta 包：认不出的包，name
 // 是包名原样。
 func ZetaOther(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ZetaOther(name) })
+	return Catalog.Say("zetaOther", map[string]any{"name": name})
 }
 
 // ZetaOther says "{name}"
@@ -2656,7 +2656,7 @@ func (msgs Messages) ZetaOther(name string) string {
 // 出错应答（code 是
 // no_account）：要换、要删的账号已经不在了。
 func ErrAccountMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAccountMissing() })
+	return Catalog.Say("errAccountMissing", nil)
 }
 
 // ErrAccountMissing says "该账号已不存在"
@@ -2673,7 +2673,7 @@ func (msgs Messages) ErrAccountMissing() string {
 //
 // 出错应答：添加中转时名称不合规（与账号槽位命名规则一致）。
 func ErrRelayName() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayName() })
+	return Catalog.Say("errRelayName", nil)
 }
 
 // ErrRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
@@ -2689,7 +2689,7 @@ func (msgs Messages) ErrRelayName() string {
 //
 // 出错应答：中转地址不是 http(s) 网址。
 func ErrRelayURL() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayURL() })
+	return Catalog.Say("errRelayURL", nil)
 }
 
 // ErrRelayURL says "地址须以 http:// 或 https:// 开头"
@@ -2705,7 +2705,7 @@ func (msgs Messages) ErrRelayURL() string {
 //
 // 出错应答：填的中转密钥中间带空白。
 func ErrRelayKey() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayKey() })
+	return Catalog.Say("errRelayKey", nil)
 }
 
 // ErrRelayKey says "密钥中不能包含空格或换行"
@@ -2721,7 +2721,7 @@ func (msgs Messages) ErrRelayKey() string {
 //
 // 出错应答：添加中转时名称和已有的账号或中转重名。
 func ErrRelayNameTaken() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayNameTaken() })
+	return Catalog.Say("errRelayNameTaken", nil)
 }
 
 // ErrRelayNameTaken says "该名称已被其他账号或中转占用"
@@ -2737,7 +2737,7 @@ func (msgs Messages) ErrRelayNameTaken() string {
 //
 // 出错应答：添加中转没填密钥。
 func ErrRelayKeyRequired() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayKeyRequired() })
+	return Catalog.Say("errRelayKeyRequired", nil)
 }
 
 // ErrRelayKeyRequired says "添加中转需要填写密钥"
@@ -2755,7 +2755,7 @@ func (msgs Messages) ErrRelayKeyRequired() string {
 // 不是 cat 一个家目录里的文件（或密钥写在 env
 // 里），不能改密钥。
 func ErrRelayKeyReadOnly() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayKeyReadOnly() })
+	return Catalog.Say("errRelayKeyReadOnly", nil)
 }
 
 // ErrRelayKeyReadOnly says "该中转的密钥并非从文件读取，Zeta 无法修改，请在对应的设置文件中修改。"
@@ -2773,7 +2773,7 @@ func (msgs Messages) ErrRelayKeyReadOnly() string {
 //
 // 出错应答：要改、要删的中转已经不在了。
 func ErrRelayMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayMissing() })
+	return Catalog.Say("errRelayMissing", nil)
 }
 
 // ErrRelayMissing says "该中转已不存在"
@@ -2789,7 +2789,7 @@ func (msgs Messages) ErrRelayMissing() string {
 //
 // 出错应答：要删的中转正在用。
 func ErrRelayInUse() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayInUse() })
+	return Catalog.Say("errRelayInUse", nil)
 }
 
 // ErrRelayInUse says "当前正在使用该中转，请先切换到其他账号或中转后再删除"
@@ -2806,7 +2806,7 @@ func (msgs Messages) ErrRelayInUse() string {
 // 出错应答：中转的设置文件或密钥文件写不了、删不了；path
 // 是文件路径。
 func ErrRelayWrite(path string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayWrite(path) })
+	return Catalog.Say("errRelayWrite", map[string]any{"path": path})
 }
 
 // ErrRelayWrite says "无法写入 {path}"
@@ -2824,7 +2824,7 @@ func (msgs Messages) ErrRelayWrite(path string) string {
 // 出错应答（code 是
 // errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标），或在用的登录已经失效。
 func ErrNoSubscription() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoSubscription() })
+	return Catalog.Say("errNoSubscription", nil)
 }
 
 // ErrNoSubscription says "当前设备正在使用中转或登录已失效，没有订阅额度可查"
@@ -2841,7 +2841,7 @@ func (msgs Messages) ErrNoSubscription() string {
 //
 // 出错应答：中转的默认模型名不合规。
 func ErrRelayModel() string {
-	return i18n.Say(func(l string) string { return In(l).ErrRelayModel() })
+	return Catalog.Say("errRelayModel", nil)
 }
 
 // ErrRelayModel says "模型名称不能包含空格，最长 200 个字符"
@@ -2858,7 +2858,7 @@ func (msgs Messages) ErrRelayModel() string {
 // 出错应答：拉模型列表时服务器重定向到别的主机；host
 // 是那个主机。
 func ErrModelsRedirect(host string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsRedirect(host) })
+	return Catalog.Say("errModelsRedirect", map[string]any{"host": host})
 }
 
 // ErrModelsRedirect says "中转将请求重定向到了其他地址（{host}），为避免泄露密钥，未跟随重定向"
@@ -2875,7 +2875,7 @@ func (msgs Messages) ErrModelsRedirect(host string) string {
 //
 // 出错应答：拉模型列表时没填密钥，已保存的中转也读不到密钥文件。
 func ErrModelsNoKey() string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsNoKey() })
+	return Catalog.Say("errModelsNoKey", nil)
 }
 
 // ErrModelsNoKey says "请先填写密钥再获取模型列表"
@@ -2891,7 +2891,7 @@ func (msgs Messages) ErrModelsNoKey() string {
 //
 // 出错应答：拉模型列表返回 401 或 403；status 是状态码。
 func ErrModelsAuth(status string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsAuth(status) })
+	return Catalog.Say("errModelsAuth", map[string]any{"status": status})
 }
 
 // ErrModelsAuth says "中转拒绝了该密钥（HTTP {status}），请检查密钥是否正确"
@@ -2907,7 +2907,7 @@ func (msgs Messages) ErrModelsAuth(status string) string {
 //
 // 出错应答：拉模型列表返回 404。
 func ErrModelsNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsNotFound() })
+	return Catalog.Say("errModelsNotFound", nil)
 }
 
 // ErrModelsNotFound says "该中转未提供模型列表接口（/v1/models 返回 404），可直接填写模型名称"
@@ -2924,7 +2924,7 @@ func (msgs Messages) ErrModelsNotFound() string {
 // 出错应答：拉模型列表返回别的非 2xx 状态；status
 // 是状态码。
 func ErrModelsStatus(status string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsStatus(status) })
+	return Catalog.Say("errModelsStatus", map[string]any{"status": status})
 }
 
 // ErrModelsStatus says "中转返回 HTTP {status}"
@@ -2941,7 +2941,7 @@ func (msgs Messages) ErrModelsStatus(status string) string {
 //
 // 出错应答：拉模型列表的响应太大。
 func ErrModelsTooLarge() string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsTooLarge() })
+	return Catalog.Say("errModelsTooLarge", nil)
 }
 
 // ErrModelsTooLarge says "模型列表超过 4 MB，未能完整读取"
@@ -2957,7 +2957,7 @@ func (msgs Messages) ErrModelsTooLarge() string {
 //
 // 出错应答：拉模型列表超时。
 func ErrModelsTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsTimeout() })
+	return Catalog.Say("errModelsTimeout", nil)
 }
 
 // ErrModelsTimeout says "连接中转超时"
@@ -2974,7 +2974,7 @@ func (msgs Messages) ErrModelsTimeout() string {
 // 出错应答：拉模型列表时网络出错；detail 是 Go
 // 的原话（有地址，没有密钥）。
 func ErrModelsNetwork(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsNetwork(detail) })
+	return Catalog.Say("errModelsNetwork", map[string]any{"detail": detail})
 }
 
 // ErrModelsNetwork says "无法连接中转：{detail}"
@@ -2991,7 +2991,7 @@ func (msgs Messages) ErrModelsNetwork(detail string) string {
 //
 // 出错应答：拉模型列表的响应不是 JSON 或没有 data。
 func ErrModelsNotJSON() string {
-	return i18n.Say(func(l string) string { return In(l).ErrModelsNotJSON() })
+	return Catalog.Say("errModelsNotJSON", nil)
 }
 
 // ErrModelsNotJSON says "中转返回的不是模型列表（不是包含 data 字段的 JSON）"
@@ -3007,7 +3007,7 @@ func (msgs Messages) ErrModelsNotJSON() string {
 //
 // 出错应答：登录命令没给授权网址就退出了。
 func ErrLoginNoURL() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginNoURL() })
+	return Catalog.Say("errLoginNoURL", nil)
 }
 
 // ErrLoginNoURL says "登录命令未输出授权网址即退出"
@@ -3023,7 +3023,7 @@ func (msgs Messages) ErrLoginNoURL() string {
 //
 // 出错应答：等授权网址超时。
 func ErrLoginURLTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginURLTimeout() })
+	return Catalog.Say("errLoginURLTimeout", nil)
 }
 
 // ErrLoginURLTimeout says "登录命令在 30 秒内未输出授权网址"
@@ -3040,7 +3040,7 @@ func (msgs Messages) ErrLoginURLTimeout() string {
 // 出错应答（code 是
 // no_login）：交授权码时登录已经结束。
 func ErrLoginEnded() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginEnded() })
+	return Catalog.Say("errLoginEnded", nil)
 }
 
 // ErrLoginEnded says "登录已结束，请重新开始"
@@ -3058,7 +3058,7 @@ func (msgs Messages) ErrLoginEnded() string {
 // 出错应答（code 是
 // no_login）：交授权码时登录命令已经退出。
 func ErrLoginExited() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginExited() })
+	return Catalog.Say("errLoginExited", nil)
 }
 
 // ErrLoginExited says "登录命令已退出，请重新开始"
@@ -3075,7 +3075,7 @@ func (msgs Messages) ErrLoginExited() string {
 //
 // 出错应答：交了授权码一分钟没结果。
 func ErrLoginCodeTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginCodeTimeout() })
+	return Catalog.Say("errLoginCodeTimeout", nil)
 }
 
 // ErrLoginCodeTimeout says "提交授权码 1 分钟后仍无结果，请重新开始"
@@ -3091,7 +3091,7 @@ func (msgs Messages) ErrLoginCodeTimeout() string {
 //
 // 出错应答：登录命令没成功，也没说原因。
 func ErrLoginFailed() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginFailed() })
+	return Catalog.Say("errLoginFailed", nil)
 }
 
 // ErrLoginFailed says "登录失败"
@@ -3107,7 +3107,7 @@ func (msgs Messages) ErrLoginFailed() string {
 //
 // 出错应答：起不了登录命令，detail 是原因原文。
 func ErrLoginStart(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginStart(detail) })
+	return Catalog.Say("errLoginStart", map[string]any{"detail": detail})
 }
 
 // ErrLoginStart says "无法启动登录命令：{detail}"
@@ -3123,7 +3123,7 @@ func (msgs Messages) ErrLoginStart(detail string) string {
 //
 // 出错应答：授权码没被接受。
 func ErrLoginRejected() string {
-	return i18n.Say(func(l string) string { return In(l).ErrLoginRejected() })
+	return Catalog.Say("errLoginRejected", nil)
 }
 
 // ErrLoginRejected says "授权码未被接受，可能已过期或复制有误，请重新开始登录。"
@@ -3140,7 +3140,7 @@ func (msgs Messages) ErrLoginRejected() string {
 // 后台任务页：读后台命令的输出没成，引擎没说原因（conv.task_output
 // 的 error_code）。
 func TaskNoOutput() string {
-	return i18n.Say(func(l string) string { return In(l).TaskNoOutput() })
+	return Catalog.Say("taskNoOutput", nil)
 }
 
 // TaskNoOutput says "未能读取输出"
@@ -3158,7 +3158,7 @@ func (msgs Messages) TaskNoOutput() string {
 // 后台任务、用量里的时长：几小时几分，m
 // 是补齐两位的分钟。
 func ElapsedHours(h string, m string) string {
-	return i18n.Say(func(l string) string { return In(l).ElapsedHours(h, m) })
+	return Catalog.Say("elapsedHours", map[string]any{"h": h, "m": m})
 }
 
 // ElapsedHours says "{h} 小时 {m} 分"
@@ -3176,7 +3176,7 @@ func (msgs Messages) ElapsedHours(h string, m string) string {
 // 后台任务、用量里的时长：几分几秒，s
 // 是补齐两位的秒。
 func ElapsedMinutes(m string, s string) string {
-	return i18n.Say(func(l string) string { return In(l).ElapsedMinutes(m, s) })
+	return Catalog.Say("elapsedMinutes", map[string]any{"m": m, "s": s})
 }
 
 // ElapsedMinutes says "{m} 分 {s} 秒"
@@ -3193,7 +3193,7 @@ func (msgs Messages) ElapsedMinutes(m string, s string) string {
 //
 // 后台任务、用量里的时长：几秒。
 func ElapsedSeconds(s string) string {
-	return i18n.Say(func(l string) string { return In(l).ElapsedSeconds(s) })
+	return Catalog.Say("elapsedSeconds", map[string]any{"s": s})
 }
 
 // ElapsedSeconds says "{s} 秒"
@@ -3209,7 +3209,7 @@ func (msgs Messages) ElapsedSeconds(s string) string {
 //
 // 出错应答：CLI 更新超时没跑完。
 func ErrCliUpdateTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCliUpdateTimeout() })
+	return Catalog.Say("errCliUpdateTimeout", nil)
 }
 
 // ErrCliUpdateTimeout says "更新超时，未能完成"
@@ -3225,7 +3225,7 @@ func (msgs Messages) ErrCliUpdateTimeout() string {
 //
 // 出错应答：CLI 安装脚本超时没跑完。
 func ErrCliInstallTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCliInstallTimeout() })
+	return Catalog.Say("errCliInstallTimeout", nil)
 }
 
 // ErrCliInstallTimeout says "安装超时，未能完成"
@@ -3241,7 +3241,7 @@ func (msgs Messages) ErrCliInstallTimeout() string {
 //
 // 出错应答：闲置超时的分钟数不对，max 是上限。
 func ErrIdleMinutes(max string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrIdleMinutes(max) })
+	return Catalog.Say("errIdleMinutes", map[string]any{"max": max})
 }
 
 // ErrIdleMinutes says "闲置时长须为 0～{max} 分钟之间的整数"
@@ -3257,7 +3257,7 @@ func (msgs Messages) ErrIdleMinutes(max string) string {
 //
 // 出错应答（code 是 no_session）：会话记录不在了。
 func ErrNoSession() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoSession() })
+	return Catalog.Say("errNoSession", nil)
 }
 
 // ErrNoSession says "该对话的记录已不存在"
@@ -3273,7 +3273,7 @@ func (msgs Messages) ErrNoSession() string {
 //
 // 出错应答（code 是 active）：要删的会话正在进行。
 func ErrSessionActive() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSessionActive() })
+	return Catalog.Say("errSessionActive", nil)
 }
 
 // ErrSessionActive says "对话正在进行，请结束后再删除"
@@ -3289,7 +3289,7 @@ func (msgs Messages) ErrSessionActive() string {
 //
 // MCP 页出错：服务器名称不对。
 func CfgMcpBadName() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpBadName() })
+	return Catalog.Say("cfgMcpBadName", nil)
 }
 
 // CfgMcpBadName says "名称只能包含字母、数字、下划线和连字符"
@@ -3305,7 +3305,7 @@ func (msgs Messages) CfgMcpBadName() string {
 //
 // MCP 页出错：范围参数不对。
 func CfgMcpBadScope() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpBadScope() })
+	return Catalog.Say("cfgMcpBadScope", nil)
 }
 
 // CfgMcpBadScope says "范围无效"
@@ -3321,7 +3321,7 @@ func (msgs Messages) CfgMcpBadScope() string {
 //
 // MCP 页出错：服务器不在了。
 func CfgMcpNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpNotFound() })
+	return Catalog.Say("cfgMcpNotFound", nil)
 }
 
 // CfgMcpNotFound says "未找到该服务器，可能已被删除"
@@ -3337,7 +3337,7 @@ func (msgs Messages) CfgMcpNotFound() string {
 //
 // MCP 页出错：项目配置里的服务器不能改。
 func CfgMcpNotEditable() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpNotEditable() })
+	return Catalog.Say("cfgMcpNotEditable", nil)
 }
 
 // CfgMcpNotEditable says "仅支持修改用户配置或本地配置中的服务器"
@@ -3353,7 +3353,7 @@ func (msgs Messages) CfgMcpNotEditable() string {
 //
 // MCP 页出错：stdio 服务器不能设 Token。
 func CfgMcpStdioNoToken() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpStdioNoToken() })
+	return Catalog.Say("cfgMcpStdioNoToken", nil)
 }
 
 // CfgMcpStdioNoToken says "命令行启动的服务器没有 Token"
@@ -3369,7 +3369,7 @@ func (msgs Messages) CfgMcpStdioNoToken() string {
 //
 // 导入 Skill 出错：不是 ZIP。
 func CfgZipInvalid() string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipInvalid() })
+	return Catalog.Say("cfgZipInvalid", nil)
 }
 
 // CfgZipInvalid says "不是有效的 ZIP 文件"
@@ -3385,7 +3385,7 @@ func (msgs Messages) CfgZipInvalid() string {
 //
 // 导入 Skill 出错：没有 SKILL.md。
 func CfgZipNoSkill() string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipNoSkill() })
+	return Catalog.Say("cfgZipNoSkill", nil)
 }
 
 // CfgZipNoSkill says "压缩包中缺少 SKILL.md（应位于根目录或第一层目录中）"
@@ -3401,7 +3401,7 @@ func (msgs Messages) CfgZipNoSkill() string {
 //
 // 导入 Skill 出错：SKILL.md 编码不对。
 func CfgZipSkillNotUTF8() string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipSkillNotUTF8() })
+	return Catalog.Say("cfgZipSkillNotUTF8", nil)
 }
 
 // CfgZipSkillNotUTF8 says "SKILL.md 不是 UTF-8 文本"
@@ -3417,7 +3417,7 @@ func (msgs Messages) CfgZipSkillNotUTF8() string {
 //
 // 导入 Skill 出错：SKILL.md 没有 description。
 func CfgZipNoDescription(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipNoDescription(tool) })
+	return Catalog.Say("cfgZipNoDescription", map[string]any{"tool": tool})
 }
 
 // CfgZipNoDescription says "SKILL.md 开头缺少含 description 的 frontmatter（由 --- 包裹的 name 和 description），{tool} …"
@@ -3433,7 +3433,7 @@ func (msgs Messages) CfgZipNoDescription(tool string) string {
 //
 // 导入 Skill 出错：认不出名字。
 func CfgZipNoName() string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipNoName() })
+	return Catalog.Say("cfgZipNoName", nil)
 }
 
 // CfgZipNoName says "无法识别 Skill 名称：请在 SKILL.md 中填写 name（仅限小写字母、数字和连字符）"
@@ -3449,7 +3449,7 @@ func (msgs Messages) CfgZipNoName() string {
 //
 // 配置页出错：写文件失败。
 func CfgWriteFailedSpace() string {
-	return i18n.Say(func(l string) string { return In(l).CfgWriteFailedSpace() })
+	return Catalog.Say("cfgWriteFailedSpace", nil)
 }
 
 // CfgWriteFailedSpace says "写入失败，可能是存储空间不足"
@@ -3465,7 +3465,7 @@ func (msgs Messages) CfgWriteFailedSpace() string {
 //
 // 工具权限页出错：settings.json 的 permissions 不对。
 func CfgPermissionsInvalid(path string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgPermissionsInvalid(path) })
+	return Catalog.Say("cfgPermissionsInvalid", map[string]any{"path": path})
 }
 
 // CfgPermissionsInvalid says "{path} 中的 permissions 不是对象，请先在终端中修复"
@@ -3481,7 +3481,7 @@ func (msgs Messages) CfgPermissionsInvalid(path string) string {
 //
 // 工具权限页出错：规则在别处被改过。
 func CfgRuleChanged() string {
-	return i18n.Say(func(l string) string { return In(l).CfgRuleChanged() })
+	return Catalog.Say("cfgRuleChanged", nil)
 }
 
 // CfgRuleChanged says "该规则已被修改（可能在对话中或终端里修改），已重新读取"
@@ -3497,7 +3497,7 @@ func (msgs Messages) CfgRuleChanged() string {
 //
 // MCP 工具列表出错：OAuth 服务器。
 func CfgMcpOAuth() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpOAuth() })
+	return Catalog.Say("cfgMcpOAuth", nil)
 }
 
 // CfgMcpOAuth says "该服务器使用 OAuth 登录，Zeta 无法获取其工具列表"
@@ -3513,7 +3513,7 @@ func (msgs Messages) CfgMcpOAuth() string {
 //
 // MCP 工具列表出错：没有地址。
 func CfgMcpNoURL() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpNoURL() })
+	return Catalog.Say("cfgMcpNoURL", nil)
 }
 
 // CfgMcpNoURL says "配置中缺少地址"
@@ -3529,7 +3529,7 @@ func (msgs Messages) CfgMcpNoURL() string {
 //
 // MCP 工具列表出错：读不了登录环境变量。
 func CfgMcpEnvUnreadable() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpEnvUnreadable() })
+	return Catalog.Say("cfgMcpEnvUnreadable", nil)
 }
 
 // CfgMcpEnvUnreadable says "无法读取登录环境中的变量"
@@ -3545,7 +3545,7 @@ func (msgs Messages) CfgMcpEnvUnreadable() string {
 //
 // MCP 工具列表出错：没有命令。
 func CfgMcpNoCommand() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpNoCommand() })
+	return Catalog.Say("cfgMcpNoCommand", nil)
 }
 
 // CfgMcpNoCommand says "配置中缺少命令"
@@ -3561,7 +3561,7 @@ func (msgs Messages) CfgMcpNoCommand() string {
 //
 // MCP 工具列表出错：服务器起不来。
 func CfgMcpCantStart() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpCantStart() })
+	return Catalog.Say("cfgMcpCantStart", nil)
 }
 
 // CfgMcpCantStart says "无法启动"
@@ -3577,7 +3577,7 @@ func (msgs Messages) CfgMcpCantStart() string {
 //
 // MCP 工具列表出错：服务器进程退出。
 func CfgMcpExited() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpExited() })
+	return Catalog.Say("cfgMcpExited", nil)
 }
 
 // CfgMcpExited says "服务器进程已退出"
@@ -3593,7 +3593,7 @@ func (msgs Messages) CfgMcpExited() string {
 //
 // MCP 工具列表出错：超时。
 func CfgMcpTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpTimeout() })
+	return Catalog.Say("cfgMcpTimeout", nil)
 }
 
 // CfgMcpTimeout says "服务器在 60 秒内未响应"
@@ -3609,7 +3609,7 @@ func (msgs Messages) CfgMcpTimeout() string {
 //
 // MCP 工具列表出错：地址不对。
 func CfgMcpBadURL() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpBadURL() })
+	return Catalog.Say("cfgMcpBadURL", nil)
 }
 
 // CfgMcpBadURL says "地址无效"
@@ -3625,7 +3625,7 @@ func (msgs Messages) CfgMcpBadURL() string {
 //
 // MCP 工具列表出错：连接超时。
 func CfgMcpConnectTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpConnectTimeout() })
+	return Catalog.Say("cfgMcpConnectTimeout", nil)
 }
 
 // CfgMcpConnectTimeout says "连接超时"
@@ -3641,7 +3641,7 @@ func (msgs Messages) CfgMcpConnectTimeout() string {
 //
 // MCP 工具列表出错：回应里没有结果。
 func CfgMcpNoResult() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpNoResult() })
+	return Catalog.Say("cfgMcpNoResult", nil)
 }
 
 // CfgMcpNoResult says "服务器响应中缺少本次请求的结果"
@@ -3657,7 +3657,7 @@ func (msgs Messages) CfgMcpNoResult() string {
 //
 // MCP 工具列表出错：SSE 没给消息地址。
 func CfgMcpNoEndpoint() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpNoEndpoint() })
+	return Catalog.Say("cfgMcpNoEndpoint", nil)
 }
 
 // CfgMcpNoEndpoint says "服务器未返回消息地址"
@@ -3673,7 +3673,7 @@ func (msgs Messages) CfgMcpNoEndpoint() string {
 //
 // MCP 工具列表出错：SSE 消息地址不对。
 func CfgMcpBadEndpoint() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpBadEndpoint() })
+	return Catalog.Say("cfgMcpBadEndpoint", nil)
 }
 
 // CfgMcpBadEndpoint says "服务器返回的消息地址无效"
@@ -3689,7 +3689,7 @@ func (msgs Messages) CfgMcpBadEndpoint() string {
 //
 // MCP 工具列表出错：没回应就断开。
 func CfgMcpClosed() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpClosed() })
+	return Catalog.Say("cfgMcpClosed", nil)
 }
 
 // CfgMcpClosed says "服务器未响应即断开连接"
@@ -3705,7 +3705,7 @@ func (msgs Messages) CfgMcpClosed() string {
 //
 // 记忆页出错：内容太大。
 func CfgContentTooBig() string {
-	return i18n.Say(func(l string) string { return In(l).CfgContentTooBig() })
+	return Catalog.Say("cfgContentTooBig", nil)
 }
 
 // CfgContentTooBig says "内容超过 1 MiB"
@@ -3721,7 +3721,7 @@ func (msgs Messages) CfgContentTooBig() string {
 //
 // 记忆页出错：不能删这个文件。
 func CfgCantDelete() string {
-	return i18n.Say(func(l string) string { return In(l).CfgCantDelete() })
+	return Catalog.Say("cfgCantDelete", nil)
 }
 
 // CfgCantDelete says "无法删除该文件"
@@ -3737,7 +3737,7 @@ func (msgs Messages) CfgCantDelete() string {
 //
 // 配置页出错：settings.json 坏了。
 func CfgSettingsInvalid(path string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgSettingsInvalid(path) })
+	return Catalog.Say("cfgSettingsInvalid", map[string]any{"path": path})
 }
 
 // CfgSettingsInvalid says "{path} 不是有效的 JSON，请先在终端中修复"
@@ -3753,7 +3753,7 @@ func (msgs Messages) CfgSettingsInvalid(path string) string {
 //
 // 配置页出错：文件一直在被别的程序改。
 func CfgSettingsBusy(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgSettingsBusy(name) })
+	return Catalog.Say("cfgSettingsBusy", map[string]any{"name": name})
 }
 
 // CfgSettingsBusy says "{name} 正在被持续修改，请稍后再试"
@@ -3769,7 +3769,7 @@ func (msgs Messages) CfgSettingsBusy(name string) string {
 //
 // Subagent 页出错：不能改这个文件。
 func CfgAgentNotEditable() string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentNotEditable() })
+	return Catalog.Say("cfgAgentNotEditable", nil)
 }
 
 // CfgAgentNotEditable says "无法修改该文件"
@@ -3785,7 +3785,7 @@ func (msgs Messages) CfgAgentNotEditable() string {
 //
 // Subagent 页出错：编辑期间被改过。
 func CfgAgentChanged(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentChanged(tool) })
+	return Catalog.Say("cfgAgentChanged", map[string]any{"tool": tool})
 }
 
 // CfgAgentChanged says "该子代理在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。"
@@ -3801,7 +3801,7 @@ func (msgs Messages) CfgAgentChanged(tool string) string {
 //
 // 配置页出错：建不了目录或删不掉。
 func CfgDirOrDelete() string {
-	return i18n.Say(func(l string) string { return In(l).CfgDirOrDelete() })
+	return Catalog.Say("cfgDirOrDelete", nil)
 }
 
 // CfgDirOrDelete says "无法创建或删除目录"
@@ -3817,7 +3817,7 @@ func (msgs Messages) CfgDirOrDelete() string {
 //
 // 配置页出错：改名换上新文件失败。
 func CfgReplaceFailed() string {
-	return i18n.Say(func(l string) string { return In(l).CfgReplaceFailed() })
+	return Catalog.Say("cfgReplaceFailed", nil)
 }
 
 // CfgReplaceFailed says "无法替换为新文件"
@@ -3833,7 +3833,7 @@ func (msgs Messages) CfgReplaceFailed() string {
 //
 // 配置页出错：命令超时。
 func CfgTimeout() string {
-	return i18n.Say(func(l string) string { return In(l).CfgTimeout() })
+	return Catalog.Say("cfgTimeout", nil)
 }
 
 // CfgTimeout says "等待超时，未返回结果"
@@ -3849,7 +3849,7 @@ func (msgs Messages) CfgTimeout() string {
 //
 // Skills 页出错：名字不对。
 func CfgSkillBadName() string {
-	return i18n.Say(func(l string) string { return In(l).CfgSkillBadName() })
+	return Catalog.Say("cfgSkillBadName", nil)
 }
 
 // CfgSkillBadName says "名称无效"
@@ -3865,7 +3865,7 @@ func (msgs Messages) CfgSkillBadName() string {
 //
 // Skills 页出错：Skill 不在了。
 func CfgSkillNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).CfgSkillNotFound() })
+	return Catalog.Say("cfgSkillNotFound", nil)
 }
 
 // CfgSkillNotFound says "未找到该 Skill，可能已被删除"
@@ -3881,7 +3881,7 @@ func (msgs Messages) CfgSkillNotFound() string {
 //
 // 导入 Skill 出错：换不下原来的。
 func CfgSkillReplaceOld() string {
-	return i18n.Say(func(l string) string { return In(l).CfgSkillReplaceOld() })
+	return Catalog.Say("cfgSkillReplaceOld", nil)
 }
 
 // CfgSkillReplaceOld says "无法移除原有的 Skill"
@@ -3897,7 +3897,7 @@ func (msgs Messages) CfgSkillReplaceOld() string {
 //
 // 导入 Skill 出错：换不上新的。
 func CfgSkillReplaceNew() string {
-	return i18n.Say(func(l string) string { return In(l).CfgSkillReplaceNew() })
+	return Catalog.Say("cfgSkillReplaceNew", nil)
 }
 
 // CfgSkillReplaceNew says "无法替换为新的 Skill"
@@ -3913,7 +3913,7 @@ func (msgs Messages) CfgSkillReplaceNew() string {
 //
 // 工具权限页出错：behavior 不是 allow、ask、deny。
 func CfgUnknownBehavior(behavior string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgUnknownBehavior(behavior) })
+	return Catalog.Say("cfgUnknownBehavior", map[string]any{"behavior": behavior})
 }
 
 // CfgUnknownBehavior says "无法识别的权限：{behavior}"
@@ -3929,7 +3929,7 @@ func (msgs Messages) CfgUnknownBehavior(behavior string) string {
 //
 // Subagent 页出错：重名。
 func CfgAgentExists(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentExists(name) })
+	return Catalog.Say("cfgAgentExists", map[string]any{"name": name})
 }
 
 // CfgAgentExists says "已存在名为 {name} 的子代理"
@@ -3945,7 +3945,7 @@ func (msgs Messages) CfgAgentExists(name string) string {
 //
 // 配置页出错：删文件失败，reason 是 cfgNoPermission 等。
 func CfgDeleteFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgDeleteFailed(reason) })
+	return Catalog.Say("cfgDeleteFailed", map[string]any{"reason": reason})
 }
 
 // CfgDeleteFailed says "无法删除：{reason}"
@@ -3962,7 +3962,7 @@ func (msgs Messages) CfgDeleteFailed(reason string) string {
 // 新对话默认出错：压缩时机的上下文窗口太小，min 如
 // 50K。
 func CfgCompactWindowMin(min string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgCompactWindowMin(min) })
+	return Catalog.Say("cfgCompactWindowMin", map[string]any{"min": min})
 }
 
 // CfgCompactWindowMin says "上下文窗口最小为 {min}"
@@ -3979,7 +3979,7 @@ func (msgs Messages) CfgCompactWindowMin(min string) string {
 //
 // MCP 工具列表出错：不支持的服务器类型。
 func CfgMcpTypeNoTools(type_ string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpTypeNoTools(type_) })
+	return Catalog.Say("cfgMcpTypeNoTools", map[string]any{"type": type_})
 }
 
 // CfgMcpTypeNoTools says "不支持查看 {type} 类型服务器的工具"
@@ -3995,7 +3995,7 @@ func (msgs Messages) CfgMcpTypeNoTools(type_ string) string {
 //
 // MCP 工具列表出错：401、403。
 func CfgMcpUnauthorized(status string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpUnauthorized(status) })
+	return Catalog.Say("cfgMcpUnauthorized", map[string]any{"status": status})
 }
 
 // CfgMcpUnauthorized says "服务器要求登录或 Token 无效（HTTP {status}）"
@@ -4011,7 +4011,7 @@ func (msgs Messages) CfgMcpUnauthorized(status string) string {
 //
 // MCP 工具列表出错：别的 HTTP 状态。
 func CfgMcpHTTPStatus(status string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpHTTPStatus(status) })
+	return Catalog.Say("cfgMcpHTTPStatus", map[string]any{"status": status})
 }
 
 // CfgMcpHTTPStatus says "服务器返回 HTTP {status}"
@@ -4028,7 +4028,7 @@ func (msgs Messages) CfgMcpHTTPStatus(status string) string {
 // MCP 工具列表出错：连不上，detail
 // 是原因原文（网址已去掉）。
 func CfgMcpUnreachable(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpUnreachable(detail) })
+	return Catalog.Say("cfgMcpUnreachable", map[string]any{"detail": detail})
 }
 
 // CfgMcpUnreachable says "无法连接：{detail}"
@@ -4046,7 +4046,7 @@ func (msgs Messages) CfgMcpUnreachable(detail string) string {
 // MCP 工具列表出错：reason 是没成的原因，detail
 // 是服务器标准错误的最后一行（原文）。
 func CfgMcpFailedDetail(reason string, detail string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpFailedDetail(reason, detail) })
+	return Catalog.Say("cfgMcpFailedDetail", map[string]any{"reason": reason, "detail": detail})
 }
 
 // CfgMcpFailedDetail says "{reason}：{detail}"
@@ -4063,7 +4063,7 @@ func (msgs Messages) CfgMcpFailedDetail(reason string, detail string) string {
 //
 // 配置页出错：文件太大。
 func CfgFileTooBig(mib string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgFileTooBig(mib) })
+	return Catalog.Say("cfgFileTooBig", map[string]any{"mib": mib})
 }
 
 // CfgFileTooBig says "文件超过 {mib} MiB，请在终端中编辑"
@@ -4079,7 +4079,7 @@ func (msgs Messages) CfgFileTooBig(mib string) string {
 //
 // 配置页出错：读不了文件。
 func CfgCantRead(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgCantRead(name) })
+	return Catalog.Say("cfgCantRead", map[string]any{"name": name})
 }
 
 // CfgCantRead says "无法读取 {name}"
@@ -4095,7 +4095,7 @@ func (msgs Messages) CfgCantRead(name string) string {
 //
 // 配置页出错：写文件失败，reason 是 cfgNoPermission 等。
 func CfgWriteFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgWriteFailed(reason) })
+	return Catalog.Say("cfgWriteFailed", map[string]any{"reason": reason})
 }
 
 // CfgWriteFailed says "写入失败：{reason}"
@@ -4111,7 +4111,7 @@ func (msgs Messages) CfgWriteFailed(reason string) string {
 //
 // 配置页出错：起不了 bash。
 func CfgBashFailed(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgBashFailed(detail) })
+	return Catalog.Say("cfgBashFailed", map[string]any{"detail": detail})
 }
 
 // CfgBashFailed says "无法启动 bash：{detail}"
@@ -4127,7 +4127,7 @@ func (msgs Messages) CfgBashFailed(detail string) string {
 //
 // 导入 Skill 出错：建不了目录。
 func CfgMkdirFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMkdirFailed(reason) })
+	return Catalog.Say("cfgMkdirFailed", map[string]any{"reason": reason})
 }
 
 // CfgMkdirFailed says "无法创建目录：{reason}"
@@ -4143,7 +4143,7 @@ func (msgs Messages) CfgMkdirFailed(reason string) string {
 //
 // 导入 Skill 出错：解包失败。
 func CfgUnpackFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgUnpackFailed(reason) })
+	return Catalog.Say("cfgUnpackFailed", map[string]any{"reason": reason})
 }
 
 // CfgUnpackFailed says "解包失败：{reason}"
@@ -4159,7 +4159,7 @@ func (msgs Messages) CfgUnpackFailed(reason string) string {
 //
 // 读写文件没成的原因：没有权限。
 func CfgNoPermission() string {
-	return i18n.Say(func(l string) string { return In(l).CfgNoPermission() })
+	return Catalog.Say("cfgNoPermission", nil)
 }
 
 // CfgNoPermission says "没有权限"
@@ -4175,7 +4175,7 @@ func (msgs Messages) CfgNoPermission() string {
 //
 // 读写文件没成的原因：目录不在。
 func CfgNoDirectory() string {
-	return i18n.Say(func(l string) string { return In(l).CfgNoDirectory() })
+	return Catalog.Say("cfgNoDirectory", nil)
 }
 
 // CfgNoDirectory says "目录不存在"
@@ -4191,7 +4191,7 @@ func (msgs Messages) CfgNoDirectory() string {
 //
 // 读写文件没成的原因：其他。
 func CfgNoSpace() string {
-	return i18n.Say(func(l string) string { return In(l).CfgNoSpace() })
+	return Catalog.Say("cfgNoSpace", nil)
 }
 
 // CfgNoSpace says "存储空间不足或目录不可写"
@@ -4207,7 +4207,7 @@ func (msgs Messages) CfgNoSpace() string {
 //
 // 导入 Skill 出错：文件太多。
 func CfgZipTooManyFiles(max string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipTooManyFiles(max) })
+	return Catalog.Say("cfgZipTooManyFiles", map[string]any{"max": max})
 }
 
 // CfgZipTooManyFiles says "ZIP 中的文件过多（超过 {max} 个）"
@@ -4223,7 +4223,7 @@ func (msgs Messages) CfgZipTooManyFiles(max string) string {
 //
 // 导入 Skill 出错：解压后太大。
 func CfgZipTooBig(mib string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipTooBig(mib) })
+	return Catalog.Say("cfgZipTooBig", map[string]any{"mib": mib})
 }
 
 // CfgZipTooBig says "ZIP 解压后体积过大（超过 {mib} MiB）"
@@ -4239,7 +4239,7 @@ func (msgs Messages) CfgZipTooBig(mib string) string {
 //
 // 导入 Skill 出错：路径不安全。
 func CfgZipUnsafePath(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipUnsafePath(name) })
+	return Catalog.Say("cfgZipUnsafePath", map[string]any{"name": name})
 }
 
 // CfgZipUnsafePath says "ZIP 中包含不安全的路径：{name}"
@@ -4255,7 +4255,7 @@ func (msgs Messages) CfgZipUnsafePath(name string) string {
 //
 // 导入 Skill 出错：有符号链接。
 func CfgZipSymlink(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipSymlink(name) })
+	return Catalog.Say("cfgZipSymlink", map[string]any{"name": name})
 }
 
 // CfgZipSymlink says "ZIP 中包含不支持的符号链接：{name}"
@@ -4271,7 +4271,7 @@ func (msgs Messages) CfgZipSymlink(name string) string {
 //
 // 导入 Skill 出错：加密。
 func CfgZipEncrypted(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipEncrypted(name) })
+	return Catalog.Say("cfgZipEncrypted", map[string]any{"name": name})
 }
 
 // CfgZipEncrypted says "不支持加密的 ZIP：{name}"
@@ -4287,7 +4287,7 @@ func (msgs Messages) CfgZipEncrypted(name string) string {
 //
 // 导入 Skill 出错：压缩方式不支持。
 func CfgZipMethod(method string, name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipMethod(method, name) })
+	return Catalog.Say("cfgZipMethod", map[string]any{"method": method, "name": name})
 }
 
 // CfgZipMethod says "不支持该压缩方式（{method}）：{name}"
@@ -4303,7 +4303,7 @@ func (msgs Messages) CfgZipMethod(method string, name string) string {
 //
 // 导入 Skill 出错：ZIP 坏了。
 func CfgZipCorrupt(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipCorrupt(name) })
+	return Catalog.Say("cfgZipCorrupt", map[string]any{"name": name})
 }
 
 // CfgZipCorrupt says "ZIP 文件已损坏：{name}"
@@ -4319,7 +4319,7 @@ func (msgs Messages) CfgZipCorrupt(name string) string {
 //
 // 导入 Skill 出错：包里一个文件太大。
 func CfgZipFileTooBig(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgZipFileTooBig(name) })
+	return Catalog.Say("cfgZipFileTooBig", map[string]any{"name": name})
 }
 
 // CfgZipFileTooBig says "{name} 文件过大"
@@ -4335,7 +4335,7 @@ func (msgs Messages) CfgZipFileTooBig(name string) string {
 //
 // Subagent 页出错：名称不对。
 func CfgAgentBadName() string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentBadName() })
+	return Catalog.Say("cfgAgentBadName", nil)
 }
 
 // CfgAgentBadName says "名称只能包含小写字母、数字和连字符，且须以字母或数字开头"
@@ -4351,7 +4351,7 @@ func (msgs Messages) CfgAgentBadName() string {
 //
 // Subagent 页出错：没写 description。
 func CfgAgentNoDescription(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentNoDescription(tool) })
+	return Catalog.Say("cfgAgentNoDescription", map[string]any{"tool": tool})
 }
 
 // CfgAgentNoDescription says "请填写适用场景（description），{tool} 会据此决定是否交给该子代理"
@@ -4367,7 +4367,7 @@ func (msgs Messages) CfgAgentNoDescription(tool string) string {
 //
 // 编辑 Codex 子代理时无法解析原文件。
 func CfgAgentInvalidToml() string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentInvalidToml() })
+	return Catalog.Say("cfgAgentInvalidToml", nil)
 }
 
 // CfgAgentInvalidToml says "子代理文件的 TOML 格式有误。请先修复原文件，再保存。"
@@ -4383,7 +4383,7 @@ func (msgs Messages) CfgAgentInvalidToml() string {
 //
 // 保存 Codex 子代理时缺少必填的 developer_instructions。
 func CfgAgentNoPrompt() string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentNoPrompt() })
+	return Catalog.Say("cfgAgentNoPrompt", nil)
 }
 
 // CfgAgentNoPrompt says "请填写系统提示词，否则 Codex 无法加载这个子代理。"
@@ -4399,7 +4399,7 @@ func (msgs Messages) CfgAgentNoPrompt() string {
 //
 // Subagent 页出错：effort 不是认得的档位。
 func CfgAgentBadEffort(value string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgentBadEffort(value) })
+	return Catalog.Say("cfgAgentBadEffort", map[string]any{"value": value})
 }
 
 // CfgAgentBadEffort says "思考强度「{value}」无效。请选择可用档位，或留空跟随对话。"
@@ -4415,7 +4415,7 @@ func (msgs Messages) CfgAgentBadEffort(value string) string {
 //
 // 工具权限页出错：规则是空的。
 func CfgRuleEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).CfgRuleEmpty() })
+	return Catalog.Say("cfgRuleEmpty", nil)
 }
 
 // CfgRuleEmpty says "规则不能为空"
@@ -4431,7 +4431,7 @@ func (msgs Messages) CfgRuleEmpty() string {
 //
 // 工具权限页出错：规则前后有空格。
 func CfgRuleSpaces() string {
-	return i18n.Say(func(l string) string { return In(l).CfgRuleSpaces() })
+	return Catalog.Say("cfgRuleSpaces", nil)
 }
 
 // CfgRuleSpaces says "规则前后不能有空格"
@@ -4447,7 +4447,7 @@ func (msgs Messages) CfgRuleSpaces() string {
 //
 // 工具权限页出错：规则里有换行。
 func CfgRuleNewline() string {
-	return i18n.Say(func(l string) string { return In(l).CfgRuleNewline() })
+	return Catalog.Say("cfgRuleNewline", nil)
 }
 
 // CfgRuleNewline says "规则中不能包含换行"
@@ -4463,7 +4463,7 @@ func (msgs Messages) CfgRuleNewline() string {
 //
 // 记忆页出错：路径不对。
 func CfgBadPath() string {
-	return i18n.Say(func(l string) string { return In(l).CfgBadPath() })
+	return Catalog.Say("cfgBadPath", nil)
 }
 
 // CfgBadPath says "路径无效"
@@ -4479,7 +4479,7 @@ func (msgs Messages) CfgBadPath() string {
 //
 // 记忆页出错：不是记忆文件。
 func CfgOnlyMemoryFiles() string {
-	return i18n.Say(func(l string) string { return In(l).CfgOnlyMemoryFiles() })
+	return Catalog.Say("cfgOnlyMemoryFiles", nil)
 }
 
 // CfgOnlyMemoryFiles says "仅支持编辑记忆目录中的 .md 文件"
@@ -4495,7 +4495,7 @@ func (msgs Messages) CfgOnlyMemoryFiles() string {
 //
 // 记忆页出错：不能编辑这个文件。
 func CfgNotEditable() string {
-	return i18n.Say(func(l string) string { return In(l).CfgNotEditable() })
+	return Catalog.Say("cfgNotEditable", nil)
 }
 
 // CfgNotEditable says "无法编辑该文件"
@@ -4511,7 +4511,7 @@ func (msgs Messages) CfgNotEditable() string {
 //
 // 工具权限页 Read 一行的说明。
 func ToolRead() string {
-	return i18n.Say(func(l string) string { return In(l).ToolRead() })
+	return Catalog.Say("toolRead", nil)
 }
 
 // ToolRead says "读取文件；规则同样适用于按文件名查找和内容搜索"
@@ -4527,7 +4527,7 @@ func (msgs Messages) ToolRead() string {
 //
 // 工具权限页 Edit 一行的说明。
 func ToolEdit() string {
-	return i18n.Say(func(l string) string { return In(l).ToolEdit() })
+	return Catalog.Say("toolEdit", nil)
 }
 
 // ToolEdit says "修改文件；带路径的规则同样适用于 Write"
@@ -4543,7 +4543,7 @@ func (msgs Messages) ToolEdit() string {
 //
 // 工具权限页 Write 一行的说明。
 func ToolWrite() string {
-	return i18n.Say(func(l string) string { return In(l).ToolWrite() })
+	return Catalog.Say("toolWrite", nil)
 }
 
 // ToolWrite says "新建或覆盖文件"
@@ -4559,7 +4559,7 @@ func (msgs Messages) ToolWrite() string {
 //
 // 工具权限页 WebFetch 一行的说明。
 func ToolWebFetch() string {
-	return i18n.Say(func(l string) string { return In(l).ToolWebFetch() })
+	return Catalog.Say("toolWebFetch", nil)
 }
 
 // ToolWebFetch says "抓取网页"
@@ -4575,7 +4575,7 @@ func (msgs Messages) ToolWebFetch() string {
 //
 // 工具权限页 WebSearch 一行的说明。
 func ToolWebSearch() string {
-	return i18n.Say(func(l string) string { return In(l).ToolWebSearch() })
+	return Catalog.Say("toolWebSearch", nil)
 }
 
 // ToolWebSearch says "网页搜索"
@@ -4591,7 +4591,7 @@ func (msgs Messages) ToolWebSearch() string {
 //
 // 工具权限页 Skill 一行的说明。
 func ToolSkill() string {
-	return i18n.Say(func(l string) string { return In(l).ToolSkill() })
+	return Catalog.Say("toolSkill", nil)
 }
 
 // ToolSkill says "调用 Skill"
@@ -4607,7 +4607,7 @@ func (msgs Messages) ToolSkill() string {
 //
 // 工具权限页 Glob 一行的说明。
 func ToolGlob() string {
-	return i18n.Say(func(l string) string { return In(l).ToolGlob() })
+	return Catalog.Say("toolGlob", nil)
 }
 
 // ToolGlob says "按文件名查找文件（仅在 Bash 被拒绝时生效）"
@@ -4623,7 +4623,7 @@ func (msgs Messages) ToolGlob() string {
 //
 // 工具权限页 Grep 一行的说明。
 func ToolGrep() string {
-	return i18n.Say(func(l string) string { return In(l).ToolGrep() })
+	return Catalog.Say("toolGrep", nil)
 }
 
 // ToolGrep says "在文件中搜索内容（仅在 Bash 被拒绝时生效）"
@@ -4639,7 +4639,7 @@ func (msgs Messages) ToolGrep() string {
 //
 // 工具权限页 Workflow 一行的说明。
 func ToolWorkflow() string {
-	return i18n.Say(func(l string) string { return In(l).ToolWorkflow() })
+	return Catalog.Say("toolWorkflow", nil)
 }
 
 // ToolWorkflow says "运行编排多个子代理的工作流脚本"
@@ -4655,7 +4655,7 @@ func (msgs Messages) ToolWorkflow() string {
 //
 // 工具权限页 SendMessage 一行的说明。
 func ToolSendMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ToolSendMessage() })
+	return Catalog.Say("toolSendMessage", nil)
 }
 
 // ToolSendMessage says "向子代理或其他对话发送消息"
@@ -4671,7 +4671,7 @@ func (msgs Messages) ToolSendMessage() string {
 //
 // MCP 页出错：重名。
 func CfgMcpExists(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpExists(name) })
+	return Catalog.Say("cfgMcpExists", map[string]any{"name": name})
 }
 
 // CfgMcpExists says "已存在名为 {name} 的服务器"
@@ -4687,7 +4687,7 @@ func (msgs Messages) CfgMcpExists(name string) string {
 //
 // MCP 表单一项的错误：必填项没填。
 func FormRequired() string {
-	return i18n.Say(func(l string) string { return In(l).FormRequired() })
+	return Catalog.Say("formRequired", nil)
 }
 
 // FormRequired says "必填"
@@ -4703,7 +4703,7 @@ func (msgs Messages) FormRequired() string {
 //
 // MCP 表单一项的错误：字太少。
 func FormMinLength(n int) string {
-	return i18n.Say(func(l string) string { return In(l).FormMinLength(n) })
+	return Catalog.Say("formMinLength", map[string]any{"n": n})
 }
 
 // FormMinLength says "至少 {n, plural, other {# 个字符}}"
@@ -4719,7 +4719,7 @@ func (msgs Messages) FormMinLength(n int) string {
 //
 // MCP 表单一项的错误：字太多。
 func FormMaxLength(n int) string {
-	return i18n.Say(func(l string) string { return In(l).FormMaxLength(n) })
+	return Catalog.Say("formMaxLength", map[string]any{"n": n})
 }
 
 // FormMaxLength says "最多 {n, plural, other {# 个字符}}"
@@ -4735,7 +4735,7 @@ func (msgs Messages) FormMaxLength(n int) string {
 //
 // MCP 表单一项的错误：不是整数。
 func FormInteger() string {
-	return i18n.Say(func(l string) string { return In(l).FormInteger() })
+	return Catalog.Say("formInteger", nil)
 }
 
 // FormInteger says "请填写整数"
@@ -4751,7 +4751,7 @@ func (msgs Messages) FormInteger() string {
 //
 // MCP 表单一项的错误：不是数字。
 func FormNumber() string {
-	return i18n.Say(func(l string) string { return In(l).FormNumber() })
+	return Catalog.Say("formNumber", nil)
 }
 
 // FormNumber says "请填写数字"
@@ -4767,7 +4767,7 @@ func (msgs Messages) FormNumber() string {
 //
 // MCP 表单一项的错误：数字太小。
 func FormMin(min string) string {
-	return i18n.Say(func(l string) string { return In(l).FormMin(min) })
+	return Catalog.Say("formMin", map[string]any{"min": min})
 }
 
 // FormMin says "不能小于 {min}"
@@ -4783,7 +4783,7 @@ func (msgs Messages) FormMin(min string) string {
 //
 // MCP 表单一项的错误：数字太大。
 func FormMax(max string) string {
-	return i18n.Say(func(l string) string { return In(l).FormMax(max) })
+	return Catalog.Say("formMax", map[string]any{"max": max})
 }
 
 // FormMax says "不能大于 {max}"
@@ -4799,7 +4799,7 @@ func (msgs Messages) FormMax(max string) string {
 //
 // MCP 表单一项的错误：多选选得太少。
 func FormMinChoices(min string) string {
-	return i18n.Say(func(l string) string { return In(l).FormMinChoices(min) })
+	return Catalog.Say("formMinChoices", map[string]any{"min": min})
 }
 
 // FormMinChoices says "至少选择 {min} 项"
@@ -4815,7 +4815,7 @@ func (msgs Messages) FormMinChoices(min string) string {
 //
 // MCP 表单一项的错误：多选选得太多。
 func FormMaxChoices(max string) string {
-	return i18n.Say(func(l string) string { return In(l).FormMaxChoices(max) })
+	return Catalog.Say("formMaxChoices", map[string]any{"max": max})
 }
 
 // FormMaxChoices says "最多选择 {max} 项"
@@ -4831,7 +4831,7 @@ func (msgs Messages) FormMaxChoices(max string) string {
 //
 // 出错应答：回应的请求已经不在等了。
 func ErrNoPrompt() string {
-	return i18n.Say(func(l string) string { return In(l).ErrNoPrompt() })
+	return Catalog.Say("errNoPrompt", nil)
 }
 
 // ErrNoPrompt says "当前未在等待该请求"
@@ -4849,7 +4849,7 @@ func (msgs Messages) ErrNoPrompt() string {
 // 时客户端先拦下的：文件太大（客户端自己出字，按界面语言用
 // locales.Said）。
 func ErrSkillZipTooBig() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSkillZipTooBig() })
+	return Catalog.Say("errSkillZipTooBig", nil)
 }
 
 // ErrSkillZipTooBig says "文件超过 45 MB，可能不是 Skill 包"
@@ -4867,7 +4867,7 @@ func (msgs Messages) ErrSkillZipTooBig() string {
 //
 // 出错应答：已经有一次 Antigravity 安装或更新在跑。
 func ErrAgyUpdating() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyUpdating() })
+	return Catalog.Say("errAgyUpdating", nil)
 }
 
 // ErrAgyUpdating says "当前设备正在安装或更新 Antigravity"
@@ -4883,7 +4883,7 @@ func (msgs Messages) ErrAgyUpdating() string {
 //
 // 安装脚本退出码为 0，但安装后仍读不到 agy 版本。
 func ErrAgyInstallVerify() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyInstallVerify() })
+	return Catalog.Say("errAgyInstallVerify", nil)
 }
 
 // ErrAgyInstallVerify says "Antigravity CLI 安装完成，但未能检测到可执行文件"
@@ -4899,7 +4899,7 @@ func (msgs Messages) ErrAgyInstallVerify() string {
 //
 // 出错应答：已经有一次 Codex 安装或更新在跑。
 func ErrCodexUpdating() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexUpdating() })
+	return Catalog.Say("errCodexUpdating", nil)
 }
 
 // ErrCodexUpdating says "当前设备正在安装或更新 Codex"
@@ -4915,7 +4915,7 @@ func (msgs Messages) ErrCodexUpdating() string {
 //
 // 安装命令退出码为 0，但安装后仍读不到 codex 版本。
 func ErrCodexInstallVerify() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexInstallVerify() })
+	return Catalog.Say("errCodexInstallVerify", nil)
 }
 
 // ErrCodexInstallVerify says "Codex CLI 安装完成，但未能检测到可执行文件"
@@ -4931,7 +4931,7 @@ func (msgs Messages) ErrCodexInstallVerify() string {
 //
 // 出错应答：要删的 agy 账号正在用。
 func ErrAgyAccountInUse() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyAccountInUse() })
+	return Catalog.Say("errAgyAccountInUse", nil)
 }
 
 // ErrAgyAccountInUse says "当前正在使用该账号，请先切换到其他账号或中转后再删除"
@@ -4948,7 +4948,7 @@ func (msgs Messages) ErrAgyAccountInUse() string {
 // 换号被挡住时的说明：Zeta 之外开着 Antigravity。others
 // 是几个，othersBusy 是其中几个在进行。
 func ErrAgyBlockedElsewhere(others int, othersBusy int) string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyBlockedElsewhere(others, othersBusy) })
+	return Catalog.Say("errAgyBlockedElsewhere", map[string]any{"others": others, "othersBusy": othersBusy})
 }
 
 // ErrAgyBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Antigravity}}（如终端中的 agy）{othersBusy, plural, =0 …"
@@ -4966,7 +4966,7 @@ func (msgs Messages) ErrAgyBlockedElsewhere(others int, othersBusy int) string {
 // 换号被挡住时的说明：别的 Zeta 包和别处的 Antigravity
 // 都开着，参数同 errSwitchBlockedZeta 和 errAgyBlockedElsewhere。
 func ErrAgyBlockedBoth(apps string, count int, busy int, others int, othersBusy int) string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyBlockedBoth(apps, count, busy, others, othersBusy) })
+	return Catalog.Say("errAgyBlockedBoth", map[string]any{"apps": apps, "count": count, "busy": busy, "others": others, "othersBusy": othersBusy})
 }
 
 // ErrAgyBlockedBoth says "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # …"
@@ -4984,7 +4984,7 @@ func (msgs Messages) ErrAgyBlockedBoth(apps string, count int, busy int, others 
 // 换号被挡住时的说明：Zeta 之外开着 Codex。others
 // 是几个，othersBusy 是其中几个在进行。
 func ErrCodexBlockedElsewhere(others int, othersBusy int) string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexBlockedElsewhere(others, othersBusy) })
+	return Catalog.Say("errCodexBlockedElsewhere", map[string]any{"others": others, "othersBusy": othersBusy})
 }
 
 // ErrCodexBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Codex}}（如终端中的 codex）{othersBusy, plural, =0 {} o…"
@@ -5003,7 +5003,7 @@ func (msgs Messages) ErrCodexBlockedElsewhere(others int, othersBusy int) string
 // 都开着，参数同 errSwitchBlockedZeta 和
 // errCodexBlockedElsewhere。
 func ErrCodexBlockedBoth(apps string, count int, busy int, others int, othersBusy int) string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexBlockedBoth(apps, count, busy, others, othersBusy) })
+	return Catalog.Say("errCodexBlockedBoth", map[string]any{"apps": apps, "count": count, "busy": busy, "others": others, "othersBusy": othersBusy})
 }
 
 // ErrCodexBlockedBoth says "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # …"
@@ -5022,7 +5022,7 @@ func (msgs Messages) ErrCodexBlockedBoth(apps string, count int, busy int, other
 // 出错应答（code 是
 // login_incomplete）：交授权码时输入为空。
 func ErrAgyLoginCodeEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyLoginCodeEmpty() })
+	return Catalog.Say("errAgyLoginCodeEmpty", nil)
 }
 
 // ErrAgyLoginCodeEmpty says "请粘贴授权码或回调网址"
@@ -5040,7 +5040,7 @@ func (msgs Messages) ErrAgyLoginCodeEmpty() string {
 // 出错应答（code 是 login_incomplete）：Codex
 // 登录交授权码时输入为空。
 func ErrCodexLoginCodeEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexLoginCodeEmpty() })
+	return Catalog.Say("errCodexLoginCodeEmpty", nil)
 }
 
 // ErrCodexLoginCodeEmpty says "请粘贴授权码、回调网址或 OpenAI API 密钥"
@@ -5059,7 +5059,7 @@ func (msgs Messages) ErrCodexLoginCodeEmpty() string {
 // 登录贴回的回调网址 state
 // 与本次登录不符，登录进程仍在等。
 func ErrCodexLoginStateMismatch() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexLoginStateMismatch() })
+	return Catalog.Say("errCodexLoginStateMismatch", nil)
 }
 
 // ErrCodexLoginStateMismatch says "贴回的网址不是这一次登录的，请从刚打开的登录页重新登录后复制跳转后的网址"
@@ -5078,7 +5078,7 @@ func (msgs Messages) ErrCodexLoginStateMismatch() string {
 // 出错应答：已有消息、会话号或运行中进程时调用
 // conv.harness 切换引擎。
 func ErrHarnessLocked() string {
-	return i18n.Say(func(l string) string { return In(l).ErrHarnessLocked() })
+	return Catalog.Say("errHarnessLocked", nil)
 }
 
 // ErrHarnessLocked says "对话已开始，无法再切换引擎"
@@ -5096,7 +5096,7 @@ func (msgs Messages) ErrHarnessLocked() string {
 // 出错应答：对不支持的会话调用
 // conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
 func ErrAgyNoRewind() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyNoRewind() })
+	return Catalog.Say("errAgyNoRewind", nil)
 }
 
 // ErrAgyNoRewind says "当前对话不支持编辑、撤回、还原代码或分支"
@@ -5115,7 +5115,7 @@ func (msgs Messages) ErrAgyNoRewind() string {
 // 调用了不支持的配置方法，或写了 Antigravity
 // 不认的取值。
 func ErrAgyConfigUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyConfigUnsupported() })
+	return Catalog.Say("errAgyConfigUnsupported", nil)
 }
 
 // ErrAgyConfigUnsupported says "Antigravity 不支持该配置项"
@@ -5133,7 +5133,7 @@ func (msgs Messages) ErrAgyConfigUnsupported() string {
 //
 // 配置页出错：当前工具不支持这项配置或该取值。
 func ErrConfigUnsupported(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrConfigUnsupported(tool) })
+	return Catalog.Say("errConfigUnsupported", map[string]any{"tool": tool})
 }
 
 // ErrConfigUnsupported says "{tool} 不支持该配置项"
@@ -5150,7 +5150,7 @@ func (msgs Messages) ErrConfigUnsupported(tool string) string {
 // 配置页出错：对非 Antigravity
 // 引擎设默认工具放行（config.defaults.setToolPermission）。
 func CfgToolPermissionAgyOnly() string {
-	return i18n.Say(func(l string) string { return In(l).CfgToolPermissionAgyOnly() })
+	return Catalog.Say("cfgToolPermissionAgyOnly", nil)
 }
 
 // CfgToolPermissionAgyOnly says "仅 Antigravity 有默认工具放行"
@@ -5168,7 +5168,7 @@ func (msgs Messages) CfgToolPermissionAgyOnly() string {
 // Antigravity 工具权限页出错：规则不符合 action(target)
 // 语法。
 func CfgAgyRuleMalformed() string {
-	return i18n.Say(func(l string) string { return In(l).CfgAgyRuleMalformed() })
+	return Catalog.Say("cfgAgyRuleMalformed", nil)
 }
 
 // CfgAgyRuleMalformed says "规则格式应为「动作(目标)」，例如 command(git status)、write_file(src/)、mcp(github/*)"
@@ -5185,7 +5185,7 @@ func (msgs Messages) CfgAgyRuleMalformed() string {
 //
 // Antigravity 工具权限页 command 一行的说明。
 func ToolAgyCommand() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyCommand() })
+	return Catalog.Say("toolAgyCommand", nil)
 }
 
 // ToolAgyCommand says "运行终端命令"
@@ -5201,7 +5201,7 @@ func (msgs Messages) ToolAgyCommand() string {
 //
 // Antigravity 工具权限页 read_file 一行的说明。
 func ToolAgyReadFile() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyReadFile() })
+	return Catalog.Say("toolAgyReadFile", nil)
 }
 
 // ToolAgyReadFile says "读取文件与目录"
@@ -5217,7 +5217,7 @@ func (msgs Messages) ToolAgyReadFile() string {
 //
 // Antigravity 工具权限页 write_file 一行的说明。
 func ToolAgyWriteFile() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyWriteFile() })
+	return Catalog.Say("toolAgyWriteFile", nil)
 }
 
 // ToolAgyWriteFile says "修改和写入文件"
@@ -5233,7 +5233,7 @@ func (msgs Messages) ToolAgyWriteFile() string {
 //
 // Antigravity 工具权限页 read_url 一行的说明。
 func ToolAgyReadUrl() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyReadUrl() })
+	return Catalog.Say("toolAgyReadUrl", nil)
 }
 
 // ToolAgyReadUrl says "读取网页与沙箱出网"
@@ -5249,7 +5249,7 @@ func (msgs Messages) ToolAgyReadUrl() string {
 //
 // Antigravity 工具权限页 mcp 一行的说明。
 func ToolAgyMcp() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyMcp() })
+	return Catalog.Say("toolAgyMcp", nil)
 }
 
 // ToolAgyMcp says "全部 MCP 工具"
@@ -5265,7 +5265,7 @@ func (msgs Messages) ToolAgyMcp() string {
 //
 // Antigravity 工具权限页 execute_url 一行的说明。
 func ToolAgyExecuteUrl() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyExecuteUrl() })
+	return Catalog.Say("toolAgyExecuteUrl", nil)
 }
 
 // ToolAgyExecuteUrl says "用浏览器打开网页"
@@ -5281,7 +5281,7 @@ func (msgs Messages) ToolAgyExecuteUrl() string {
 //
 // Antigravity 工具权限页 download_url 一行的说明。
 func ToolAgyDownloadUrl() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyDownloadUrl() })
+	return Catalog.Say("toolAgyDownloadUrl", nil)
 }
 
 // ToolAgyDownloadUrl says "用浏览器下载文件"
@@ -5297,7 +5297,7 @@ func (msgs Messages) ToolAgyDownloadUrl() string {
 //
 // Antigravity 工具权限页 unsandboxed 一行的说明。
 func ToolAgyUnsandboxed() string {
-	return i18n.Say(func(l string) string { return In(l).ToolAgyUnsandboxed() })
+	return Catalog.Say("toolAgyUnsandboxed", nil)
 }
 
 // ToolAgyUnsandboxed says "沙箱外执行（企业版）"
@@ -5315,7 +5315,7 @@ func (msgs Messages) ToolAgyUnsandboxed() string {
 // server（一个进程托管多个对话）开着，结束那个进程会连带结束别的对话，所以不动。Agent
 // View 是 agy 的界面名，不译。
 func ErrAgySharedServer() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgySharedServer() })
+	return Catalog.Say("errAgySharedServer", nil)
 }
 
 // ErrAgySharedServer says "该对话开在 agy 共享服务中，无法从这里单独结束。请在终端或 Agent View …"
@@ -5335,7 +5335,7 @@ func (msgs Messages) ErrAgySharedServer() string {
 // app-server（常驻后台服务或 IDE
 // 起的，一个进程托管多个对话）开着，结束那个进程会连带结束别的对话，所以不动。
 func ErrCodexSharedServer() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexSharedServer() })
+	return Catalog.Say("errCodexSharedServer", nil)
 }
 
 // ErrCodexSharedServer says "该对话开在 Codex 后台服务或 IDE 中，无法从这里单独结束。请在打开它的终端或 IDE …"
@@ -5355,7 +5355,7 @@ func (msgs Messages) ErrCodexSharedServer() string {
 // server（一个进程托管多个对话）开着，Zeta
 // 不能让它退出。Agent View 是 agy 的界面名，不译。
 func OccupancySharedAgy() string {
-	return i18n.Say(func(l string) string { return In(l).OccupancySharedAgy() })
+	return Catalog.Say("occupancySharedAgy", nil)
 }
 
 // OccupancySharedAgy says "该对话开在 agy 共享服务中，Zeta 无法接管或结束它。等它回答结束，并在终端或 Agent View…"
@@ -5377,7 +5377,7 @@ func (msgs Messages) OccupancySharedAgy() string {
 // 不能让它退出；终端退出后服务约 1
 // 分钟才放开这个对话。
 func OccupancySharedCodex() string {
-	return i18n.Say(func(l string) string { return In(l).OccupancySharedCodex() })
+	return Catalog.Say("occupancySharedCodex", nil)
 }
 
 // OccupancySharedCodex says "该对话开在 Codex 后台服务或 IDE 中，Zeta 无法接管或结束它。在打开它的终端或 IDE …"
@@ -5397,7 +5397,7 @@ func (msgs Messages) OccupancySharedCodex() string {
 //
 // 后台任务页出错：对 Antigravity 后台任务调用 stop_task。
 func ErrAgyStopTaskUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyStopTaskUnsupported() })
+	return Catalog.Say("errAgyStopTaskUnsupported", nil)
 }
 
 // ErrAgyStopTaskUnsupported says "Antigravity 暂不支持单独停止后台任务"
@@ -5413,7 +5413,7 @@ func (msgs Messages) ErrAgyStopTaskUnsupported() string {
 //
 // 后台任务页出错：读不到 Antigravity 后台任务输出。
 func ErrAgyTaskOutputMissing() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyTaskOutputMissing() })
+	return Catalog.Say("errAgyTaskOutputMissing", nil)
 }
 
 // ErrAgyTaskOutputMissing says "未找到该后台任务的输出"
@@ -5431,7 +5431,7 @@ func (msgs Messages) ErrAgyTaskOutputMissing() string {
 // Zeta 要求的最低版本。version 是 agy 报的版本，min
 // 是最低版本。
 func ErrAgyTooOld(version string, min string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyTooOld(version, min) })
+	return Catalog.Say("errAgyTooOld", map[string]any{"version": version, "min": min})
 }
 
 // ErrAgyTooOld says "这台设备上的 Antigravity CLI 版本为 {version}，Zeta 需要 {min} …"
@@ -5450,7 +5450,7 @@ func (msgs Messages) ErrAgyTooOld(version string, min string) string {
 // 起 Antigravity 对话或探测模型清单时出错：agy
 // 握手时没报版本。min 是最低版本。
 func ErrAgyVersionUnknown(min string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyVersionUnknown(min) })
+	return Catalog.Say("errAgyVersionUnknown", map[string]any{"min": min})
 }
 
 // ErrAgyVersionUnknown says "Antigravity CLI 没有报告版本号，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI"
@@ -5467,7 +5467,7 @@ func (msgs Messages) ErrAgyVersionUnknown(min string) string {
 //
 // 出错应答：添加 Antigravity 中转时名称不合规。
 func ErrAgyRelayName() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgyRelayName() })
+	return Catalog.Say("errAgyRelayName", nil)
 }
 
 // ErrAgyRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
@@ -5483,7 +5483,7 @@ func (msgs Messages) ErrAgyRelayName() string {
 //
 // 出错应答：添加 Codex 中转时名称不合规。
 func ErrCodexRelayName() string {
-	return i18n.Say(func(l string) string { return In(l).ErrCodexRelayName() })
+	return Catalog.Say("errCodexRelayName", nil)
 }
 
 // ErrCodexRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
@@ -5499,7 +5499,7 @@ func (msgs Messages) ErrCodexRelayName() string {
 //
 // Antigravity 钩子配置出错：名称为空。
 func CfgHookNameEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookNameEmpty() })
+	return Catalog.Say("cfgHookNameEmpty", nil)
 }
 
 // CfgHookNameEmpty says "hook 名称不能为空"
@@ -5515,7 +5515,7 @@ func (msgs Messages) CfgHookNameEmpty() string {
 //
 // Antigravity 钩子配置出错：找不到指定钩子。
 func CfgHookNotFound(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookNotFound(name) })
+	return Catalog.Say("cfgHookNotFound", map[string]any{"name": name})
 }
 
 // CfgHookNotFound says "找不到 hook：{name}"
@@ -5531,7 +5531,7 @@ func (msgs Messages) CfgHookNotFound(name string) string {
 //
 // 钩子配置出错：新建或改名时和已有的重名。
 func CfgHookNameTaken(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookNameTaken(name) })
+	return Catalog.Say("cfgHookNameTaken", map[string]any{"name": name})
 }
 
 // CfgHookNameTaken says "已存在名为 {name} 的 hook"
@@ -5547,7 +5547,7 @@ func (msgs Messages) CfgHookNameTaken(name string) string {
 //
 // 钩子配置出错：打开页面之后这条钩子被改过或删掉了，这次没写。
 func CfgHookChanged(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookChanged(name) })
+	return Catalog.Say("cfgHookChanged", map[string]any{"name": name})
 }
 
 // CfgHookChanged says "hook {name} 已被修改，请重新打开本页后再试"
@@ -5563,7 +5563,7 @@ func (msgs Messages) CfgHookChanged(name string) string {
 //
 // Antigravity 钩子配置出错：名称或命令为空。
 func CfgHookNameCmdEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookNameCmdEmpty() })
+	return Catalog.Say("cfgHookNameCmdEmpty", nil)
 }
 
 // CfgHookNameCmdEmpty says "hook 名称和命令不能为空"
@@ -5579,7 +5579,7 @@ func (msgs Messages) CfgHookNameCmdEmpty() string {
 //
 // Antigravity 钩子配置出错：事件名不支持。
 func CfgHookUnsupportedEvent(event string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookUnsupportedEvent(event) })
+	return Catalog.Say("cfgHookUnsupportedEvent", map[string]any{"event": event})
 }
 
 // CfgHookUnsupportedEvent says "不支持的 hook 事件：{event}"
@@ -5596,7 +5596,7 @@ func (msgs Messages) CfgHookUnsupportedEvent(event string) string {
 // Antigravity
 // 钩子配置出错：写项目级钩子但没有工作目录。
 func CfgHookNoCwd() string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookNoCwd() })
+	return Catalog.Say("cfgHookNoCwd", nil)
 }
 
 // CfgHookNoCwd says "未提供工作目录，无法写入项目级 hook"
@@ -5613,7 +5613,7 @@ func (msgs Messages) CfgHookNoCwd() string {
 //
 // Antigravity 钩子配置出错：尝试修改插件钩子。
 func CfgHookPluginReadOnly() string {
-	return i18n.Say(func(l string) string { return In(l).CfgHookPluginReadOnly() })
+	return Catalog.Say("cfgHookPluginReadOnly", nil)
 }
 
 // CfgHookPluginReadOnly says "插件 hook 为只读，无法修改"
@@ -5629,7 +5629,7 @@ func (msgs Messages) CfgHookPluginReadOnly() string {
 //
 // Antigravity 插件管理出错：插件名为空。
 func CfgPluginNameEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).CfgPluginNameEmpty() })
+	return Catalog.Say("cfgPluginNameEmpty", nil)
 }
 
 // CfgPluginNameEmpty says "插件名不能为空"
@@ -5645,7 +5645,7 @@ func (msgs Messages) CfgPluginNameEmpty() string {
 //
 // Antigravity 插件管理出错：安装目标为空。
 func CfgPluginTargetEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).CfgPluginTargetEmpty() })
+	return Catalog.Say("cfgPluginTargetEmpty", nil)
 }
 
 // CfgPluginTargetEmpty says "插件安装目标不能为空"
@@ -5661,7 +5661,7 @@ func (msgs Messages) CfgPluginTargetEmpty() string {
 //
 // Codex 插件管理出错：更新时未提供 名称@市场名 格式。
 func CfgCodexPluginNeedMarketplace() string {
-	return i18n.Say(func(l string) string { return In(l).CfgCodexPluginNeedMarketplace() })
+	return Catalog.Say("cfgCodexPluginNeedMarketplace", nil)
 }
 
 // CfgCodexPluginNeedMarketplace says "Codex 插件需按 名称@市场名 格式更新"
@@ -5678,7 +5678,7 @@ func (msgs Messages) CfgCodexPluginNeedMarketplace() string {
 // Antigravity 插件更新出错：插件目录缺少 Git 远端 origin
 // 地址，拒绝卸载。
 func CfgPluginNoRemote(name string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgPluginNoRemote(name) })
+	return Catalog.Say("cfgPluginNoRemote", map[string]any{"name": name})
 }
 
 // CfgPluginNoRemote says "未找到插件 {name} 的 Git 远端地址，无法自动更新本地或非 Git 插件"
@@ -5697,7 +5697,7 @@ func (msgs Messages) CfgPluginNoRemote(name string) string {
 // 插件更新失败且回滚原目录或恢复禁用状态也失败时的报错，cause
 // 是更新失败原因，reason 是回滚失败原因。
 func CfgPluginRollbackFailed(cause string, reason string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgPluginRollbackFailed(cause, reason) })
+	return Catalog.Say("cfgPluginRollbackFailed", map[string]any{"cause": cause, "reason": reason})
 }
 
 // CfgPluginRollbackFailed says "{cause}（回滚原插件失败：{reason}）"
@@ -5715,7 +5715,7 @@ func (msgs Messages) CfgPluginRollbackFailed(cause string, reason string) string
 //
 // Antigravity Sidecar 管理出错：ID 为空。
 func CfgSidecarIDEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).CfgSidecarIDEmpty() })
+	return Catalog.Say("cfgSidecarIDEmpty", nil)
 }
 
 // CfgSidecarIDEmpty says "sidecar ID 不能为空"
@@ -5731,7 +5731,7 @@ func (msgs Messages) CfgSidecarIDEmpty() string {
 //
 // 工具步骤的标题：执行命令行但既没有说明也没有命令时。
 func ChatToolRunCommand() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolRunCommand() })
+	return Catalog.Say("chatToolRunCommand", nil)
 }
 
 // ChatToolRunCommand says "执行命令"
@@ -5747,7 +5747,7 @@ func (msgs Messages) ChatToolRunCommand() string {
 //
 // 工具步骤的标题：读取文件，name 是文件名。
 func ChatToolRead(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolRead(name) })
+	return Catalog.Say("chatToolRead", map[string]any{"name": name})
 }
 
 // ChatToolRead says "读取 {name}"
@@ -5763,7 +5763,7 @@ func (msgs Messages) ChatToolRead(name string) string {
 //
 // 工具步骤的标题：列出目录内容，name 是目录名。
 func ChatToolListDir(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolListDir(name) })
+	return Catalog.Say("chatToolListDir", map[string]any{"name": name})
 }
 
 // ChatToolListDir says "列出目录 {name}"
@@ -5779,7 +5779,7 @@ func (msgs Messages) ChatToolListDir(name string) string {
 //
 // 工具步骤的标题：列出目录内容（未指定目录名）。
 func ChatToolListDirEmpty() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolListDirEmpty() })
+	return Catalog.Say("chatToolListDirEmpty", nil)
 }
 
 // ChatToolListDirEmpty says "列出目录"
@@ -5795,7 +5795,7 @@ func (msgs Messages) ChatToolListDirEmpty() string {
 //
 // 工具步骤的标题：写入文件，name 是文件名。
 func ChatToolWrite(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolWrite(name) })
+	return Catalog.Say("chatToolWrite", map[string]any{"name": name})
 }
 
 // ChatToolWrite says "写入 {name}"
@@ -5811,7 +5811,7 @@ func (msgs Messages) ChatToolWrite(name string) string {
 //
 // 工具步骤的标题：编辑文件，name 是文件名。
 func ChatToolEdit(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolEdit(name) })
+	return Catalog.Say("chatToolEdit", map[string]any{"name": name})
 }
 
 // ChatToolEdit says "编辑 {name}"
@@ -5827,7 +5827,7 @@ func (msgs Messages) ChatToolEdit(name string) string {
 //
 // 工具步骤的标题：删除文件，name 是文件名。
 func ChatToolDelete(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolDelete(name) })
+	return Catalog.Say("chatToolDelete", map[string]any{"name": name})
 }
 
 // ChatToolDelete says "删除 {name}"
@@ -5844,7 +5844,7 @@ func (msgs Messages) ChatToolDelete(name string) string {
 // 工具步骤的标题：改名或移动文件，from、to
 // 是原来和现在的文件名。
 func ChatToolMove(from string, to string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolMove(from, to) })
+	return Catalog.Say("chatToolMove", map[string]any{"from": from, "to": to})
 }
 
 // ChatToolMove says "重命名 {from} → {to}"
@@ -5861,7 +5861,7 @@ func (msgs Messages) ChatToolMove(from string, to string) string {
 //
 // 工具步骤的标题：开始代码审查（Codex 的 /review）。
 func ChatToolReview() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolReview() })
+	return Catalog.Say("chatToolReview", nil)
 }
 
 // ChatToolReview says "代码审查"
@@ -5877,7 +5877,7 @@ func (msgs Messages) ChatToolReview() string {
 //
 // 工具步骤的标题：生成一张图片。
 func ChatToolImageGen() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolImageGen() })
+	return Catalog.Say("chatToolImageGen", nil)
 }
 
 // ChatToolImageGen says "生成图片"
@@ -5893,7 +5893,7 @@ func (msgs Messages) ChatToolImageGen() string {
 //
 // 工具步骤的标题：按内容搜索，pattern 是搜索词。
 func ChatToolGrep(pattern string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolGrep(pattern) })
+	return Catalog.Say("chatToolGrep", map[string]any{"pattern": pattern})
 }
 
 // ChatToolGrep says "搜索 {pattern}"
@@ -5910,7 +5910,7 @@ func (msgs Messages) ChatToolGrep(pattern string) string {
 // 工具步骤的标题：按文件名查找，pattern
 // 是通配模式或目录名。
 func ChatToolGlob(pattern string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolGlob(pattern) })
+	return Catalog.Say("chatToolGlob", map[string]any{"pattern": pattern})
 }
 
 // ChatToolGlob says "查找文件 {pattern}"
@@ -5927,7 +5927,7 @@ func (msgs Messages) ChatToolGlob(pattern string) string {
 //
 // 工具步骤的标题：搜索网页，query 是搜索词。
 func ChatToolWebSearch(query string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolWebSearch(query) })
+	return Catalog.Say("chatToolWebSearch", map[string]any{"query": query})
 }
 
 // ChatToolWebSearch says "搜索网页：{query}"
@@ -5943,7 +5943,7 @@ func (msgs Messages) ChatToolWebSearch(query string) string {
 //
 // 工具步骤的标题：抓取网页，host 是主机名。
 func ChatToolWebFetch(host string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolWebFetch(host) })
+	return Catalog.Say("chatToolWebFetch", map[string]any{"host": host})
 }
 
 // ChatToolWebFetch says "读取网页 {host}"
@@ -5960,7 +5960,7 @@ func (msgs Messages) ChatToolWebFetch(host string) string {
 // 工具步骤的标题：委派或管理子代理，task
 // 是任务简述。
 func ChatToolAgent(task string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolAgent(task) })
+	return Catalog.Say("chatToolAgent", map[string]any{"task": task})
 }
 
 // ChatToolAgent says "子代理：{task}"
@@ -5977,7 +5977,7 @@ func (msgs Messages) ChatToolAgent(task string) string {
 //
 // 工具步骤的标题：模型向用户发起选择题提问。
 func ChatToolAsk() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolAsk() })
+	return Catalog.Say("chatToolAsk", nil)
 }
 
 // ChatToolAsk says "向你提问"
@@ -5993,7 +5993,7 @@ func (msgs Messages) ChatToolAsk() string {
 //
 // 工具步骤的标题：退出计划模式并提交计划。
 func ChatToolPlan() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPlan() })
+	return Catalog.Say("chatToolPlan", nil)
 }
 
 // ChatToolPlan says "提交计划"
@@ -6009,7 +6009,7 @@ func (msgs Messages) ChatToolPlan() string {
 //
 // 工具步骤的标题：调用技能，name 是技能名。
 func ChatToolSkill(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolSkill(name) })
+	return Catalog.Say("chatToolSkill", map[string]any{"name": name})
 }
 
 // ChatToolSkill says "Skill {name}"
@@ -6025,7 +6025,7 @@ func (msgs Messages) ChatToolSkill(name string) string {
 //
 // 工具步骤的兜底标题：没有名字的工具。
 func ChatToolGeneric() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolGeneric() })
+	return Catalog.Say("chatToolGeneric", nil)
 }
 
 // ChatToolGeneric says "工具"
@@ -6042,7 +6042,7 @@ func (msgs Messages) ChatToolGeneric() string {
 // 工具步骤的兜底标题：手机工具，tool
 // 是去掉前缀后的工具名。
 func ChatToolPhone(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhone(tool) })
+	return Catalog.Say("chatToolPhone", map[string]any{"tool": tool})
 }
 
 // ChatToolPhone says "手机 · {tool}"
@@ -6059,7 +6059,7 @@ func (msgs Messages) ChatToolPhone(tool string) string {
 //
 // 工具步骤的兜底标题：在手机上执行 shell 命令。
 func ChatToolPhoneShell() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneShell() })
+	return Catalog.Say("chatToolPhoneShell", nil)
 }
 
 // ChatToolPhoneShell says "手机 · 命令行"
@@ -6075,7 +6075,7 @@ func (msgs Messages) ChatToolPhoneShell() string {
 //
 // 工具步骤的标题：释放手机虚拟屏控制。
 func ChatToolPhoneReleaseGui() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneReleaseGui() })
+	return Catalog.Say("chatToolPhoneReleaseGui", nil)
 }
 
 // ChatToolPhoneReleaseGui says "手机 · 释放屏幕"
@@ -6091,7 +6091,7 @@ func (msgs Messages) ChatToolPhoneReleaseGui() string {
 //
 // 工具步骤的标题：委派视觉模型在手机上执行界面操作任务。
 func ChatToolPhoneRunGuiTask() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneRunGuiTask() })
+	return Catalog.Say("chatToolPhoneRunGuiTask", nil)
 }
 
 // ChatToolPhoneRunGuiTask says "手机 · 快速操作"
@@ -6107,7 +6107,7 @@ func (msgs Messages) ChatToolPhoneRunGuiTask() string {
 //
 // 工具步骤的标题：读取手机屏幕。
 func ChatToolPhoneScreen() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneScreen() })
+	return Catalog.Say("chatToolPhoneScreen", nil)
 }
 
 // ChatToolPhoneScreen says "手机 · 读取屏幕"
@@ -6123,7 +6123,7 @@ func (msgs Messages) ChatToolPhoneScreen() string {
 //
 // 工具步骤的标题：点按手机屏幕。
 func ChatToolPhoneTap() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneTap() })
+	return Catalog.Say("chatToolPhoneTap", nil)
 }
 
 // ChatToolPhoneTap says "手机 · 点按"
@@ -6139,7 +6139,7 @@ func (msgs Messages) ChatToolPhoneTap() string {
 //
 // 工具步骤的标题：长按手机屏幕。
 func ChatToolPhoneLongPress() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneLongPress() })
+	return Catalog.Say("chatToolPhoneLongPress", nil)
 }
 
 // ChatToolPhoneLongPress says "手机 · 长按"
@@ -6155,7 +6155,7 @@ func (msgs Messages) ChatToolPhoneLongPress() string {
 //
 // 工具步骤的标题：滑动手机屏幕。
 func ChatToolPhoneSwipe() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneSwipe() })
+	return Catalog.Say("chatToolPhoneSwipe", nil)
 }
 
 // ChatToolPhoneSwipe says "手机 · 滑动"
@@ -6171,7 +6171,7 @@ func (msgs Messages) ChatToolPhoneSwipe() string {
 //
 // 工具步骤的标题：滚动手机列表。
 func ChatToolPhoneScroll() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneScroll() })
+	return Catalog.Say("chatToolPhoneScroll", nil)
 }
 
 // ChatToolPhoneScroll says "手机 · 滚动"
@@ -6187,7 +6187,7 @@ func (msgs Messages) ChatToolPhoneScroll() string {
 //
 // 工具步骤的标题：在手机输入框输入文字。
 func ChatToolPhoneTypeText() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneTypeText() })
+	return Catalog.Say("chatToolPhoneTypeText", nil)
 }
 
 // ChatToolPhoneTypeText says "手机 · 输入文字"
@@ -6203,7 +6203,7 @@ func (msgs Messages) ChatToolPhoneTypeText() string {
 //
 // 工具步骤的标题：按手机系统键。
 func ChatToolPhonePressKey() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhonePressKey() })
+	return Catalog.Say("chatToolPhonePressKey", nil)
 }
 
 // ChatToolPhonePressKey says "手机 · 按键"
@@ -6219,7 +6219,7 @@ func (msgs Messages) ChatToolPhonePressKey() string {
 //
 // 工具步骤的标题：等待手机屏幕变化。
 func ChatToolPhoneWait() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneWait() })
+	return Catalog.Say("chatToolPhoneWait", nil)
 }
 
 // ChatToolPhoneWait says "手机 · 等待屏幕"
@@ -6235,7 +6235,7 @@ func (msgs Messages) ChatToolPhoneWait() string {
 //
 // 工具步骤的标题：打开手机应用、链接或设置页。
 func ChatToolPhoneOpenApp() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneOpenApp() })
+	return Catalog.Say("chatToolPhoneOpenApp", nil)
 }
 
 // ChatToolPhoneOpenApp says "手机 · 打开应用"
@@ -6251,7 +6251,7 @@ func (msgs Messages) ChatToolPhoneOpenApp() string {
 //
 // 工具步骤的标题：将后台虚拟屏上的应用移至主屏显示。
 func ChatToolPhoneShowToUser() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneShowToUser() })
+	return Catalog.Say("chatToolPhoneShowToUser", nil)
 }
 
 // ChatToolPhoneShowToUser says "手机 · 移至主屏"
@@ -6267,7 +6267,7 @@ func (msgs Messages) ChatToolPhoneShowToUser() string {
 //
 // 工具步骤的标题：录制手机屏幕。
 func ChatToolPhoneScreenRecord() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneScreenRecord() })
+	return Catalog.Say("chatToolPhoneScreenRecord", nil)
 }
 
 // ChatToolPhoneScreenRecord says "手机 · 录屏"
@@ -6283,7 +6283,7 @@ func (msgs Messages) ChatToolPhoneScreenRecord() string {
 //
 // 工具步骤的标题：操作手机内置浏览器。
 func ChatToolPhoneBrowser() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneBrowser() })
+	return Catalog.Say("chatToolPhoneBrowser", nil)
 }
 
 // ChatToolPhoneBrowser says "手机 · 浏览器"
@@ -6299,7 +6299,7 @@ func (msgs Messages) ChatToolPhoneBrowser() string {
 //
 // 工具步骤的标题：读写手机剪贴板。
 func ChatToolPhoneClipboard() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneClipboard() })
+	return Catalog.Say("chatToolPhoneClipboard", nil)
 }
 
 // ChatToolPhoneClipboard says "手机 · 剪贴板"
@@ -6315,7 +6315,7 @@ func (msgs Messages) ChatToolPhoneClipboard() string {
 //
 // 工具步骤的标题：查找手机已安装应用。
 func ChatToolPhoneFindApps() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneFindApps() })
+	return Catalog.Say("chatToolPhoneFindApps", nil)
 }
 
 // ChatToolPhoneFindApps says "手机 · 查找应用"
@@ -6331,7 +6331,7 @@ func (msgs Messages) ChatToolPhoneFindApps() string {
 //
 // 工具步骤的标题：查看或切换手机开关状态。
 func ChatToolPhoneDeviceState() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneDeviceState() })
+	return Catalog.Say("chatToolPhoneDeviceState", nil)
 }
 
 // ChatToolPhoneDeviceState says "手机 · 设备开关"
@@ -6347,7 +6347,7 @@ func (msgs Messages) ChatToolPhoneDeviceState() string {
 //
 // 工具步骤的标题：控制手机音量或媒体播放。
 func ChatToolPhoneMedia() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneMedia() })
+	return Catalog.Say("chatToolPhoneMedia", nil)
 }
 
 // ChatToolPhoneMedia says "手机 · 音频与媒体"
@@ -6363,7 +6363,7 @@ func (msgs Messages) ChatToolPhoneMedia() string {
 //
 // 工具步骤的标题：查看或设置手机闹钟和倒计时。
 func ChatToolPhoneClock() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneClock() })
+	return Catalog.Say("chatToolPhoneClock", nil)
 }
 
 // ChatToolPhoneClock says "手机 · 闹钟与计时"
@@ -6379,7 +6379,7 @@ func (msgs Messages) ChatToolPhoneClock() string {
 //
 // 工具步骤的标题：读写手机系统设置。
 func ChatToolPhoneSystemSetting() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneSystemSetting() })
+	return Catalog.Say("chatToolPhoneSystemSetting", nil)
 }
 
 // ChatToolPhoneSystemSetting says "手机 · 系统设置"
@@ -6395,7 +6395,7 @@ func (msgs Messages) ChatToolPhoneSystemSetting() string {
 //
 // 工具步骤的标题：管理手机应用。
 func ChatToolPhoneAppControl() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneAppControl() })
+	return Catalog.Say("chatToolPhoneAppControl", nil)
 }
 
 // ChatToolPhoneAppControl says "手机 · 应用管理"
@@ -6411,7 +6411,7 @@ func (msgs Messages) ChatToolPhoneAppControl() string {
 //
 // 工具步骤的标题：查看手机设备信息与状态。
 func ChatToolPhoneDeviceInfo() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneDeviceInfo() })
+	return Catalog.Say("chatToolPhoneDeviceInfo", nil)
 }
 
 // ChatToolPhoneDeviceInfo says "手机 · 设备状态"
@@ -6427,7 +6427,7 @@ func (msgs Messages) ChatToolPhoneDeviceInfo() string {
 //
 // 工具步骤的标题：读取手机系统日志。
 func ChatToolPhoneLogcat() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneLogcat() })
+	return Catalog.Say("chatToolPhoneLogcat", nil)
 }
 
 // ChatToolPhoneLogcat says "手机 · 系统日志"
@@ -6443,7 +6443,7 @@ func (msgs Messages) ChatToolPhoneLogcat() string {
 //
 // 工具步骤的标题：查看手机应用提供的工具。
 func ChatToolPhoneAppTools() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneAppTools() })
+	return Catalog.Say("chatToolPhoneAppTools", nil)
 }
 
 // ChatToolPhoneAppTools says "手机 · 应用工具"
@@ -6459,7 +6459,7 @@ func (msgs Messages) ChatToolPhoneAppTools() string {
 //
 // 工具步骤的标题：调用手机系统应用提供的工具。
 func ChatToolPhoneAppTool() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneAppTool() })
+	return Catalog.Say("chatToolPhoneAppTool", nil)
 }
 
 // ChatToolPhoneAppTool says "手机 · 调用应用工具"
@@ -6475,7 +6475,7 @@ func (msgs Messages) ChatToolPhoneAppTool() string {
 //
 // 工具步骤的标题：新建或修改手机便签。
 func ChatToolPhoneEditNote() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneEditNote() })
+	return Catalog.Say("chatToolPhoneEditNote", nil)
 }
 
 // ChatToolPhoneEditNote says "手机 · 编辑便签"
@@ -6491,7 +6491,7 @@ func (msgs Messages) ChatToolPhoneEditNote() string {
 //
 // 工具步骤的标题：搜索手机上的个人数据。
 func ChatToolPhoneSearchPersonal() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneSearchPersonal() })
+	return Catalog.Say("chatToolPhoneSearchPersonal", nil)
 }
 
 // ChatToolPhoneSearchPersonal says "手机 · 个人检索"
@@ -6507,7 +6507,7 @@ func (msgs Messages) ChatToolPhoneSearchPersonal() string {
 //
 // 工具步骤的标题：查看手机上的照片、视频或聊天图片。
 func ChatToolPhoneViewMedia() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneViewMedia() })
+	return Catalog.Say("chatToolPhoneViewMedia", nil)
 }
 
 // ChatToolPhoneViewMedia says "手机 · 查看媒体"
@@ -6523,7 +6523,7 @@ func (msgs Messages) ChatToolPhoneViewMedia() string {
 //
 // 工具步骤的标题：管理手机日程。
 func ChatToolPhoneEditCalendar() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneEditCalendar() })
+	return Catalog.Say("chatToolPhoneEditCalendar", nil)
 }
 
 // ChatToolPhoneEditCalendar says "手机 · 日程管理"
@@ -6539,7 +6539,7 @@ func (msgs Messages) ChatToolPhoneEditCalendar() string {
 //
 // 工具步骤的标题：新建手机定时任务。
 func ChatToolPhoneCreateSchedule() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneCreateSchedule() })
+	return Catalog.Say("chatToolPhoneCreateSchedule", nil)
 }
 
 // ChatToolPhoneCreateSchedule says "手机 · 新建定时任务"
@@ -6555,7 +6555,7 @@ func (msgs Messages) ChatToolPhoneCreateSchedule() string {
 //
 // 工具步骤的标题：查看手机定时任务列表。
 func ChatToolPhoneListSchedules() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneListSchedules() })
+	return Catalog.Say("chatToolPhoneListSchedules", nil)
 }
 
 // ChatToolPhoneListSchedules says "手机 · 定时任务列表"
@@ -6571,7 +6571,7 @@ func (msgs Messages) ChatToolPhoneListSchedules() string {
 //
 // 工具步骤的标题：修改手机定时任务。
 func ChatToolPhoneUpdateSchedule() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneUpdateSchedule() })
+	return Catalog.Say("chatToolPhoneUpdateSchedule", nil)
 }
 
 // ChatToolPhoneUpdateSchedule says "手机 · 更新定时任务"
@@ -6587,7 +6587,7 @@ func (msgs Messages) ChatToolPhoneUpdateSchedule() string {
 //
 // 工具步骤的标题：删除手机定时任务。
 func ChatToolPhoneDeleteSchedule() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneDeleteSchedule() })
+	return Catalog.Say("chatToolPhoneDeleteSchedule", nil)
 }
 
 // ChatToolPhoneDeleteSchedule says "手机 · 删除定时任务"
@@ -6603,7 +6603,7 @@ func (msgs Messages) ChatToolPhoneDeleteSchedule() string {
 //
 // 工具步骤的标题：立即执行手机定时任务。
 func ChatToolPhoneRunSchedule() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneRunSchedule() })
+	return Catalog.Say("chatToolPhoneRunSchedule", nil)
 }
 
 // ChatToolPhoneRunSchedule says "手机 · 执行定时任务"
@@ -6619,7 +6619,7 @@ func (msgs Messages) ChatToolPhoneRunSchedule() string {
 //
 // 工具步骤的标题：上报定时任务运行结果。
 func ChatToolPhoneReportSchedule() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPhoneReportSchedule() })
+	return Catalog.Say("chatToolPhoneReportSchedule", nil)
 }
 
 // ChatToolPhoneReportSchedule says "手机 · 上报定时任务"
@@ -6635,7 +6635,7 @@ func (msgs Messages) ChatToolPhoneReportSchedule() string {
 //
 // 工具步骤的标题：更新步骤进度清单（未知项数）。
 func ChatToolUpdateSteps() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolUpdateSteps() })
+	return Catalog.Say("chatToolUpdateSteps", nil)
 }
 
 // ChatToolUpdateSteps says "更新步骤清单"
@@ -6651,7 +6651,7 @@ func (msgs Messages) ChatToolUpdateSteps() string {
 //
 // 工具步骤的标题：更新步骤进度清单，count 是项数。
 func ChatToolUpdateStepsCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolUpdateStepsCount(count) })
+	return Catalog.Say("chatToolUpdateStepsCount", map[string]any{"count": count})
 }
 
 // ChatToolUpdateStepsCount says "更新步骤清单（{count} 项）"
@@ -6668,7 +6668,7 @@ func (msgs Messages) ChatToolUpdateStepsCount(count int) string {
 // 工作组摘要：一共思考了几次，后面接「 · 调用 N
 // 个工具」。
 func ChatSummaryThinking(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatSummaryThinking(count) })
+	return Catalog.Say("chatSummaryThinking", map[string]any{"count": count})
 }
 
 // ChatSummaryThinking says "思考 {count} 次"
@@ -6685,7 +6685,7 @@ func (msgs Messages) ChatSummaryThinking(count int) string {
 //
 // 工作组摘要：一共调用了几次工具。
 func ChatSummaryTools(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatSummaryTools(count) })
+	return Catalog.Say("chatSummaryTools", map[string]any{"count": count})
 }
 
 // ChatSummaryTools says "调用 {count} 个工具"
@@ -6702,7 +6702,7 @@ func (msgs Messages) ChatSummaryTools(count int) string {
 // 工作组摘要：其中失败了几个，接在「调用 N 个工具 ·
 // 」后面。
 func ChatSummaryFailed(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatSummaryFailed(count) })
+	return Catalog.Say("chatSummaryFailed", map[string]any{"count": count})
 }
 
 // ChatSummaryFailed says "{count} 个失败"
@@ -6719,7 +6719,7 @@ func (msgs Messages) ChatSummaryFailed(count int) string {
 //
 // 时间轴上合并的一行：连续读取了几个文件。
 func ChatGroupRead(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupRead(count) })
+	return Catalog.Say("chatGroupRead", map[string]any{"count": count})
 }
 
 // ChatGroupRead says "读取 {count} 个文件"
@@ -6736,7 +6736,7 @@ func (msgs Messages) ChatGroupRead(count int) string {
 // 时间轴上合并的一行：连续几次读同一个文件，name
 // 是文件名。
 func ChatGroupReadSame(name string, count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupReadSame(name, count) })
+	return Catalog.Say("chatGroupReadSame", map[string]any{"name": name, "count": count})
 }
 
 // ChatGroupReadSame says "读取 {name} · {count} 次"
@@ -6753,7 +6753,7 @@ func (msgs Messages) ChatGroupReadSame(name string, count int) string {
 //
 // 时间轴上合并的一行：连续改了几个文件。
 func ChatGroupEdit(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupEdit(count) })
+	return Catalog.Say("chatGroupEdit", map[string]any{"count": count})
 }
 
 // ChatGroupEdit says "修改 {count} 个文件"
@@ -6770,7 +6770,7 @@ func (msgs Messages) ChatGroupEdit(count int) string {
 // 时间轴上合并的一行：连续几次改同一个文件，name
 // 是文件名。
 func ChatGroupEditSame(name string, count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupEditSame(name, count) })
+	return Catalog.Say("chatGroupEditSame", map[string]any{"name": name, "count": count})
 }
 
 // ChatGroupEditSame says "修改 {name} · {count} 次"
@@ -6787,7 +6787,7 @@ func (msgs Messages) ChatGroupEditSame(name string, count int) string {
 //
 // 时间轴上合并的一行：连续搜了几次内容或文件。
 func ChatGroupSearch(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupSearch(count) })
+	return Catalog.Say("chatGroupSearch", map[string]any{"count": count})
 }
 
 // ChatGroupSearch says "搜索 {count} 次"
@@ -6803,7 +6803,7 @@ func (msgs Messages) ChatGroupSearch(count int) string {
 //
 // 时间轴上合并的一行：连续运行了几条命令。
 func ChatGroupRun(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupRun(count) })
+	return Catalog.Say("chatGroupRun", map[string]any{"count": count})
 }
 
 // ChatGroupRun says "运行 {count} 条命令"
@@ -6819,7 +6819,7 @@ func (msgs Messages) ChatGroupRun(count int) string {
 //
 // 时间轴上合并的一行：连续几次搜网页或打开网页。
 func ChatGroupWeb(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupWeb(count) })
+	return Catalog.Say("chatGroupWeb", map[string]any{"count": count})
 }
 
 // ChatGroupWeb says "查网页 {count} 次"
@@ -6835,7 +6835,7 @@ func (msgs Messages) ChatGroupWeb(count int) string {
 //
 // 时间轴上合并的一行：连续几次读手机屏幕。
 func ChatGroupScreen(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupScreen(count) })
+	return Catalog.Say("chatGroupScreen", map[string]any{"count": count})
 }
 
 // ChatGroupScreen says "看手机屏幕 {count} 次"
@@ -6851,7 +6851,7 @@ func (msgs Messages) ChatGroupScreen(count int) string {
 //
 // 时间轴上合并的一行：连续几次操作手机。
 func ChatGroupPhone(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupPhone(count) })
+	return Catalog.Say("chatGroupPhone", map[string]any{"count": count})
 }
 
 // ChatGroupPhone says "操作手机 {count} 次"
@@ -6867,7 +6867,7 @@ func (msgs Messages) ChatGroupPhone(count int) string {
 //
 // 时间轴上合并的一行：连续几次操作手机上的内置浏览器。
 func ChatGroupBrowser(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupBrowser(count) })
+	return Catalog.Say("chatGroupBrowser", map[string]any{"count": count})
 }
 
 // ChatGroupBrowser says "操作网页 {count} 次"
@@ -6883,7 +6883,7 @@ func (msgs Messages) ChatGroupBrowser(count int) string {
 //
 // 时间轴上合并的一行：认不出类别时的兜底说法。
 func ChatGroupOther(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatGroupOther(count) })
+	return Catalog.Say("chatGroupOther", map[string]any{"count": count})
 }
 
 // ChatGroupOther says "{count} 步同类操作"
@@ -6899,7 +6899,7 @@ func (msgs Messages) ChatGroupOther(count int) string {
 //
 // 工具步骤的标题：管理后台任务（无具体动作）。
 func ChatToolManageTask() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolManageTask() })
+	return Catalog.Say("chatToolManageTask", nil)
 }
 
 // ChatToolManageTask says "管理后台任务"
@@ -6916,7 +6916,7 @@ func (msgs Messages) ChatToolManageTask() string {
 // 工具步骤的标题：管理后台任务，action
 // 是动作和任务标识。
 func ChatToolManageTaskAction(action string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolManageTaskAction(action) })
+	return Catalog.Say("chatToolManageTaskAction", map[string]any{"action": action})
 }
 
 // ChatToolManageTaskAction says "后台任务：{action}"
@@ -6933,7 +6933,7 @@ func (msgs Messages) ChatToolManageTaskAction(action string) string {
 //
 // 工具步骤的标题：Antigravity 协同代理工具。
 func ChatToolSwarm() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolSwarm() })
+	return Catalog.Say("chatToolSwarm", nil)
 }
 
 // ChatToolSwarm says "协同代理"
@@ -6949,7 +6949,7 @@ func (msgs Messages) ChatToolSwarm() string {
 //
 // 工具步骤的标题：Antigravity 协同代理向消息板发帖。
 func ChatToolPostMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolPostMessage() })
+	return Catalog.Say("chatToolPostMessage", nil)
 }
 
 // ChatToolPostMessage says "发帖到消息板"
@@ -6965,7 +6965,7 @@ func (msgs Messages) ChatToolPostMessage() string {
 //
 // 工具步骤的标题：Antigravity 协同代理读取消息板。
 func ChatToolReadBoard() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolReadBoard() })
+	return Catalog.Say("chatToolReadBoard", nil)
 }
 
 // ChatToolReadBoard says "读取消息板"
@@ -6982,7 +6982,7 @@ func (msgs Messages) ChatToolReadBoard() string {
 // 工具步骤的标题：Antigravity
 // 协同代理从指定序号起读取消息板，seq 是起始序号。
 func ChatToolReadBoardSince(seq string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolReadBoardSince(seq) })
+	return Catalog.Say("chatToolReadBoardSince", map[string]any{"seq": seq})
 }
 
 // ChatToolReadBoardSince says "读取消息板（#{seq} 起）"
@@ -6999,7 +6999,7 @@ func (msgs Messages) ChatToolReadBoardSince(seq string) string {
 //
 // 工具步骤的标题：Antigravity 协同代理等待消息板唤醒。
 func ChatToolSwarmWait() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolSwarmWait() })
+	return Catalog.Say("chatToolSwarmWait", nil)
 }
 
 // ChatToolSwarmWait says "等待协同代理"
@@ -7015,7 +7015,7 @@ func (msgs Messages) ChatToolSwarmWait() string {
 //
 // 工具步骤的标题：定时或周期提醒工具。
 func ChatToolSchedule() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolSchedule() })
+	return Catalog.Say("chatToolSchedule", nil)
 }
 
 // ChatToolSchedule says "定时提醒"
@@ -7031,7 +7031,7 @@ func (msgs Messages) ChatToolSchedule() string {
 //
 // 工具步骤的标题：向其他代理发送消息。
 func ChatToolSendMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolSendMessage() })
+	return Catalog.Say("chatToolSendMessage", nil)
 }
 
 // ChatToolSendMessage says "发送代理消息"
@@ -7047,7 +7047,7 @@ func (msgs Messages) ChatToolSendMessage() string {
 //
 // 工具步骤的标题：运行编排多个代理的工作流。
 func ChatToolWorkflow() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolWorkflow() })
+	return Catalog.Say("chatToolWorkflow", nil)
 }
 
 // ChatToolWorkflow says "运行工作流"
@@ -7063,7 +7063,7 @@ func (msgs Messages) ChatToolWorkflow() string {
 //
 // 工具步骤的标题：列出或读取 MCP 资源。
 func ChatToolMcpResource() string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolMcpResource() })
+	return Catalog.Say("chatToolMcpResource", nil)
 }
 
 // ChatToolMcpResource says "MCP 资源"
@@ -7080,7 +7080,7 @@ func (msgs Messages) ChatToolMcpResource() string {
 // 工具步骤的标题后面接一段参数里的原文（服务器名、频道、说明），title
 // 是嵌着的一句标题，detail 是原文。
 func ChatToolTitleWith(title string, detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatToolTitleWith(title, detail) })
+	return Catalog.Say("chatToolTitleWith", map[string]any{"title": title, "detail": detail})
 }
 
 // ChatToolTitleWith says "{title} · {detail}"
@@ -7097,7 +7097,7 @@ func (msgs Messages) ChatToolTitleWith(title string, detail string) string {
 //
 // 工具步骤的标题：新建任务清单项，subject 是标题。
 func ChatTodoCreate(subject string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoCreate(subject) })
+	return Catalog.Say("chatTodoCreate", map[string]any{"subject": subject})
 }
 
 // ChatTodoCreate says "新建任务：{subject}"
@@ -7114,7 +7114,7 @@ func (msgs Messages) ChatTodoCreate(subject string) string {
 // 工具步骤的标题：把任务清单项标记为进行中，id
 // 是编号。
 func ChatTodoStart(id string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoStart(id) })
+	return Catalog.Say("chatTodoStart", map[string]any{"id": id})
 }
 
 // ChatTodoStart says "开始任务 #{id}"
@@ -7132,7 +7132,7 @@ func (msgs Messages) ChatTodoStart(id string) string {
 // 工具步骤的标题：把任务清单项标记为已完成，id
 // 是编号。
 func ChatTodoComplete(id string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoComplete(id) })
+	return Catalog.Say("chatTodoComplete", map[string]any{"id": id})
 }
 
 // ChatTodoComplete says "完成任务 #{id}"
@@ -7149,7 +7149,7 @@ func (msgs Messages) ChatTodoComplete(id string) string {
 //
 // 工具步骤的标题：删除任务清单项，id 是编号。
 func ChatTodoDelete(id string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoDelete(id) })
+	return Catalog.Say("chatTodoDelete", map[string]any{"id": id})
 }
 
 // ChatTodoDelete says "删除任务 #{id}"
@@ -7165,7 +7165,7 @@ func (msgs Messages) ChatTodoDelete(id string) string {
 //
 // 工具步骤的标题：更新任务清单项，id 是编号。
 func ChatTodoUpdate(id string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoUpdate(id) })
+	return Catalog.Say("chatTodoUpdate", map[string]any{"id": id})
 }
 
 // ChatTodoUpdate says "更新任务 #{id}"
@@ -7181,7 +7181,7 @@ func (msgs Messages) ChatTodoUpdate(id string) string {
 //
 // 工具步骤的标题：查看全部任务清单项。
 func ChatTodoListTool() string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoListTool() })
+	return Catalog.Say("chatTodoListTool", nil)
 }
 
 // ChatTodoListTool says "查看任务清单"
@@ -7197,7 +7197,7 @@ func (msgs Messages) ChatTodoListTool() string {
 //
 // 工具步骤的标题：查看单个任务清单项，id 是编号。
 func ChatTodoGet(id string) string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoGet(id) })
+	return Catalog.Say("chatTodoGet", map[string]any{"id": id})
 }
 
 // ChatTodoGet says "查看任务 #{id}"
@@ -7213,7 +7213,7 @@ func (msgs Messages) ChatTodoGet(id string) string {
 //
 // 工具步骤的标题：整份更新任务清单。
 func ChatTodoWrite() string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoWrite() })
+	return Catalog.Say("chatTodoWrite", nil)
 }
 
 // ChatTodoWrite says "更新任务清单"
@@ -7229,7 +7229,7 @@ func (msgs Messages) ChatTodoWrite() string {
 //
 // 工具步骤的标题：整份更新任务清单，count 是项数。
 func ChatTodoWriteCount(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ChatTodoWriteCount(count) })
+	return Catalog.Say("chatTodoWriteCount", map[string]any{"count": count})
 }
 
 // ChatTodoWriteCount says "更新任务清单（{count} 项）"
@@ -7245,7 +7245,7 @@ func (msgs Messages) ChatTodoWriteCount(count int) string {
 //
 // 后台任务的种类：后台执行的 shell 命令。
 func TasksKindCommand() string {
-	return i18n.Say(func(l string) string { return In(l).TasksKindCommand() })
+	return Catalog.Say("tasksKindCommand", nil)
 }
 
 // TasksKindCommand says "后台命令"
@@ -7261,7 +7261,7 @@ func (msgs Messages) TasksKindCommand() string {
 //
 // 后台任务的种类：Monitor 发起的监视任务。
 func TasksKindMonitor() string {
-	return i18n.Say(func(l string) string { return In(l).TasksKindMonitor() })
+	return Catalog.Say("tasksKindMonitor", nil)
 }
 
 // TasksKindMonitor says "监视器"
@@ -7277,7 +7277,7 @@ func (msgs Messages) TasksKindMonitor() string {
 //
 // 后台任务的种类：后台子代理。
 func TasksKindAgent() string {
-	return i18n.Say(func(l string) string { return In(l).TasksKindAgent() })
+	return Catalog.Say("tasksKindAgent", nil)
 }
 
 // TasksKindAgent says "子代理"
@@ -7293,7 +7293,7 @@ func (msgs Messages) TasksKindAgent() string {
 //
 // 后台任务的种类：带类型名的后台子代理。
 func TasksKindAgentType(type_ string) string {
-	return i18n.Say(func(l string) string { return In(l).TasksKindAgentType(type_) })
+	return Catalog.Say("tasksKindAgentType", map[string]any{"type": type_})
 }
 
 // TasksKindAgentType says "子代理 · {type}"
@@ -7309,7 +7309,7 @@ func (msgs Messages) TasksKindAgentType(type_ string) string {
 //
 // 后台任务的种类：其他未分类的后台任务。
 func TasksKindOther() string {
-	return i18n.Say(func(l string) string { return In(l).TasksKindOther() })
+	return Catalog.Say("tasksKindOther", nil)
 }
 
 // TasksKindOther says "后台任务"
@@ -7325,7 +7325,7 @@ func (msgs Messages) TasksKindOther() string {
 //
 // Subagent 编辑页模型菜单：不写模型。
 func HarnessModelDefault() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModelDefault() })
+	return Catalog.Say("harnessModelDefault", nil)
 }
 
 // HarnessModelDefault says "默认"
@@ -7341,7 +7341,7 @@ func (msgs Messages) HarnessModelDefault() string {
 //
 // Subagent 编辑页模型菜单：跟随主对话的模型。
 func HarnessModelInherit() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModelInherit() })
+	return Catalog.Say("harnessModelInherit", nil)
 }
 
 // HarnessModelInherit says "跟随主对话"
@@ -7357,7 +7357,7 @@ func (msgs Messages) HarnessModelInherit() string {
 //
 // 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具）。
 func HarnessModeUnsetPermissions() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeUnsetPermissions() })
+	return Catalog.Say("harnessModeUnsetPermissions", nil)
 }
 
 // HarnessModeUnsetPermissions says "默认权限"
@@ -7374,7 +7374,7 @@ func (msgs Messages) HarnessModeUnsetPermissions() string {
 // 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（模式不只管放行的工具，如
 // Antigravity）。
 func HarnessModeUnsetMode() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeUnsetMode() })
+	return Catalog.Say("harnessModeUnsetMode", nil)
 }
 
 // HarnessModeUnsetMode says "默认模式"
@@ -7391,7 +7391,7 @@ func (msgs Messages) HarnessModeUnsetMode() string {
 //
 // 权限模式选项：每次需要权限时逐项询问用户。
 func HarnessModeDefault() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeDefault() })
+	return Catalog.Say("harnessModeDefault", nil)
 }
 
 // HarnessModeDefault says "逐项确认"
@@ -7407,7 +7407,7 @@ func (msgs Messages) HarnessModeDefault() string {
 //
 // 权限模式选项：自动放行文件编辑，其余操作仍询问。
 func HarnessModeAcceptEdits() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeAcceptEdits() })
+	return Catalog.Say("harnessModeAcceptEdits", nil)
 }
 
 // HarnessModeAcceptEdits says "自动接受编辑"
@@ -7423,7 +7423,7 @@ func (msgs Messages) HarnessModeAcceptEdits() string {
 //
 // 权限模式选项：只读规划，不修改文件。
 func HarnessModePlan() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModePlan() })
+	return Catalog.Say("harnessModePlan", nil)
 }
 
 // HarnessModePlan says "计划模式"
@@ -7439,7 +7439,7 @@ func (msgs Messages) HarnessModePlan() string {
 //
 // 权限模式选项：由工具自动判断是否放行。
 func HarnessModeAuto() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeAuto() })
+	return Catalog.Say("harnessModeAuto", nil)
 }
 
 // HarnessModeAuto says "自动判断"
@@ -7456,7 +7456,7 @@ func (msgs Messages) HarnessModeAuto() string {
 // Codex
 // 权限模式，只有这一种：照设置里的审批策略、审批方和沙箱。
 func HarnessModeCodexConfig() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessModeCodexConfig() })
+	return Catalog.Say("harnessModeCodexConfig", nil)
 }
 
 // HarnessModeCodexConfig says "照设置"
@@ -7473,7 +7473,7 @@ func (msgs Messages) HarnessModeCodexConfig() string {
 //
 // Codex 设置项名称（approval_policy）。
 func HarnessCodexApproval() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexApproval() })
+	return Catalog.Say("harnessCodexApproval", nil)
 }
 
 // HarnessCodexApproval says "审批策略"
@@ -7490,7 +7490,7 @@ func (msgs Messages) HarnessCodexApproval() string {
 // Codex
 // 审批策略：从不来问，内置拦下的高危命令直接拒绝。
 func HarnessCodexApprovalNever() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexApprovalNever() })
+	return Catalog.Say("harnessCodexApprovalNever", nil)
 }
 
 // HarnessCodexApprovalNever says "从不询问"
@@ -7507,7 +7507,7 @@ func (msgs Messages) HarnessCodexApprovalNever() string {
 //
 // Codex 审批策略：要越过沙箱或执行高危命令时来问。
 func HarnessCodexApprovalOnRequest() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexApprovalOnRequest() })
+	return Catalog.Say("harnessCodexApprovalOnRequest", nil)
 }
 
 // HarnessCodexApprovalOnRequest says "需要时询问"
@@ -7524,7 +7524,7 @@ func (msgs Messages) HarnessCodexApprovalOnRequest() string {
 // Codex
 // 审批策略：配置里按类别分别写的，设置页只显示这个名字。
 func HarnessCodexApprovalCustom() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexApprovalCustom() })
+	return Catalog.Say("harnessCodexApprovalCustom", nil)
 }
 
 // HarnessCodexApprovalCustom says "自定义"
@@ -7541,7 +7541,7 @@ func (msgs Messages) HarnessCodexApprovalCustom() string {
 //
 // Codex 设置项名称（approvals_reviewer）：要审批时由谁答。
 func HarnessCodexReviewer() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexReviewer() })
+	return Catalog.Say("harnessCodexReviewer", nil)
 }
 
 // HarnessCodexReviewer says "审批方"
@@ -7557,7 +7557,7 @@ func (msgs Messages) HarnessCodexReviewer() string {
 //
 // Codex 审批方：问用户。
 func HarnessCodexReviewerUser() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexReviewerUser() })
+	return Catalog.Say("harnessCodexReviewerUser", nil)
 }
 
 // HarnessCodexReviewerUser says "由我审批"
@@ -7574,7 +7574,7 @@ func (msgs Messages) HarnessCodexReviewerUser() string {
 // Codex 审批方：交给 Codex
 // 的自动审核，可能同意也可能拒绝。
 func HarnessCodexReviewerAuto() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexReviewerAuto() })
+	return Catalog.Say("harnessCodexReviewerAuto", nil)
 }
 
 // HarnessCodexReviewerAuto says "自动审核"
@@ -7591,7 +7591,7 @@ func (msgs Messages) HarnessCodexReviewerAuto() string {
 //
 // Codex 设置项名称（sandbox_mode）。
 func HarnessCodexSandbox() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandbox() })
+	return Catalog.Say("harnessCodexSandbox", nil)
 }
 
 // HarnessCodexSandbox says "沙箱"
@@ -7607,7 +7607,7 @@ func (msgs Messages) HarnessCodexSandbox() string {
 //
 // Codex 沙箱：只能读文件。
 func HarnessCodexSandboxReadOnly() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandboxReadOnly() })
+	return Catalog.Say("harnessCodexSandboxReadOnly", nil)
 }
 
 // HarnessCodexSandboxReadOnly says "只读"
@@ -7623,7 +7623,7 @@ func (msgs Messages) HarnessCodexSandboxReadOnly() string {
 //
 // Codex 沙箱：只能写工作区，默认不能联网。
 func HarnessCodexSandboxWorkspace() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandboxWorkspace() })
+	return Catalog.Say("harnessCodexSandboxWorkspace", nil)
 }
 
 // HarnessCodexSandboxWorkspace says "可写工作区"
@@ -7639,7 +7639,7 @@ func (msgs Messages) HarnessCodexSandboxWorkspace() string {
 //
 // Codex 沙箱：不限制。
 func HarnessCodexSandboxOff() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexSandboxOff() })
+	return Catalog.Say("harnessCodexSandboxOff", nil)
 }
 
 // HarnessCodexSandboxOff says "完全访问"
@@ -7656,7 +7656,7 @@ func (msgs Messages) HarnessCodexSandboxOff() string {
 // Antigravity
 // 默认工具放行（toolPermission=request-review）：每次调用工具都需要确认。
 func HarnessAgyToolPermRequestReview() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessAgyToolPermRequestReview() })
+	return Catalog.Say("harnessAgyToolPermRequestReview", nil)
 }
 
 // HarnessAgyToolPermRequestReview says "逐项审核"
@@ -7674,7 +7674,7 @@ func (msgs Messages) HarnessAgyToolPermRequestReview() string {
 // Antigravity
 // 默认工具放行（toolPermission=proceed-in-sandbox）：沙箱内操作自动放行。
 func HarnessAgyToolPermProceedInSandbox() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessAgyToolPermProceedInSandbox() })
+	return Catalog.Say("harnessAgyToolPermProceedInSandbox", nil)
 }
 
 // HarnessAgyToolPermProceedInSandbox says "沙箱内放行"
@@ -7692,7 +7692,7 @@ func (msgs Messages) HarnessAgyToolPermProceedInSandbox() string {
 // Antigravity
 // 默认工具放行（toolPermission=always-proceed）：所有工具一律直接放行。
 func HarnessAgyToolPermAlwaysProceed() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessAgyToolPermAlwaysProceed() })
+	return Catalog.Say("harnessAgyToolPermAlwaysProceed", nil)
 }
 
 // HarnessAgyToolPermAlwaysProceed says "全部放行"
@@ -7710,7 +7710,7 @@ func (msgs Messages) HarnessAgyToolPermAlwaysProceed() string {
 // Antigravity
 // 默认工具放行（toolPermission=strict）：严格审核所有工具与写入操作。
 func HarnessAgyToolPermStrict() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessAgyToolPermStrict() })
+	return Catalog.Say("harnessAgyToolPermStrict", nil)
 }
 
 // HarnessAgyToolPermStrict says "严格"
@@ -7728,7 +7728,7 @@ func (msgs Messages) HarnessAgyToolPermStrict() string {
 // Antigravity
 // 产物审查策略（artifactReviewPolicy=asks-for-review）：每次产物都请用户审查。
 func HarnessAgyReviewAsk() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessAgyReviewAsk() })
+	return Catalog.Say("harnessAgyReviewAsk", nil)
 }
 
 // HarnessAgyReviewAsk says "每次请你审查"
@@ -7746,7 +7746,7 @@ func (msgs Messages) HarnessAgyReviewAsk() string {
 // Antigravity
 // 产物审查策略（artifactReviewPolicy=agent-decides）：由模型自行判断是否请求审查。
 func HarnessAgyReviewAgent() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessAgyReviewAgent() })
+	return Catalog.Say("harnessAgyReviewAgent", nil)
 }
 
 // HarnessAgyReviewAgent says "由模型自行判断"
@@ -7764,7 +7764,7 @@ func (msgs Messages) HarnessAgyReviewAgent() string {
 // Antigravity
 // 产物审查策略（artifactReviewPolicy=always-proceed）：不请求审查，直接继续执行。
 func HarnessAgyReviewProceed() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessAgyReviewProceed() })
+	return Catalog.Say("harnessAgyReviewProceed", nil)
 }
 
 // HarnessAgyReviewProceed says "不审查，直接继续"
@@ -7783,7 +7783,7 @@ func (msgs Messages) HarnessAgyReviewProceed() string {
 // 自动压缩计数范围选项（model_auto_compact_token_limit_scope=total）：按全量上下文
 // token 计数。
 func HarnessCodexCompactScopeTotal() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexCompactScopeTotal() })
+	return Catalog.Say("harnessCodexCompactScopeTotal", nil)
 }
 
 // HarnessCodexCompactScopeTotal says "全量上下文"
@@ -7803,7 +7803,7 @@ func (msgs Messages) HarnessCodexCompactScopeTotal() string {
 // 自动压缩计数范围选项（model_auto_compact_token_limit_scope=body_after_prefix）：仅计算前缀之后的正文
 // token。
 func HarnessCodexCompactScopeBodyAfterPrefix() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessCodexCompactScopeBodyAfterPrefix() })
+	return Catalog.Say("harnessCodexCompactScopeBodyAfterPrefix", nil)
 }
 
 // HarnessCodexCompactScopeBodyAfterPrefix says "前缀后正文"
@@ -7821,7 +7821,7 @@ func (msgs Messages) HarnessCodexCompactScopeBodyAfterPrefix() string {
 //
 // Subagent 可用工具的叫法：读文件的工具。
 func HarnessToolRead() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolRead() })
+	return Catalog.Say("harnessToolRead", nil)
 }
 
 // HarnessToolRead says "读取文件"
@@ -7837,7 +7837,7 @@ func (msgs Messages) HarnessToolRead() string {
 //
 // Subagent 可用工具的叫法：改文件的工具。
 func HarnessToolEdit() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolEdit() })
+	return Catalog.Say("harnessToolEdit", nil)
 }
 
 // HarnessToolEdit says "修改文件"
@@ -7853,7 +7853,7 @@ func (msgs Messages) HarnessToolEdit() string {
 //
 // Subagent 可用工具的叫法：写文件的工具。
 func HarnessToolWrite() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolWrite() })
+	return Catalog.Say("harnessToolWrite", nil)
 }
 
 // HarnessToolWrite says "新建或覆盖文件"
@@ -7869,7 +7869,7 @@ func (msgs Messages) HarnessToolWrite() string {
 //
 // Subagent 可用工具的叫法：按文件名找文件的工具。
 func HarnessToolGlob() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolGlob() })
+	return Catalog.Say("harnessToolGlob", nil)
 }
 
 // HarnessToolGlob says "按文件名查找"
@@ -7885,7 +7885,7 @@ func (msgs Messages) HarnessToolGlob() string {
 //
 // Subagent 可用工具的叫法：搜索文件内容的工具。
 func HarnessToolGrep() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolGrep() })
+	return Catalog.Say("harnessToolGrep", nil)
 }
 
 // HarnessToolGrep says "在文件中搜索"
@@ -7901,7 +7901,7 @@ func (msgs Messages) HarnessToolGrep() string {
 //
 // Subagent 可用工具的叫法：执行终端命令的工具。
 func HarnessToolBash() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolBash() })
+	return Catalog.Say("harnessToolBash", nil)
 }
 
 // HarnessToolBash says "执行命令"
@@ -7917,7 +7917,7 @@ func (msgs Messages) HarnessToolBash() string {
 //
 // Subagent 可用工具的叫法：读网页的工具。
 func HarnessToolWebFetch() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolWebFetch() })
+	return Catalog.Say("harnessToolWebFetch", nil)
 }
 
 // HarnessToolWebFetch says "抓取网页"
@@ -7933,7 +7933,7 @@ func (msgs Messages) HarnessToolWebFetch() string {
 //
 // Subagent 可用工具的叫法：网页搜索的工具。
 func HarnessToolWebSearch() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolWebSearch() })
+	return Catalog.Say("harnessToolWebSearch", nil)
 }
 
 // HarnessToolWebSearch says "网页搜索"
@@ -7949,7 +7949,7 @@ func (msgs Messages) HarnessToolWebSearch() string {
 //
 // Subagent 可用工具的叫法：调用子代理的工具。
 func HarnessToolSubagent() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSubagent() })
+	return Catalog.Say("harnessToolSubagent", nil)
 }
 
 // HarnessToolSubagent says "调用子代理"
@@ -7965,7 +7965,7 @@ func (msgs Messages) HarnessToolSubagent() string {
 //
 // Subagent 可用工具的叫法：向用户提问的工具。
 func HarnessToolAsk() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolAsk() })
+	return Catalog.Say("harnessToolAsk", nil)
 }
 
 // HarnessToolAsk says "向你提问"
@@ -7981,7 +7981,7 @@ func (msgs Messages) HarnessToolAsk() string {
 //
 // Subagent 可用工具的叫法：更新步骤清单的工具。
 func HarnessToolSteps() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSteps() })
+	return Catalog.Say("harnessToolSteps", nil)
 }
 
 // HarnessToolSteps says "更新任务步骤"
@@ -7997,7 +7997,7 @@ func (msgs Messages) HarnessToolSteps() string {
 //
 // Subagent 可用工具的叫法：看文件大纲的工具。
 func HarnessToolOutline() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolOutline() })
+	return Catalog.Say("harnessToolOutline", nil)
 }
 
 // HarnessToolOutline says "查看大纲"
@@ -8013,7 +8013,7 @@ func (msgs Messages) HarnessToolOutline() string {
 //
 // Subagent 可用工具的叫法：看代码符号的工具。
 func HarnessToolSymbol() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSymbol() })
+	return Catalog.Say("harnessToolSymbol", nil)
 }
 
 // HarnessToolSymbol says "查看符号"
@@ -8029,7 +8029,7 @@ func (msgs Messages) HarnessToolSymbol() string {
 //
 // Subagent 可用工具的叫法：列目录的工具。
 func HarnessToolListDir() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolListDir() })
+	return Catalog.Say("harnessToolListDir", nil)
 }
 
 // HarnessToolListDir says "列出目录"
@@ -8045,7 +8045,7 @@ func (msgs Messages) HarnessToolListDir() string {
 //
 // Subagent 可用工具的叫法：定义子代理的工具。
 func HarnessToolDefineSubagent() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolDefineSubagent() })
+	return Catalog.Say("harnessToolDefineSubagent", nil)
 }
 
 // HarnessToolDefineSubagent says "定义子代理"
@@ -8061,7 +8061,7 @@ func (msgs Messages) HarnessToolDefineSubagent() string {
 //
 // Subagent 可用工具的叫法：管理子代理的工具。
 func HarnessToolManageSubagents() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolManageSubagents() })
+	return Catalog.Say("harnessToolManageSubagents", nil)
 }
 
 // HarnessToolManageSubagents says "管理子代理"
@@ -8077,7 +8077,7 @@ func (msgs Messages) HarnessToolManageSubagents() string {
 //
 // Subagent 可用工具的叫法：给别的代理发消息的工具。
 func HarnessToolSendMessage() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSendMessage() })
+	return Catalog.Say("harnessToolSendMessage", nil)
 }
 
 // HarnessToolSendMessage says "发送消息"
@@ -8094,7 +8094,7 @@ func (msgs Messages) HarnessToolSendMessage() string {
 // Subagent
 // 可用工具的叫法：提交计划并退出计划模式的工具。
 func HarnessToolSubmitPlan() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSubmitPlan() })
+	return Catalog.Say("harnessToolSubmitPlan", nil)
 }
 
 // HarnessToolSubmitPlan says "提交计划"
@@ -8111,7 +8111,7 @@ func (msgs Messages) HarnessToolSubmitPlan() string {
 //
 // Subagent 可用工具的叫法：协同工作板的工具。
 func HarnessToolSwarm() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSwarm() })
+	return Catalog.Say("harnessToolSwarm", nil)
 }
 
 // HarnessToolSwarm says "多代理协作"
@@ -8127,7 +8127,7 @@ func (msgs Messages) HarnessToolSwarm() string {
 //
 // Subagent 可用工具的叫法：管理后台任务的工具。
 func HarnessToolManageTask() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolManageTask() })
+	return Catalog.Say("harnessToolManageTask", nil)
 }
 
 // HarnessToolManageTask says "管理任务"
@@ -8143,7 +8143,7 @@ func (msgs Messages) HarnessToolManageTask() string {
 //
 // Subagent 可用工具的叫法：查后台命令状态的工具。
 func HarnessToolCommandStatus() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolCommandStatus() })
+	return Catalog.Say("harnessToolCommandStatus", nil)
 }
 
 // HarnessToolCommandStatus says "命令状态"
@@ -8159,7 +8159,7 @@ func (msgs Messages) HarnessToolCommandStatus() string {
 //
 // Subagent 可用工具的叫法：定时任务的工具。
 func HarnessToolSchedule() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolSchedule() })
+	return Catalog.Say("harnessToolSchedule", nil)
 }
 
 // HarnessToolSchedule says "定时任务"
@@ -8175,7 +8175,7 @@ func (msgs Messages) HarnessToolSchedule() string {
 //
 // Subagent 可用工具的叫法：运行工作流的工具。
 func HarnessToolWorkflow() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolWorkflow() })
+	return Catalog.Say("harnessToolWorkflow", nil)
 }
 
 // HarnessToolWorkflow says "运行工作流"
@@ -8191,7 +8191,7 @@ func (msgs Messages) HarnessToolWorkflow() string {
 //
 // Subagent 可用工具的叫法：调用 MCP 工具的工具。
 func HarnessToolMcp() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolMcp() })
+	return Catalog.Say("harnessToolMcp", nil)
 }
 
 // HarnessToolMcp says "MCP 工具"
@@ -8207,7 +8207,7 @@ func (msgs Messages) HarnessToolMcp() string {
 //
 // Subagent 可用工具的叫法：列出 MCP 资源的工具。
 func HarnessToolListResources() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolListResources() })
+	return Catalog.Say("harnessToolListResources", nil)
 }
 
 // HarnessToolListResources says "列出资源"
@@ -8223,7 +8223,7 @@ func (msgs Messages) HarnessToolListResources() string {
 //
 // Subagent 可用工具的叫法：读取 MCP 资源的工具。
 func HarnessToolReadResource() string {
-	return i18n.Say(func(l string) string { return In(l).HarnessToolReadResource() })
+	return Catalog.Say("harnessToolReadResource", nil)
 }
 
 // HarnessToolReadResource says "读取资源"
@@ -8239,7 +8239,7 @@ func (msgs Messages) HarnessToolReadResource() string {
 //
 // 添加 HTTP/SSE MCP 服务器时输入的地址格式不正确。
 func CfgMcpURLInvalid() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpURLInvalid() })
+	return Catalog.Say("cfgMcpURLInvalid", nil)
 }
 
 // CfgMcpURLInvalid says "地址须以 http:// 或 https:// 开头"
@@ -8255,7 +8255,7 @@ func (msgs Messages) CfgMcpURLInvalid() string {
 //
 // 添加命令行 MCP 服务器时未输入命令。
 func CfgMcpCommandMissing() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpCommandMissing() })
+	return Catalog.Say("cfgMcpCommandMissing", nil)
 }
 
 // CfgMcpCommandMissing says "请输入要运行的命令"
@@ -8272,7 +8272,7 @@ func (msgs Messages) CfgMcpCommandMissing() string {
 // 添加命令行 MCP
 // 服务器时输入的环境变量行格式不正确。
 func CfgMcpEnvInvalid() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpEnvInvalid() })
+	return Catalog.Say("cfgMcpEnvInvalid", nil)
 }
 
 // CfgMcpEnvInvalid says "环境变量每行一条，格式为 KEY=VALUE"
@@ -8289,7 +8289,7 @@ func (msgs Messages) CfgMcpEnvInvalid() string {
 //
 // MCP 服务器作用域名称：用户级配置。
 func CfgMcpScopeUser() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpScopeUser() })
+	return Catalog.Say("cfgMcpScopeUser", nil)
 }
 
 // CfgMcpScopeUser says "用户配置"
@@ -8305,7 +8305,7 @@ func (msgs Messages) CfgMcpScopeUser() string {
 //
 // MCP 服务器作用域名称：当前项目本地配置。
 func CfgMcpScopeLocal() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpScopeLocal() })
+	return Catalog.Say("cfgMcpScopeLocal", nil)
 }
 
 // CfgMcpScopeLocal says "本地配置"
@@ -8321,7 +8321,7 @@ func (msgs Messages) CfgMcpScopeLocal() string {
 //
 // MCP 服务器作用域名称：仓库内 .mcp.json 项目配置。
 func CfgMcpScopeProject() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpScopeProject() })
+	return Catalog.Say("cfgMcpScopeProject", nil)
 }
 
 // CfgMcpScopeProject says "项目配置"
@@ -8337,7 +8337,7 @@ func (msgs Messages) CfgMcpScopeProject() string {
 //
 // MCP 服务器作用域名称：插件提供的只读配置。
 func CfgMcpScopePlugin() string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpScopePlugin() })
+	return Catalog.Say("cfgMcpScopePlugin", nil)
 }
 
 // CfgMcpScopePlugin says "插件配置"
@@ -8354,7 +8354,7 @@ func (msgs Messages) CfgMcpScopePlugin() string {
 // MCP
 // 服务器被更高优先级作用域中的同名服务器覆盖时的说明。
 func CfgMcpShadowedBy(scope string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgMcpShadowedBy(scope) })
+	return Catalog.Say("cfgMcpShadowedBy", map[string]any{"scope": scope})
 }
 
 // CfgMcpShadowedBy says "已被{scope}中的同名服务器覆盖"
@@ -8371,7 +8371,7 @@ func (msgs Messages) CfgMcpShadowedBy(scope string) string {
 //
 // 修改工具权限时持久化配置文件内容版本与客户端基线不一致。
 func CfgPermissionsConflict() string {
-	return i18n.Say(func(l string) string { return In(l).CfgPermissionsConflict() })
+	return Catalog.Say("cfgPermissionsConflict", nil)
 }
 
 // CfgPermissionsConflict says "工具权限已在别处修改，请刷新后重试"
@@ -8387,7 +8387,7 @@ func (msgs Messages) CfgPermissionsConflict() string {
 //
 // 工具权限规则表名称：allow。
 func CfgBehaviorAllow() string {
-	return i18n.Say(func(l string) string { return In(l).CfgBehaviorAllow() })
+	return Catalog.Say("cfgBehaviorAllow", nil)
 }
 
 // CfgBehaviorAllow says "允许"
@@ -8403,7 +8403,7 @@ func (msgs Messages) CfgBehaviorAllow() string {
 //
 // 工具权限规则表名称：ask。
 func CfgBehaviorAsk() string {
-	return i18n.Say(func(l string) string { return In(l).CfgBehaviorAsk() })
+	return Catalog.Say("cfgBehaviorAsk", nil)
 }
 
 // CfgBehaviorAsk says "询问"
@@ -8419,7 +8419,7 @@ func (msgs Messages) CfgBehaviorAsk() string {
 //
 // 工具权限规则表名称：deny。
 func CfgBehaviorDeny() string {
-	return i18n.Say(func(l string) string { return In(l).CfgBehaviorDeny() })
+	return Catalog.Say("cfgBehaviorDeny", nil)
 }
 
 // CfgBehaviorDeny says "拒绝"
@@ -8435,7 +8435,7 @@ func (msgs Messages) CfgBehaviorDeny() string {
 //
 // 一键开启或关闭一组工具的确认弹窗中，列出会添加的规则。
 func CfgPermBulkAdd(count int, behavior string, rules string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgPermBulkAdd(count, behavior, rules) })
+	return Catalog.Say("cfgPermBulkAdd", map[string]any{"count": count, "behavior": behavior, "rules": rules})
 }
 
 // CfgPermBulkAdd says "添加到「{behavior}」（{count} 条）：{rules}"
@@ -8451,7 +8451,7 @@ func (msgs Messages) CfgPermBulkAdd(count int, behavior string, rules string) st
 //
 // 一键开启或关闭一组工具的确认弹窗中，列出会移除的规则。
 func CfgPermBulkRemove(count int, behavior string, rules string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgPermBulkRemove(count, behavior, rules) })
+	return Catalog.Say("cfgPermBulkRemove", map[string]any{"count": count, "behavior": behavior, "rules": rules})
 }
 
 // CfgPermBulkRemove says "从「{behavior}」移除（{count} 条）：{rules}"
@@ -8467,7 +8467,7 @@ func (msgs Messages) CfgPermBulkRemove(count int, behavior string, rules string)
 //
 // 一键关闭全部内置工具时的后果提示。
 func CfgPermNoToolsWarning(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).CfgPermNoToolsWarning(tool) })
+	return Catalog.Say("cfgPermNoToolsWarning", map[string]any{"tool": tool})
 }
 
 // CfgPermNoToolsWarning says "关闭后，{tool} 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
@@ -8483,7 +8483,7 @@ func (msgs Messages) CfgPermNoToolsWarning(tool string) string {
 //
 // 更新前 CLI 尚未安装时的占位版本。
 func CliNotInstalled() string {
-	return i18n.Say(func(l string) string { return In(l).CliNotInstalled() })
+	return Catalog.Say("cliNotInstalled", nil)
 }
 
 // CliNotInstalled says "未安装"
@@ -8499,7 +8499,7 @@ func (msgs Messages) CliNotInstalled() string {
 //
 // CLI 安装成功后的结果说明。
 func CliInstalled(version string) string {
-	return i18n.Say(func(l string) string { return In(l).CliInstalled(version) })
+	return Catalog.Say("cliInstalled", map[string]any{"version": version})
 }
 
 // CliInstalled says "已安装 {version}"
@@ -8515,7 +8515,7 @@ func (msgs Messages) CliInstalled(version string) string {
 //
 // CLI 安装失败且无输出时的兜底原因。
 func CliInstallError(cli string) string {
-	return i18n.Say(func(l string) string { return In(l).CliInstallError(cli) })
+	return Catalog.Say("cliInstallError", map[string]any{"cli": cli})
 }
 
 // CliInstallError says "{cli} 安装失败"
@@ -8531,7 +8531,7 @@ func (msgs Messages) CliInstallError(cli string) string {
 //
 // CLI 安装失败后的结果说明。
 func CliInstallFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).CliInstallFailed(reason) })
+	return Catalog.Say("cliInstallFailed", map[string]any{"reason": reason})
 }
 
 // CliInstallFailed says "安装失败：{reason}"
@@ -8547,7 +8547,7 @@ func (msgs Messages) CliInstallFailed(reason string) string {
 //
 // CLI 更新成功且版本发生变化时的结果说明。
 func CliUpdated(before string, version string) string {
-	return i18n.Say(func(l string) string { return In(l).CliUpdated(before, version) })
+	return Catalog.Say("cliUpdated", map[string]any{"before": before, "version": version})
 }
 
 // CliUpdated says "已从 {before} 更新到 {version}"
@@ -8563,7 +8563,7 @@ func (msgs Messages) CliUpdated(before string, version string) string {
 //
 // CLI 更新成功且已是最新版本时的结果说明。
 func CliUpToDate() string {
-	return i18n.Say(func(l string) string { return In(l).CliUpToDate() })
+	return Catalog.Say("cliUpToDate", nil)
 }
 
 // CliUpToDate says "已是最新"
@@ -8579,7 +8579,7 @@ func (msgs Messages) CliUpToDate() string {
 //
 // CLI 更新失败且无输出时的兜底原因。
 func CliUpdateError(command string) string {
-	return i18n.Say(func(l string) string { return In(l).CliUpdateError(command) })
+	return Catalog.Say("cliUpdateError", map[string]any{"command": command})
 }
 
 // CliUpdateError says "{command} update 执行失败"
@@ -8595,7 +8595,7 @@ func (msgs Messages) CliUpdateError(command string) string {
 //
 // CLI 更新失败后的结果说明。
 func CliUpdateFailed(reason string) string {
-	return i18n.Say(func(l string) string { return In(l).CliUpdateFailed(reason) })
+	return Catalog.Say("cliUpdateFailed", map[string]any{"reason": reason})
 }
 
 // CliUpdateFailed says "更新失败：{reason}"
@@ -8611,7 +8611,7 @@ func (msgs Messages) CliUpdateFailed(reason string) string {
 //
 // 出错应答：当前引擎未实现按需读取执行树消息全文（conv.agent_tree_message）。
 func ErrAgentTreeUnsupported() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreeUnsupported() })
+	return Catalog.Say("errAgentTreeUnsupported", nil)
 }
 
 // ErrAgentTreeUnsupported says "当前引擎不支持读取执行树消息"
@@ -8627,7 +8627,7 @@ func (msgs Messages) ErrAgentTreeUnsupported() string {
 //
 // 出错应答：桥接或该子代理当前不支持接收消息、停止等操作。
 func ErrSubagentControlUnavailable() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSubagentControlUnavailable() })
+	return Catalog.Say("errSubagentControlUnavailable", nil)
 }
 
 // ErrSubagentControlUnavailable says "该子代理当前不支持此操作"
@@ -8643,7 +8643,7 @@ func (msgs Messages) ErrSubagentControlUnavailable() string {
 //
 // 出错应答：直开子代理查看页时，目标会话号不属于当前对话的协同工作板名册或执行树。
 func ErrSubagentNotInTree() string {
-	return i18n.Say(func(l string) string { return In(l).ErrSubagentNotInTree() })
+	return Catalog.Say("errSubagentNotInTree", nil)
 }
 
 // ErrSubagentNotInTree says "成员不在当前对话的协同工作板名册或执行树中"
@@ -8659,7 +8659,7 @@ func (msgs Messages) ErrSubagentNotInTree() string {
 //
 // 出错应答：读取执行树消息全文时节点会话号不合法。
 func ErrAgentTreeInvalidNode() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreeInvalidNode() })
+	return Catalog.Say("errAgentTreeInvalidNode", nil)
 }
 
 // ErrAgentTreeInvalidNode says "无效的节点会话号"
@@ -8675,7 +8675,7 @@ func (msgs Messages) ErrAgentTreeInvalidNode() string {
 //
 // 出错应答：读取执行树消息全文时消息标识不合法。
 func ErrAgentTreeInvalidMessage() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreeInvalidMessage() })
+	return Catalog.Say("errAgentTreeInvalidMessage", nil)
 }
 
 // ErrAgentTreeInvalidMessage says "无效的消息标识"
@@ -8691,7 +8691,7 @@ func (msgs Messages) ErrAgentTreeInvalidMessage() string {
 //
 // 出错应答：读取执行树消息全文时节点不属于当前对话的执行树。
 func ErrAgentTreeNodeNotInConv() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreeNodeNotInConv() })
+	return Catalog.Say("errAgentTreeNodeNotInConv", nil)
 }
 
 // ErrAgentTreeNodeNotInConv says "目标节点不属于当前对话的执行树"
@@ -8707,7 +8707,7 @@ func (msgs Messages) ErrAgentTreeNodeNotInConv() string {
 //
 // 出错应答：读取执行树消息全文时消息文件或记录中未找到目标消息。
 func ErrAgentTreeMessageNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreeMessageNotFound() })
+	return Catalog.Say("errAgentTreeMessageNotFound", nil)
 }
 
 // ErrAgentTreeMessageNotFound says "未找到指定的执行树消息"
@@ -8723,7 +8723,7 @@ func (msgs Messages) ErrAgentTreeMessageNotFound() string {
 //
 // 出错应答：读取执行树消息全文时目标路径超出允许目录边界。
 func ErrAgentTreePathOutOfBounds() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreePathOutOfBounds() })
+	return Catalog.Say("errAgentTreePathOutOfBounds", nil)
 }
 
 // ErrAgentTreePathOutOfBounds says "禁止越界访问消息文件"
@@ -8739,7 +8739,7 @@ func (msgs Messages) ErrAgentTreePathOutOfBounds() string {
 //
 // 出错应答：读取执行树消息全文时消息文件超过大小上限。
 func ErrAgentTreeMessageTooLarge() string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreeMessageTooLarge() })
+	return Catalog.Say("errAgentTreeMessageTooLarge", nil)
 }
 
 // ErrAgentTreeMessageTooLarge says "消息文件过大"
@@ -8756,7 +8756,7 @@ func (msgs Messages) ErrAgentTreeMessageTooLarge() string {
 // 出错应答：读取或解析执行树消息文件失败，detail
 // 是原因原文。
 func ErrAgentTreeMessageReadFailed(detail string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrAgentTreeMessageReadFailed(detail) })
+	return Catalog.Say("errAgentTreeMessageReadFailed", map[string]any{"detail": detail})
 }
 
 // ErrAgentTreeMessageReadFailed says "读取执行树消息失败：{detail}"
@@ -8773,7 +8773,7 @@ func (msgs Messages) ErrAgentTreeMessageReadFailed(detail string) string {
 //
 // 出错应答：用户或客户端对只读跨工具委派子会话的代理审批请求尝试回复「总是允许」或批准计划模式提权时被拒绝。
 func ErrDelegatedElevationDenied() string {
-	return i18n.Say(func(l string) string { return In(l).ErrDelegatedElevationDenied() })
+	return Catalog.Say("errDelegatedElevationDenied", nil)
 }
 
 // ErrDelegatedElevationDenied says "只读委派子会话不允许授予长期权限或批准计划提权"
@@ -8790,7 +8790,7 @@ func (msgs Messages) ErrDelegatedElevationDenied() string {
 // 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求（无附加说明），tool
 // 是工具名。
 func DelegatedToolDenied(tool string) string {
-	return i18n.Say(func(l string) string { return In(l).DelegatedToolDenied(tool) })
+	return Catalog.Say("delegatedToolDenied", map[string]any{"tool": tool})
 }
 
 // DelegatedToolDenied says "已拒绝工具请求（{tool}）"
@@ -8808,7 +8808,7 @@ func (msgs Messages) DelegatedToolDenied(tool string) string {
 // 执行树与子代理查看页：用户拒绝了跨工具委派子会话的工具确认请求并填写了说明，tool
 // 是工具名，feedback 是用户说明。
 func DelegatedToolDeniedWithFeedback(tool string, feedback string) string {
-	return i18n.Say(func(l string) string { return In(l).DelegatedToolDeniedWithFeedback(tool, feedback) })
+	return Catalog.Say("delegatedToolDeniedWithFeedback", map[string]any{"tool": tool, "feedback": feedback})
 }
 
 // DelegatedToolDeniedWithFeedback says "已拒绝工具请求（{tool}）：{feedback}"
@@ -8826,7 +8826,7 @@ func (msgs Messages) DelegatedToolDeniedWithFeedback(tool string, feedback strin
 // 执行树与子代理查看页：用户拒绝或取消了跨工具委派子会话的
 // MCP 表单请求，server 是服务器名。
 func DelegatedElicitationDeclined(server string) string {
-	return i18n.Say(func(l string) string { return In(l).DelegatedElicitationDeclined(server) })
+	return Catalog.Say("delegatedElicitationDeclined", map[string]any{"server": server})
 }
 
 // DelegatedElicitationDeclined says "已拒绝填写表单（{server}）"
@@ -8843,7 +8843,7 @@ func (msgs Messages) DelegatedElicitationDeclined(server string) string {
 //
 // 思考强度的一档（Antigravity CLI 的 none：不思考）。
 func EffortNone() string {
-	return i18n.Say(func(l string) string { return In(l).EffortNone() })
+	return Catalog.Say("effortNone", nil)
 }
 
 // EffortNone says "不思考"
@@ -8859,7 +8859,7 @@ func (msgs Messages) EffortNone() string {
 //
 // 思考强度的一档。
 func EffortLow() string {
-	return i18n.Say(func(l string) string { return In(l).EffortLow() })
+	return Catalog.Say("effortLow", nil)
 }
 
 // EffortLow says "低"
@@ -8875,7 +8875,7 @@ func (msgs Messages) EffortLow() string {
 //
 // 思考强度的一档。
 func EffortMedium() string {
-	return i18n.Say(func(l string) string { return In(l).EffortMedium() })
+	return Catalog.Say("effortMedium", nil)
 }
 
 // EffortMedium says "中"
@@ -8891,7 +8891,7 @@ func (msgs Messages) EffortMedium() string {
 //
 // 思考强度的一档。
 func EffortHigh() string {
-	return i18n.Say(func(l string) string { return In(l).EffortHigh() })
+	return Catalog.Say("effortHigh", nil)
 }
 
 // EffortHigh says "高"
@@ -8907,7 +8907,7 @@ func (msgs Messages) EffortHigh() string {
 //
 // 思考强度的一档。
 func EffortXHigh() string {
-	return i18n.Say(func(l string) string { return In(l).EffortXHigh() })
+	return Catalog.Say("effortXHigh", nil)
 }
 
 // EffortXHigh says "超高"
@@ -8923,7 +8923,7 @@ func (msgs Messages) EffortXHigh() string {
 //
 // 思考强度的一档。
 func EffortMax() string {
-	return i18n.Say(func(l string) string { return In(l).EffortMax() })
+	return Catalog.Say("effortMax", nil)
 }
 
 // EffortMax says "最高"
@@ -8940,7 +8940,7 @@ func (msgs Messages) EffortMax() string {
 // 子代理或协同成员仍在运行中、思考内容连续 20
 // 秒以上没有新增时的状态提示。
 func SubagentPreparingOutput() string {
-	return i18n.Say(func(l string) string { return In(l).SubagentPreparingOutput() })
+	return Catalog.Say("subagentPreparingOutput", nil)
 }
 
 // SubagentPreparingOutput says "整理结果中"
@@ -8958,7 +8958,7 @@ func (msgs Messages) SubagentPreparingOutput() string {
 // 出错应答：保存或测试思维链翻译配置时更换了端点源站，但未显式提供新
 // API Key 或传空串。
 func ErrThinkingTranslateOriginKeyRequired() string {
-	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateOriginKeyRequired() })
+	return Catalog.Say("errThinkingTranslateOriginKeyRequired", nil)
 }
 
 // ErrThinkingTranslateOriginKeyRequired says "更换思维链翻译端点源站时，不能沿用已存 API Key；请显式填写新密钥或传空串清空旧密钥"
@@ -8975,7 +8975,7 @@ func (msgs Messages) ErrThinkingTranslateOriginKeyRequired() string {
 //
 // 出错应答：思维链翻译端点 Base URL 格式非法。
 func ErrThinkingTranslateBaseURL() string {
-	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateBaseURL() })
+	return Catalog.Say("errThinkingTranslateBaseURL", nil)
 }
 
 // ErrThinkingTranslateBaseURL says "翻译端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名或密码"
@@ -8991,7 +8991,7 @@ func (msgs Messages) ErrThinkingTranslateBaseURL() string {
 //
 // 出错应答：思维链翻译模型名称不合法。
 func ErrThinkingTranslateModel() string {
-	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateModel() })
+	return Catalog.Say("errThinkingTranslateModel", nil)
 }
 
 // ErrThinkingTranslateModel says "翻译模型名称不能为空、不能包含空白或控制字符，且最长 200 字节"
@@ -9007,7 +9007,7 @@ func (msgs Messages) ErrThinkingTranslateModel() string {
 //
 // 出错应答：思维链翻译 API Key 包含空白或控制字符。
 func ErrThinkingTranslateAPIKey() string {
-	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateAPIKey() })
+	return Catalog.Say("errThinkingTranslateAPIKey", nil)
 }
 
 // ErrThinkingTranslateAPIKey says "翻译 API Key 不能包含空白或控制字符"
@@ -9023,7 +9023,7 @@ func (msgs Messages) ErrThinkingTranslateAPIKey() string {
 //
 // 出错应答：思维链翻译 API Key 超过 64 KiB 字节上限。
 func ErrThinkingTranslateKeyTooLong() string {
-	return i18n.Say(func(l string) string { return In(l).ErrThinkingTranslateKeyTooLong() })
+	return Catalog.Say("errThinkingTranslateKeyTooLong", nil)
 }
 
 // ErrThinkingTranslateKeyTooLong says "翻译 API Key 超出最大长度限制（64 KiB）"
@@ -9039,7 +9039,7 @@ func (msgs Messages) ErrThinkingTranslateKeyTooLong() string {
 //
 // 出错应答：FastGUI 端点标识格式不合法。
 func ErrFastGUIEndpointID() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIEndpointID() })
+	return Catalog.Say("errFastGUIEndpointID", nil)
 }
 
 // ErrFastGUIEndpointID says "端点标识只能包含小写字母、数字、下划线和连字符，须以小写字母或数字开头，最长 64…"
@@ -9056,7 +9056,7 @@ func (msgs Messages) ErrFastGUIEndpointID() string {
 // 出错应答：FastGUI 端点名称为空、含控制字符或超过 80
 // 个字符。
 func ErrFastGUIEndpointName() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIEndpointName() })
+	return Catalog.Say("errFastGUIEndpointName", nil)
 }
 
 // ErrFastGUIEndpointName says "端点名称不能为空、不能包含控制字符，且最长 80 个字符"
@@ -9073,7 +9073,7 @@ func (msgs Messages) ErrFastGUIEndpointName() string {
 //
 // 出错应答：FastGUI 端点 Base URL 格式非法。
 func ErrFastGUIBaseURL() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIBaseURL() })
+	return Catalog.Say("errFastGUIBaseURL", nil)
 }
 
 // ErrFastGUIBaseURL says "端点地址须为有效的 http:// 或 https:// 网址，且不能包含用户名、密码、查询参数或片段"
@@ -9089,7 +9089,7 @@ func (msgs Messages) ErrFastGUIBaseURL() string {
 //
 // 出错应答：FastGUI 模型名称不合法。
 func ErrFastGUIModel() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIModel() })
+	return Catalog.Say("errFastGUIModel", nil)
 }
 
 // ErrFastGUIModel says "模型名称不能为空、不能包含空白或控制字符，且最长 200 字节"
@@ -9106,7 +9106,7 @@ func (msgs Messages) ErrFastGUIModel() string {
 // 出错应答：FastGUI
 // 端点思考强度不在协议允许的取值范围内。
 func ErrFastGUIReasoningEffort() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIReasoningEffort() })
+	return Catalog.Say("errFastGUIReasoningEffort", nil)
 }
 
 // ErrFastGUIReasoningEffort says "思考强度无效（仅支持留空、none、low、medium、high 或 xhigh）"
@@ -9123,7 +9123,7 @@ func (msgs Messages) ErrFastGUIReasoningEffort() string {
 //
 // 出错应答：FastGUI 端点 API Key 包含空白或控制字符。
 func ErrFastGUIAPIKey() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIAPIKey() })
+	return Catalog.Say("errFastGUIAPIKey", nil)
 }
 
 // ErrFastGUIAPIKey says "API Key 不能包含空白或控制字符"
@@ -9139,7 +9139,7 @@ func (msgs Messages) ErrFastGUIAPIKey() string {
 //
 // 出错应答：FastGUI 端点 API Key 超过 64 KiB 字节上限。
 func ErrFastGUIKeyTooLong() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIKeyTooLong() })
+	return Catalog.Say("errFastGUIKeyTooLong", nil)
 }
 
 // ErrFastGUIKeyTooLong says "API Key 超出最大长度限制（64 KiB）"
@@ -9156,7 +9156,7 @@ func (msgs Messages) ErrFastGUIKeyTooLong() string {
 // 出错应答：FastGUI 最大执行轮数不在合法范围内，max
 // 是上限。
 func ErrFastGUIMaxTurns(max string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIMaxTurns(max) })
+	return Catalog.Say("errFastGUIMaxTurns", map[string]any{"max": max})
 }
 
 // ErrFastGUIMaxTurns says "最大执行轮数须为 0（默认 45）或 1～{max} 之间的整数"
@@ -9175,7 +9175,7 @@ func (msgs Messages) ErrFastGUIMaxTurns(max string) string {
 // 端点时更换了端点源站且旧端点存在密钥，但未显式提供新
 // API Key 或传空串。
 func ErrFastGUIOriginKeyRequired() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIOriginKeyRequired() })
+	return Catalog.Say("errFastGUIOriginKeyRequired", nil)
 }
 
 // ErrFastGUIOriginKeyRequired says "更换端点源站时，不能沿用该端点已存 API Key；请显式填写新密钥或传空串清空旧密钥"
@@ -9194,7 +9194,7 @@ func (msgs Messages) ErrFastGUIOriginKeyRequired() string {
 // 出错应答：引用的 FastGUI endpoint_id
 // 在主机配置中不存在。
 func ErrFastGUIEndpointNotFound() string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIEndpointNotFound() })
+	return Catalog.Say("errFastGUIEndpointNotFound", nil)
 }
 
 // ErrFastGUIEndpointNotFound says "该端点配置不存在或已被删除"
@@ -9213,7 +9213,7 @@ func (msgs Messages) ErrFastGUIEndpointNotFound() string {
 // 端点时已达到主机允许保存的最大数量上限，max
 // 是上限。
 func ErrFastGUITooManyEndpoints(max string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUITooManyEndpoints(max) })
+	return Catalog.Say("errFastGUITooManyEndpoints", map[string]any{"max": max})
 }
 
 // ErrFastGUITooManyEndpoints says "端点配置数量已达上限（最多 {max} 套）"
@@ -9233,7 +9233,7 @@ func (msgs Messages) ErrFastGUITooManyEndpoints(max string) string {
 // 0），但对应版本密钥文件缺失或不可读，name
 // 是端点名称。
 func ErrFastGUIKeyUnavailable(name string) string {
-	return i18n.Say(func(l string) string { return In(l).ErrFastGUIKeyUnavailable(name) })
+	return Catalog.Say("errFastGUIKeyUnavailable", map[string]any{"name": name})
 }
 
 // ErrFastGUIKeyUnavailable says "端点「{name}」的密钥文件缺失或不可读，请重新填写密钥或切换其他备用端点"
@@ -9251,7 +9251,7 @@ func (msgs Messages) ErrFastGUIKeyUnavailable(name string) string {
 //
 // run_gui_task 折叠摘要状态：任务完成。
 func FastGuiOutcomeCompleted() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeCompleted() })
+	return Catalog.Say("fastGuiOutcomeCompleted", nil)
 }
 
 // FastGuiOutcomeCompleted says "已完成"
@@ -9267,7 +9267,7 @@ func (msgs Messages) FastGuiOutcomeCompleted() string {
 //
 // run_gui_task 折叠摘要状态：需用户手动介入。
 func FastGuiOutcomeNeedsUser() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeNeedsUser() })
+	return Catalog.Say("fastGuiOutcomeNeedsUser", nil)
 }
 
 // FastGuiOutcomeNeedsUser says "需要用户操作"
@@ -9283,7 +9283,7 @@ func (msgs Messages) FastGuiOutcomeNeedsUser() string {
 //
 // run_gui_task 折叠摘要状态：操作受阻停止。
 func FastGuiOutcomeBlocked() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeBlocked() })
+	return Catalog.Say("fastGuiOutcomeBlocked", nil)
 }
 
 // FastGuiOutcomeBlocked says "已受阻"
@@ -9299,7 +9299,7 @@ func (msgs Messages) FastGuiOutcomeBlocked() string {
 //
 // run_gui_task 折叠摘要状态：达到最大执行轮数。
 func FastGuiOutcomeMaxTurns() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeMaxTurns() })
+	return Catalog.Say("fastGuiOutcomeMaxTurns", nil)
 }
 
 // FastGuiOutcomeMaxTurns says "已达轮次上限"
@@ -9315,7 +9315,7 @@ func (msgs Messages) FastGuiOutcomeMaxTurns() string {
 //
 // run_gui_task 折叠摘要状态：用户插话补充后暂停回交。
 func FastGuiOutcomeInterruptedByUser() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeInterruptedByUser() })
+	return Catalog.Say("fastGuiOutcomeInterruptedByUser", nil)
 }
 
 // FastGuiOutcomeInterruptedByUser says "已暂停（用户补充）"
@@ -9331,7 +9331,7 @@ func (msgs Messages) FastGuiOutcomeInterruptedByUser() string {
 //
 // run_gui_task 折叠摘要状态：任务已取消。
 func FastGuiOutcomeCancelled() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeCancelled() })
+	return Catalog.Say("fastGuiOutcomeCancelled", nil)
 }
 
 // FastGuiOutcomeCancelled says "已取消"
@@ -9347,7 +9347,7 @@ func (msgs Messages) FastGuiOutcomeCancelled() string {
 //
 // run_gui_task 折叠摘要状态：执行出错。
 func FastGuiOutcomeError() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeError() })
+	return Catalog.Say("fastGuiOutcomeError", nil)
 }
 
 // FastGuiOutcomeError says "执行失败"
@@ -9364,7 +9364,7 @@ func (msgs Messages) FastGuiOutcomeError() string {
 // run_gui_task
 // 折叠摘要标签：本次任务经自动故障转移至备用端点执行。
 func FastGuiOutcomeFailover() string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeFailover() })
+	return Catalog.Say("fastGuiOutcomeFailover", nil)
 }
 
 // FastGuiOutcomeFailover says "已降级"
@@ -9381,7 +9381,7 @@ func (msgs Messages) FastGuiOutcomeFailover() string {
 //
 // run_gui_task 折叠摘要轮次计数，count 是轮数。
 func FastGuiOutcomeTurns(count string) string {
-	return i18n.Say(func(l string) string { return In(l).FastGuiOutcomeTurns(count) })
+	return Catalog.Say("fastGuiOutcomeTurns", map[string]any{"count": count})
 }
 
 // FastGuiOutcomeTurns says "{count} 轮"

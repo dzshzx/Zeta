@@ -25,8 +25,6 @@ func (f *chatFixture) toolbarButtons(t *testing.T, names ...string) []ui.AccessI
 	return out
 }
 
-// checkIconsOnly 核对底栏圆钮：都是 BarButtonSize 的方块（不被文字撑宽）、照手机版的次序从左往右排、悬停提示（读屏描述）与读屏名字
-// 都是完整说明；圆钮里除了 glyphs（模型的元素符号、负载数字）不画字，旧胶囊上的那些字（hidden）界面上一处都不再有。
 func (f *chatFixture) checkIconsOnly(t *testing.T, names, glyphs, hidden []string) {
 	t.Helper()
 	buttons := f.toolbarButtons(t, names...)
@@ -34,8 +32,9 @@ func (f *chatFixture) checkIconsOnly(t *testing.T, names, glyphs, hidden []strin
 		if b.Bounds.W != widget.BarButtonSize || b.Bounds.H != widget.BarButtonSize {
 			t.Errorf("%q 不是 %v 的圆钮：%v", b.Name, widget.BarButtonSize, b.Bounds)
 		}
-		if b.Description != b.Name {
-			t.Errorf("%q 的悬停提示是 %q", b.Name, b.Description)
+		// Tooltip 与读屏名字相同时 mygo 在构建无障碍树时会省略 Description，避免读屏重复朗读。
+		if b.Description != "" {
+			t.Errorf("%q 的读屏描述应省略重复提示，实际是 %q", b.Name, b.Description)
 		}
 		if i > 0 && b.Bounds.X <= buttons[i-1].Bounds.X {
 			t.Errorf("%q 排在 %q 前面", b.Name, buttons[i-1].Name)
@@ -79,7 +78,7 @@ func TestComposerLabelsFollowChatWidth(t *testing.T) {
 		for i, shown := range []bool{showMode, showModel} {
 			b := buttons[i]
 			value := []string{"逐项确认", name}[i]
-			if b.Description != b.Name || (b.Bounds.W > widget.BarButtonSize) != shown {
+			if b.Description != "" || (b.Bounds.W > widget.BarButtonSize) != shown {
 				t.Errorf("按钮 %q 的名称显示状态应为 %v，实际 %+v", value, shown, b)
 			}
 			r, ok := f.tt.Find(value)

@@ -190,12 +190,12 @@ func TestDownloadProgressZeroSize(t *testing.T) {
 
 func TestLicenses(t *testing.T) {
 	_, _, _, tt := newPage(t, release, update.Status{})
-	for _, s := range []string{"开源许可", "Zeta", "Windows 客户端依赖的组件", "github.com/egoist/mygo v1.0.0-beta.13", "MiSans VF 4.009", "设备端 zeta-helper 依赖的组件"} {
+	for _, s := range []string{"开源许可", "Zeta", "Windows 客户端依赖的组件", "github.com/egoist/mygo v1.0.0-beta.18", "MiSans VF 4.009", "设备端 zeta-helper 依赖的组件"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("github.com/egoist/mygo v1.0.0-beta.13"); err != nil {
+	if err := tt.Click("github.com/egoist/mygo v1.0.0-beta.18"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)

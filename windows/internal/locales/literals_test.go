@@ -26,7 +26,6 @@ var literalExceptions = []literalcheck.Exception{
 	{"cmd/zeta/window.go", "zeta: 通知没发出去：%v", literalcheck.WhyLog},
 	{"cmd/zeta/main.go", " 启动", whyRunlog},
 	{"cmd/zeta/main.go", "启动失败：", whyRunlog},
-	{"cmd/zeta/endsession.go", "系统要求结束（注销、关机或安装程序要换文件），退出", whyRunlog},
 	{"internal/ui/chatview/images.go", "没有取图片的办法", literalcheck.WhyInner + "（调用方没给取这种图的函数）"},
 	{"internal/ui/chatview/images.go", "不认识的图片种类 %q", literalcheck.WhyInner + "（条目里的图片种类只有那几种）"},
 	{"internal/ui/uitest/uitest.go", "%v 内没等到%s；界面上：%q", whyTestAid},

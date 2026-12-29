@@ -191,7 +191,7 @@ func (a *Page) agentMessageField(p *chatPane, v *subagentView) {
 				ui.Watch(viewstate.Changes(), func(_, _ uint64) {
 					if p.agents.control.focus == id {
 						p.agents.control.focus = ""
-						input.Focus()
+						input.AutoFocus()
 					}
 				})
 				widget.SendButton(locales.WsAgentSend()).Disabled(viewstate.Bind(func() bool { return !ready() })).OnClick(viewstate.Action(submit))

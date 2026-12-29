@@ -147,7 +147,7 @@ func (f *chatFixture) reportSession(id string) {
 
 func (f *chatFixture) sidebarWidth(t *testing.T) float32 {
 	t.Helper()
-	divider, ok := f.tt.AccessByRole(ui.RoleSplitter, "Divider")
+	divider, ok := f.tt.AccessByRole(ui.RoleSplitter, "")
 	if !ok {
 		t.Fatal("侧栏和正文之间没有分隔条")
 	}

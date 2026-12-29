@@ -222,8 +222,9 @@ func (d *Document) preparedMarkdown(src, cwd, home string, streaming bool) strin
 // View 排 text，使用当前窗口配色，代码块订阅全局 WrapLines；file:// 链接点击复制路径，其余交给系统打开。
 func (d *Document) View(text string) ui.Element {
 	var view *markdown.ViewElement
-	d.opts.OnLink = func(raw string) {
+	d.opts.OnLink = func(raw string) bool {
 		openDocumentLink(view, raw, d.OnOpenFile, d.OnOpenFileAt, d.OnOpenConversation)
+		return true
 	}
 	d.opts.LoadImage = d.LoadImage
 	d.opts.WrapCode = d.wrapLines()

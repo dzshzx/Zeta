@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/protocol"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -69,7 +70,7 @@ func TestWebView2Preview(t *testing.T) {
 <img id="external" src="http://preview-outside.localhost/icon.svg">
 <script type="module" src="/app.mjs"></script>`
 	// 第二个虚拟主机用来实测跨源图片，全程不需要外部网站。
-	err := mygo.Protocol.HandleFunc("preview-outside", func(w http.ResponseWriter, r *http.Request) {
+	err := protocol.HandleFunc("preview-outside", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "image/svg+xml")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write([]byte(svg))
@@ -77,7 +78,7 @@ func TestWebView2Preview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer mygo.Protocol.Unhandle("preview-outside")
+	defer protocol.Unhandle("preview-outside")
 	win := mygo.NewWindow(mygo.WindowOptions{Hidden: true, Content: ui.View(func() {})})
 	defer win.Destroy()
 	loaded := make(chan error, 4)

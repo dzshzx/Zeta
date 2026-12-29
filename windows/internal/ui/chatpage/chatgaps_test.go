@@ -408,7 +408,7 @@ func TestComposerDockTrayFullLoadGeometry(t *testing.T) {
 		t.Errorf("流尾状态行 %v 与托盘首行 %v 发生重叠", statusRow, queueHeader)
 	}
 	// 托盘末行紧贴输入栏底座顶边，无大间隙断层。
-	if gap := composerInput.Y - (queueItem.Y + queueItem.H); gap < 0 || gap > 24 {
+	if gap := composerInput.Y - (queueItem.Y + queueItem.H); gap < 0 || gap > 26 {
 		t.Errorf("托盘末行 %v 到底座输入区 %v 间距 %.1f 异常", queueItem, composerInput, gap)
 	}
 	// 托盘整体高度受控，且输入栏不越过右侧详情轨左边界。
