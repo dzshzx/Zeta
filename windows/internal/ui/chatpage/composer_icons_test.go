@@ -25,6 +25,21 @@ func (f *chatFixture) toolbarButtons(t *testing.T, names ...string) []ui.AccessI
 	return out
 }
 
+func (f *chatFixture) checkHoverTip(t *testing.T, b ui.AccessInfo) {
+	t.Helper()
+	f.tt.MoveTo(ui.Point{})
+	f.tt.Frame()
+	before := countText(f.tt.Texts(), b.Name)
+	f.tt.MoveTo(b.Bounds.Center())
+	f.tt.Advance(time.Second)
+	f.tt.Frame()
+	if got := countText(f.tt.Texts(), b.Name); got != before+1 {
+		t.Errorf("悬停 %q 后没有提示气泡：%q", b.Name, f.tt.Texts())
+	}
+	f.tt.MoveTo(ui.Point{})
+	f.tt.Frame()
+}
+
 func (f *chatFixture) checkIconsOnly(t *testing.T, names, glyphs, hidden []string) {
 	t.Helper()
 	buttons := f.toolbarButtons(t, names...)
@@ -64,6 +79,9 @@ func (f *chatFixture) checkIconsOnly(t *testing.T, names, glyphs, hidden []strin
 			t.Errorf("界面上还写着 %q：%q", s, f.tt.Texts())
 		}
 	}
+	for _, b := range buttons {
+		f.checkHoverTip(t, b)
+	}
 }
 
 func TestComposerLabelsFollowChatWidth(t *testing.T) {
@@ -85,6 +103,7 @@ func TestComposerLabelsFollowChatWidth(t *testing.T) {
 			if ok != shown || ok && !f.within(t, r, b.Name) {
 				t.Errorf("按钮 %q 的文字位置不正确，文字 %v，按钮 %v", value, r, b.Bounds)
 			}
+			f.checkHoverTip(t, b)
 		}
 		if buttons[1].Bounds.X+buttons[1].Bounds.W > buttons[2].Bounds.X || buttons[0].Bounds.Y != buttons[1].Bounds.Y {
 			t.Fatalf("长模型名挤出了工具栏 %v", buttons)
@@ -135,16 +154,6 @@ func TestCompactComposerToolbarIconsOnly(t *testing.T) {
 	}, []string{"93"}, []string{"逐项确认", "agy-fake", "思考：默认（中）", "上下文 0%", "CPU 93%"})
 	if f.shows(locales.ComposerHarness("Antigravity")) || f.shows(locales.EmptyChatHostLabel("box")) {
 		t.Errorf("有了消息还能换设备或工具：%q", f.tt.Texts())
-	}
-
-	// 悬停在圆钮上一会儿，提示气泡里是完整说明
-	model := f.toolbarButtons(t, locales.ComposerModelDescription("agy-fake"))[0]
-	before := countText(f.tt.Texts(), model.Name)
-	f.tt.MoveTo(model.Bounds.Center())
-	f.tt.Advance(time.Second)
-	f.tt.Frame()
-	if got := countText(f.tt.Texts(), model.Name); got != before+1 {
-		t.Fatalf("悬停后没有提示气泡 %q：%q", model.Name, f.tt.Texts())
 	}
 }
 

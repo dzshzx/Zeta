@@ -971,3 +971,58 @@ func TestCarouselUsesSharedImageStoreAndLRU(t *testing.T) {
 		}
 	})
 }
+
+func TestCarouselDoesNotNestOrMutateParentOptions(t *testing.T) {
+	t.Run("nested_carousel_degrades_to_code_block", func(t *testing.T) {
+		ch := New()
+		ch.SetItems([]items.Item{{
+			ID:   "c-nest",
+			Kind: items.Answer,
+			Text: "````carousel\n```carousel\n内层第一页\n<!-- slide -->\n内层第二页\n```\n<!-- slide -->\n外层第二页\n````",
+		}})
+		tt := tester.New(t, func() {
+			ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+		}, 700, 600)
+		tt.Frame()
+
+		carouselGroups := 0
+		for _, a := range tt.AccessAll() {
+			if a.Role == ui.RoleGroup && a.Name == locales.PreviewCarouselPage(1, 2) {
+				carouselGroups++
+			}
+		}
+		if carouselGroups != 1 {
+			t.Fatalf("内层 carousel 不应递归渲染为轮播组：轮播组数量=%d", carouselGroups)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleGroup, locales.ChatCode()); !ok || !tt.HasText("内层第二页") {
+			t.Fatalf("内层 carousel 未降级为普通代码块：%v", tt.Texts())
+		}
+	})
+
+	t.Run("parent_mermaid_wrap_isolated_after_carousel", func(t *testing.T) {
+		mermaidMD := "```mermaid\ngraph LR\n  A[" + strings.Repeat("long ", 80) + "] --> B\n```"
+		measure := func(withCarouselFirst bool) float32 {
+			ch := New()
+			ch.WrapLines = func() bool { return true }
+			if withCarouselFirst {
+				ch.SetItems([]items.Item{{ID: "c1", Kind: items.Answer, Text: "````carousel\n幻灯片正文\n````"}})
+			}
+			tt := tester.New(t, func() {
+				ch.View().Style(style.Width(style.Fill), style.Height(style.Fill))
+			}, 500, 900)
+			tt.Frame()
+			ch.SetItems([]items.Item{{ID: "m1", Kind: items.Answer, Text: mermaidMD}})
+			tt.Frame()
+			info, ok := tt.AccessByRole(ui.RoleGroup, locales.ChatCode())
+			if !ok {
+				t.Fatalf("未找到回退 Mermaid 代码块：%v", tt.Texts())
+			}
+			return info.Bounds.H
+		}
+		want := measure(false)
+		got := measure(true)
+		if got != want {
+			t.Fatalf("渲染过轮播后顶层 Mermaid 折行高度失步：got=%v want=%v", got, want)
+		}
+	})
+}

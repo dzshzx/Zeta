@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"path"
 	"regexp"
@@ -622,6 +623,8 @@ func installRichCodeBlocks(o *markdown.Options, h richBlockHooks) {
 		o.Code["carousel"] = func(b *markdown.CodeBlockView) {
 			renderCarouselBlock(b, h)
 		}
+	} else {
+		delete(o.Code, "carousel")
 	}
 	// 语言名不分大小写：mygo 按原样查，没查到的会落到这里
 	if plain := o.CodeBlock; plain != nil {
@@ -871,7 +874,7 @@ func cloneMarkdownOptions(src *markdown.Options) markdown.Options {
 		AnchorBlock:        src.AnchorBlock,
 		LoadImage:          src.LoadImage,
 		CodeBlock:          src.CodeBlock,
-		Code:               src.Code,
+		Code:               maps.Clone(src.Code),
 		WrapCode:           src.WrapCode,
 		Math:               src.Math,
 		InlineMath:         src.InlineMath,
