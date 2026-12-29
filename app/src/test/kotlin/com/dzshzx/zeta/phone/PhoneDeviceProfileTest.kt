@@ -49,6 +49,10 @@ class PhoneDeviceProfileTest {
             "U4 应清除旧 screenshot pixels 文案",
             combined.contains("screenshot pixels", ignoreCase = true),
         )
+        assertFalse(
+            "应保持宿主中立，避免硬编码 Bash 工具名",
+            combined.contains("Bash tool", ignoreCase = true),
+        )
         assertTrue("总工具数应为 36（含 release_gui 与 run_steps）", PhoneToolCatalog.tools.size == 36)
         assertTrue(PhoneToolCatalog.tools.any { it.name == "release_gui" })
         assertTrue(PhoneToolCatalog.tools.any { it.name == "run_steps" })

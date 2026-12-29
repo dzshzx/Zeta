@@ -16,7 +16,7 @@ internal object BrowserTools : PhoneToolGroup {
                 NAME,
                 { Strings.phoneToolBrowser() },
                 "Zeta's built-in web browser (Android WebView), driven off-screen; the user can watch it in Zeta and take over. " +
-                    "Use it instead of WebFetch when a page needs JavaScript, a login or interaction. Cookies stay inside Zeta. " +
+                    "Use it for phone-side web pages or mobile login/cookies (or instead of WebFetch when no desktop browser tool is available and a page needs JavaScript or interaction). Cookies stay inside Zeta. " +
                     "open, click, type, scroll, back, forward, reload and wait return a page view: numbered interactive elements in or just below the viewport, plus the visible text. " +
                     "Element numbers stay valid on the same page. read returns the full page text in chunks (offset). " +
                     "screenshot returns an image of the viewport; click also takes x/y in its pixels. Pages use a desktop layout by default; layout switches to the phone version, which reloads the page and invalidates element numbers and screenshot coordinates. " +
