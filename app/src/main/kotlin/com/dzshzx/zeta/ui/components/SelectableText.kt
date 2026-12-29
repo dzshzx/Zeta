@@ -30,22 +30,17 @@ internal class SelectableTextBlock(private val registry: SelectableBlockRegistry
     var coordinates: LayoutCoordinates? = null
         private set
 
-    var isPlaced: Boolean = false
-        private set
-
     var layout: TextLayoutResult? = null
         private set
 
     // 保留文字本身的坐标系，拖选时再换算到容器内，祖先滚动时不用逐块回调。
     fun markPlaced(coordinates: LayoutCoordinates) {
         this.coordinates = coordinates
-        isPlaced = true
         registry.invalidate()
     }
 
     fun markUnplaced() {
         coordinates = null
-        isPlaced = false
         registry.invalidate()
     }
 
@@ -60,17 +55,20 @@ internal class SelectableTextBlock(private val registry: SelectableBlockRegistry
     }
 }
 
-private data class SelectableTextPlacementElement(private val block: SelectableTextBlock?) :
+private fun Modifier.selectableTextPlacement(block: SelectableTextBlock?): Modifier =
+    if (block == null) this else this.then(SelectableTextPlacementElement(block))
+
+private data class SelectableTextPlacementElement(private val block: SelectableTextBlock) :
     ModifierNodeElement<SelectableTextPlacementNode>() {
     override fun create(): SelectableTextPlacementNode = SelectableTextPlacementNode(block)
 
     override fun update(node: SelectableTextPlacementNode) {
         if (node.block !== block) {
-            node.block?.markUnplaced()
+            val coords = node.block.coordinates
+            node.block.markUnplaced()
             node.block = block
-            val coords = node.lastCoordinates
             if (node.isAttached && !node.needsPlacementResync && coords?.isAttached == true) {
-                block?.markPlaced(coords)
+                block.markPlaced(coords)
             }
         }
     }
@@ -82,14 +80,13 @@ private data class SelectableTextPlacementElement(private val block: SelectableT
 
 // Compose 1.13.0 unplace notifies LayoutModifierNodeCoordinator, while re-place only notifies
 // innerCoordinator, leaving wrapped BasicText unsubscribed from SelectionRegistrar.
-private class SelectableTextPlacementNode(var block: SelectableTextBlock?) :
+private class SelectableTextPlacementNode(var block: SelectableTextBlock) :
     Modifier.Node(),
     LayoutModifierNode,
     LayoutAwareModifierNode,
     UnplacedAwareModifierNode,
     GlobalPositionAwareModifierNode {
     var needsPlacementResync: Boolean = false
-    var lastCoordinates: LayoutCoordinates? = null
 
     override fun MeasureScope.measure(
         measurable: Measurable,
@@ -101,14 +98,12 @@ private class SelectableTextPlacementNode(var block: SelectableTextBlock?) :
 
     override fun onPlaced(coordinates: LayoutCoordinates) {
         needsPlacementResync = false
-        lastCoordinates = coordinates
-        block?.markPlaced(coordinates)
+        block.markPlaced(coordinates)
     }
 
     override fun onUnplaced() {
         needsPlacementResync = true
-        lastCoordinates = null
-        block?.markUnplaced()
+        block.markUnplaced()
     }
 
     override fun onGloballyPositioned(coordinates: LayoutCoordinates) {
@@ -118,17 +113,14 @@ private class SelectableTextPlacementNode(var block: SelectableTextBlock?) :
         }
     }
 
-    override fun onDetach() {
+    private fun resetPlacement() {
         needsPlacementResync = false
-        lastCoordinates = null
-        block?.markUnplaced()
+        block.markUnplaced()
     }
 
-    override fun onReset() {
-        needsPlacementResync = false
-        lastCoordinates = null
-        block?.markUnplaced()
-    }
+    override fun onDetach() = resetPlacement()
+
+    override fun onReset() = resetPlacement()
 }
 
 @Composable
@@ -174,7 +166,7 @@ internal fun SelectableText(
     Text(
         text = text,
         style = style,
-        modifier = modifier.then(SelectableTextPlacementElement(block)),
+        modifier = modifier.selectableTextPlacement(block),
         color = color,
         softWrap = softWrap,
         maxLines = maxLines,
@@ -197,7 +189,7 @@ internal fun SelectableText(
     Text(
         text = text,
         style = style,
-        modifier = modifier.then(SelectableTextPlacementElement(block)),
+        modifier = modifier.selectableTextPlacement(block),
         color = color,
         softWrap = softWrap,
         inlineContent = inlineContent,

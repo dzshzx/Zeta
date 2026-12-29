@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.components
 
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,12 +9,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuItem
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuKeys
-import androidx.compose.foundation.text.contextmenu.data.TextContextMenuSession
 import androidx.compose.foundation.text.contextmenu.provider.LocalTextContextMenuToolbarProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuDataProvider
-import androidx.compose.foundation.text.contextmenu.provider.TextContextMenuProvider
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,70 +39,69 @@ import com.dzshzx.zeta.ui.markdown.MarkdownParagraph
 import com.dzshzx.zeta.ui.markdown.MarkdownScope
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
-import kotlin.coroutines.resume
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.robolectric.annotation.GraphicsMode
 
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SelectableTextPlacementTest : ComposeUiTest() {
-    private class RecordingToolbarProvider : TextContextMenuProvider {
-        private var currentProvider: TextContextMenuDataProvider? = null
-        private var currentContinuation: CancellableContinuation<Unit>? = null
-
-        private fun findItem(key: Any): TextContextMenuItem? =
-            currentProvider
-                ?.data()
-                ?.components
-                ?.filterIsInstance<TextContextMenuItem>()
-                ?.firstOrNull { it.key == key }
-
-        val hasCopy: Boolean
-            get() = findItem(TextContextMenuKeys.CopyKey) != null
-
-        fun clickCopy(): Boolean = click(TextContextMenuKeys.CopyKey)
-
-        fun clickSelectAll(): Boolean = click(TextContextMenuKeys.SelectAllKey)
-
-        private fun click(key: Any): Boolean {
-            val item = findItem(key) ?: return false
-            val session =
-                object : TextContextMenuSession {
-                    override fun close() {
-                        currentContinuation?.takeIf { it.isActive }?.resume(Unit)
-                    }
-                }
-            item.onClick(session)
-            return true
+    private class MarkdownListFixture(
+        val listState: LazyListState,
+        val scope: CoroutineScope,
+        private val clearSelection: () -> Unit,
+    ) {
+        fun clear(test: ComposeUiTest) {
+            test.compose.runOnUiThread { clearSelection() }
+            test.advanceUi(100)
         }
 
-        override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
-            currentProvider = dataProvider
-            try {
-                suspendCancellableCoroutine { cont -> currentContinuation = cont }
-            } finally {
-                if (currentProvider === dataProvider) {
-                    currentProvider = null
-                    currentContinuation = null
-                }
-            }
+        fun scrollBy(test: ComposeUiTest, deltaPx: Float, advanceMs: Long = 200) {
+            test.compose.runOnUiThread { scope.launch { listState.scrollBy(deltaPx) } }
+            test.advanceUi(advanceMs)
         }
     }
 
-    private fun RecordingToolbarProvider.copySelection(selectAll: Boolean = false): String {
-        copyText(app, "", "")
-        if (selectAll) {
-            assertTrue("全选菜单应可用", clickSelectAll())
-            advanceUi(200)
+    private fun setUpMarkdownList(
+        toolbar: RecordingToolbarProvider,
+        viewportHeightDp: () -> Int = { 600 },
+    ): MarkdownListFixture {
+        lateinit var listState: LazyListState
+        lateinit var scope: CoroutineScope
+        var clearSelection: (() -> Unit)? = null
+        val indices = (0..19).toList()
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
+                ZetaTheme(darkTheme = false) {
+                    listState = remember { LazyListState() }
+                    scope = rememberCoroutineScope()
+                    val mdStyle = rememberMarkdownStyle(MarkdownTone.Answer)
+                    TextSelectionContainer(
+                        modifier = Modifier.testTag("sel"),
+                        scrollsInternally = true,
+                    ) {
+                        clearSelection = LocalClearTextSelection.current
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.width(360.dp).height(viewportHeightDp().dp),
+                        ) {
+                            items(indices, key = { "item-$it" }) { i ->
+                                val (mdList, mdItem) =
+                                    remember(i) { markdownItemOf(i, listItemText(i)) }
+                                Box(Modifier.fillMaxWidth().height(80.dp)) {
+                                    ListItemRow(mdList, mdItem, MarkdownScope(mdStyle, null))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
-        assertTrue("复制菜单应可用", clickCopy())
-        advanceUi(200)
-        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        return clipboard.primaryClip?.getItemAt(0)?.coerceToText(app)?.toString().orEmpty()
+        advanceUi()
+        return MarkdownListFixture(listState, scope) { clearSelection?.invoke() }
     }
 
     private fun dragCopy(
@@ -147,7 +139,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
             awaitUi(2_000) { toolbar.hasCopy }
         } catch (_: AssertionError) {}
         assertTrue("拖选后复制菜单应可用", toolbar.hasCopy)
-        return toolbar.copySelection()
+        return copySelection(toolbar)
     }
 
     private fun longPressCopy(
@@ -162,7 +154,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
         node.performTouchInput { longClick(offset) }
         advanceUi(300)
         assertTrue("长按 '$text' 后复制菜单应可用", toolbar.hasCopy)
-        return toolbar.copySelection()
+        return copySelection(toolbar)
     }
 
     private fun longPressRightBlankCopy(
@@ -183,7 +175,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
         container.performTouchInput { longClick(point) }
         advanceUi(300)
         assertTrue("长按 '$text' 右侧空白后复制菜单应可用", toolbar.hasCopy)
-        return toolbar.copySelection()
+        return copySelection(toolbar)
     }
 
     private fun listItemText(index: Int): String = "Bullet%02d sample word%02d".format(index, index)
@@ -280,7 +272,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
 
         compose.onNodeWithText(paragraphA).performTouchInput { longClick(Offset(12f, 10f)) }
         advanceUi(300)
-        val allCopied = toolbar.copySelection(selectAll = true)
+        val allCopied = copySelection(toolbar, selectAll = true)
         assertTrue(
             "全选复制应包含全部三段文字: $allCopied",
             paragraphA in allCopied && middleText in allCopied && paragraphB in allCopied,
@@ -290,53 +282,13 @@ class SelectableTextPlacementTest : ComposeUiTest() {
     @Test
     fun lazyColumnListItemRemainsSelectableAfterScrollOffAndReturn() {
         val toolbar = RecordingToolbarProvider()
-        lateinit var listState: LazyListState
-        lateinit var scope: CoroutineScope
-        var clearSelection: (() -> Unit)? = null
-        val indices = (0..19).toList()
-
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false) {
-                    listState = remember { LazyListState() }
-                    scope = rememberCoroutineScope()
-                    val mdStyle = rememberMarkdownStyle(MarkdownTone.Answer)
-                    TextSelectionContainer(
-                        modifier = Modifier.testTag("sel"),
-                        scrollsInternally = true,
-                    ) {
-                        clearSelection = LocalClearTextSelection.current
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.width(360.dp).height(600.dp),
-                        ) {
-                            items(indices, key = { "item-$it" }) { i ->
-                                val (mdList, mdItem) =
-                                    remember(i) { markdownItemOf(i, listItemText(i)) }
-                                Box(Modifier.fillMaxWidth().height(80.dp)) {
-                                    ListItemRow(mdList, mdItem, MarkdownScope(mdStyle, null))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        advanceUi()
+        val fixture = setUpMarkdownList(toolbar)
         val targetItem = listItemText(1)
         val prevItem = listItemText(0)
         val nextItem = listItemText(2)
 
-        repeat(12) {
-            compose.runOnUiThread { scope.launch { listState.scrollBy(100f) } }
-            advanceUi(16)
-        }
-        repeat(12) {
-            compose.runOnUiThread { scope.launch { listState.scrollBy(-100f) } }
-            advanceUi(16)
-        }
+        repeat(12) { fixture.scrollBy(this, 100f, advanceMs = 16) }
+        repeat(12) { fixture.scrollBy(this, -100f, advanceMs = 16) }
         advanceUi(200)
         compose.onNodeWithText(targetItem).assertIsDisplayed()
 
@@ -348,8 +300,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
                 nextItem in dragAfterFrames,
         )
 
-        compose.runOnUiThread { clearSelection?.invoke() }
-        advanceUi(100)
+        fixture.clear(this)
 
         val directAfterFrames = longPressCopy(targetItem, toolbar)
         assertTrue(
@@ -357,15 +308,11 @@ class SelectableTextPlacementTest : ComposeUiTest() {
             directAfterFrames.isNotBlank() && directAfterFrames.trim() in targetItem,
         )
 
-        compose.runOnUiThread { clearSelection?.invoke() }
-        advanceUi(100)
+        fixture.clear(this)
 
-        compose.runOnUiThread { scope.launch { listState.scrollBy(600f) } }
-        advanceUi(200)
-        compose.runOnUiThread { scope.launch { listState.scrollBy(-600f) } }
-        advanceUi(200)
-        compose.runOnUiThread { scope.launch { listState.scrollBy(200f) } }
-        advanceUi(200)
+        fixture.scrollBy(this, 600f)
+        fixture.scrollBy(this, -600f)
+        fixture.scrollBy(this, 200f)
         compose.onNodeWithText(targetItem).assertIsDisplayed()
 
         val dragAfterJump = dragCopy("sel", targetItem, listItemText(3), toolbar)
@@ -376,8 +323,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
                 listItemText(3) in dragAfterJump,
         )
 
-        compose.runOnUiThread { clearSelection?.invoke() }
-        advanceUi(100)
+        fixture.clear(this)
 
         val directAfterJump = longPressCopy(targetItem, toolbar)
         assertTrue(
@@ -390,38 +336,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
     fun lazyColumnListItemsRemainSelectableAfterViewportShrinkAndRestore() {
         val toolbar = RecordingToolbarProvider()
         var viewportHeightDp by mutableIntStateOf(600)
-        var clearSelection: (() -> Unit)? = null
-        val indices = (0..19).toList()
-
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false) {
-                    val listState = remember { LazyListState() }
-                    val mdStyle = rememberMarkdownStyle(MarkdownTone.Answer)
-                    TextSelectionContainer(
-                        modifier = Modifier.testTag("sel"),
-                        scrollsInternally = true,
-                    ) {
-                        clearSelection = LocalClearTextSelection.current
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.width(360.dp).height(viewportHeightDp.dp),
-                        ) {
-                            items(indices, key = { "item-$it" }) { i ->
-                                val (mdList, mdItem) =
-                                    remember(i) { markdownItemOf(i, listItemText(i)) }
-                                Box(Modifier.fillMaxWidth().height(80.dp)) {
-                                    ListItemRow(mdList, mdItem, MarkdownScope(mdStyle, null))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        advanceUi()
+        val fixture = setUpMarkdownList(toolbar) { viewportHeightDp }
         val returnedFirst = listItemText(4)
         val returnedSecond = listItemText(5)
         val returnedThird = listItemText(6)
@@ -445,8 +360,7 @@ class SelectableTextPlacementTest : ComposeUiTest() {
                 returnedThird in dragCopied,
         )
 
-        compose.runOnUiThread { clearSelection?.invoke() }
-        advanceUi(100)
+        fixture.clear(this)
 
         val directCopied = longPressCopy(returnedSecond, toolbar)
         assertTrue(
@@ -458,40 +372,9 @@ class SelectableTextPlacementTest : ComposeUiTest() {
     @Test
     fun offscreenUnplacedItemDoesNotShiftLongPressSelectionOnVisibleItems() {
         val toolbar = RecordingToolbarProvider()
-        lateinit var listState: LazyListState
-        lateinit var scope: CoroutineScope
-        val indices = (0..19).toList()
+        val fixture = setUpMarkdownList(toolbar)
 
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            CompositionLocalProvider(LocalTextContextMenuToolbarProvider provides toolbar) {
-                ZetaTheme(darkTheme = false) {
-                    listState = remember { LazyListState() }
-                    scope = rememberCoroutineScope()
-                    val mdStyle = rememberMarkdownStyle(MarkdownTone.Answer)
-                    TextSelectionContainer(
-                        modifier = Modifier.testTag("sel"),
-                        scrollsInternally = true,
-                    ) {
-                        LazyColumn(
-                            state = listState,
-                            modifier = Modifier.width(360.dp).height(600.dp),
-                        ) {
-                            items(indices, key = { "item-$it" }) { i ->
-                                val (mdList, mdItem) =
-                                    remember(i) { markdownItemOf(i, listItemText(i)) }
-                                Box(Modifier.fillMaxWidth().height(80.dp)) {
-                                    ListItemRow(mdList, mdItem, MarkdownScope(mdStyle, null))
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        advanceUi()
-        compose.runOnUiThread { scope.launch { listState.scrollBy(600f) } }
+        fixture.scrollBy(this, 600f, advanceMs = 0)
         advanceUi()
 
         val visibleTarget = listItemText(3)
