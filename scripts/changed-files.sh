@@ -17,7 +17,7 @@ changed_files() {
 outside_app() {
   case $1 in
     AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | TODO.md | docs/*) ;;
-    .github/* | .gitignore | .gitleaks-test-values.toml) ;;
+    .agents/* | .github/* | .gitignore | .gitleaks-test-values.toml) ;;
     windows/*) ;;
     tools/release/*) ;;
     *) return 1 ;;
