@@ -464,6 +464,7 @@ private val KNOWN_FILE_EXTS =
         "gif",
         "bmp",
         "heic",
+        "heif",
         "avif",
         "ico",
         "mp3",

@@ -225,6 +225,10 @@ func decodeArgValue(v any) any {
 	return parsed
 }
 
+func isPlannerStepError(status string) bool {
+	return status == "ERROR" || status == "INVALID"
+}
+
 // ReadAssistantText 流式扫描 transcript.jsonl，仅提取 PLANNER_RESPONSE 的正文文本并以空行拼接。
 func ReadAssistantText(path string) (string, error) {
 	f, err := os.Open(path)
@@ -239,9 +243,10 @@ func ReadAssistantText(path string) (string, error) {
 		if bytes.Contains(line, []byte(`"PLANNER_RESPONSE"`)) {
 			var probe struct {
 				Type    string `json:"type"`
+				Status  string `json:"status"`
 				Content string `json:"content"`
 			}
-			if json.Unmarshal(line, &probe) == nil && probe.Type == "PLANNER_RESPONSE" {
+			if json.Unmarshal(line, &probe) == nil && probe.Type == "PLANNER_RESPONSE" && !isPlannerStepError(probe.Status) {
 				if txt := strings.TrimSpace(clipString(probe.Content)); txt != "" {
 					parts = append(parts, txt)
 				}
@@ -545,11 +550,13 @@ func unpackMCPArguments(m map[string]any) {
 
 func plannerMessageFor(st rawStep, sessionID string, mcp *mcpNameResolver) (transcript.Message, int64) {
 	var blocks []transcript.Block
-	if strings.TrimSpace(st.Thinking) != "" {
-		blocks = append(blocks, transcript.Block{Type: "thinking", Thinking: clipString(st.Thinking), Fold: true})
-	}
-	if strings.TrimSpace(st.Content) != "" {
-		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(st.Content)})
+	if !isPlannerStepError(st.Status) {
+		if strings.TrimSpace(st.Thinking) != "" {
+			blocks = append(blocks, transcript.Block{Type: "thinking", Thinking: clipString(st.Thinking), Fold: true})
+		}
+		if strings.TrimSpace(st.Content) != "" {
+			blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(st.Content)})
+		}
 	}
 	for i, tc := range st.ToolCalls {
 		callID := toolCallIDFor(sessionID, st.StepIndex, i, tc)

@@ -39,6 +39,7 @@ var fileIconByExt = map[string]ToolIcon{
 	".gif":  IconImage,
 	".bmp":  IconImage,
 	".heic": IconImage,
+	".heif": IconImage,
 	".avif": IconImage,
 	".svg":  IconImage,
 	".ico":  IconImage,

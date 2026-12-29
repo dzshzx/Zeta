@@ -43,3 +43,39 @@ func TestReconcileAgyMarksClearsStaleLocalMarks(t *testing.T) {
 		t.Errorf("expected local archive/pinned files to have %s removed", id)
 	}
 }
+
+func TestUnpinAgySessionWithMissingConversationFiles(t *testing.T) {
+	for _, withBrain := range []bool{false, true} {
+		name := "without_brain"
+		if withBrain {
+			name = "with_brain"
+		}
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			e := newEnvAt(home, "zeta")
+			id := "44444444-4444-4444-8444-444444444444"
+			if withBrain {
+				if err := os.MkdirAll(filepath.Join(e.Agy, "brain", id), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := agystore.SetAnnotationPinned(e.Agy, id, true); err != nil {
+				t.Fatal(err)
+			}
+			if !agystore.ReadAnnotation(e.Agy, id).Pinned {
+				t.Fatalf("expected annotation %s to start pinned", id)
+			}
+			for _, ext := range []string{".pb", ".db"} {
+				if _, err := os.Stat(filepath.Join(e.Agy, "conversations", id+ext)); !os.IsNotExist(err) {
+					t.Fatalf("expected conversation file %s%s to be missing, err=%v", id, ext, err)
+				}
+			}
+			if err := sessions.PinSessions(e, []string{id}, false); err != nil {
+				t.Fatalf("PinSessions(false) failed: %v", err)
+			}
+			if agystore.ReadAnnotation(e.Agy, id).Pinned {
+				t.Fatalf("expected pin cleared in annotations/%s.pbtxt", id)
+			}
+		})
+	}
+}

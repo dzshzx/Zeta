@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestEmitterAndReadLines(t *testing.T) {
@@ -62,4 +66,59 @@ func TestRunBashCommand(t *testing.T) {
 	if strings.Contains(okOut, "<bash-exit-code>") || !slices.Contains([]string{okOut}, "<bash-stdout>ok</bash-stdout><bash-stderr></bash-stderr>") {
 		t.Fatalf("unexpected okOut: %q", okOut)
 	}
+}
+
+func TestRunBashCommandDetachedFromTTY(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix controlling tty test")
+	}
+	start := time.Now()
+	_, outText := RunBashCommand(context.Background(), t.TempDir(), ": </dev/tty")
+	if !strings.Contains(outText, "<bash-exit-code>") {
+		t.Fatalf("expected direct : </dev/tty to fail with exit code, got %q", outText)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("direct : </dev/tty took too long: %v", elapsed)
+	}
+
+	if runtime.GOOS != "linux" {
+		return
+	}
+	scriptBin, err := exec.LookPath("script")
+	if err != nil {
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, scriptBin, "-qec", `exec "$ZETA_HELPER_BIN" -test.run=^TestRunBashCommandTTYHelper$`, "/dev/null")
+	cmd.Env = append(os.Environ(), "ZETA_HELPER_BIN="+exe, "ZETA_TEST_TTY_PARENT=1")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("PTY parent test failed: %v\noutput: %s", err, out)
+	}
+	if !strings.Contains(string(out), "TTY_DETACHED_OK") {
+		t.Fatalf("PTY helper did not report success: %s", out)
+	}
+}
+
+func TestRunBashCommandTTYHelper(t *testing.T) {
+	if os.Getenv("ZETA_TEST_TTY_PARENT") != "1" {
+		return
+	}
+	if err := exec.Command("sh", "-c", ": </dev/tty").Run(); err != nil {
+		t.Fatalf("expected PTY parent to have /dev/tty: %v", err)
+	}
+	start := time.Now()
+	_, outText := RunBashCommand(context.Background(), t.TempDir(), ": </dev/tty")
+	if !strings.Contains(outText, "<bash-exit-code>") {
+		t.Fatalf("expected detached RunBashCommand : </dev/tty to fail even under PTY parent, got %q", outText)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("detached RunBashCommand : </dev/tty hung under PTY parent: %v", elapsed)
+	}
+	os.Stdout.WriteString("TTY_DETACHED_OK\n")
 }

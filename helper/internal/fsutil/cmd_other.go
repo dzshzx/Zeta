@@ -15,3 +15,8 @@ func SetProcessGroupKill(cmd *exec.Cmd, waitDelay time.Duration) {
 	}
 	cmd.WaitDelay = waitDelay
 }
+
+// SetDetachedSessionKill 在非 Unix 平台退化为 SetProcessGroupKill。
+func SetDetachedSessionKill(cmd *exec.Cmd, waitDelay time.Duration) {
+	SetProcessGroupKill(cmd, waitDelay)
+}

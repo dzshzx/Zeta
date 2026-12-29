@@ -58,7 +58,7 @@ var knownLinkableExts = func() map[string]bool {
 		m[k] = true
 	}
 	for _, extra := range []string{
-		".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic", ".avif", ".ico",
+		".pdf", ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".heic", ".heif", ".avif", ".ico",
 		".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus", ".weba",
 		".mp4", ".webm", ".mov", ".m4v", ".mkv", ".ogv", ".3gp",
 		".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".7z", ".rar",

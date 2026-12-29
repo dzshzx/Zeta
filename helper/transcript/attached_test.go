@@ -60,4 +60,17 @@ func TestReconcileUserImagesHandlesFileOnlyAndMixedHeic(t *testing.T) {
 	if !reflect.DeepEqual(gotMixed, wantMixed) {
 		t.Fatalf("混合 .heic 补图 = %+v, want %+v", gotMixed, wantMixed)
 	}
+
+	gotHeif := ReconcileUserImages(
+		[]Image{{Kind: "session", Ref: "0"}, {Kind: "session", Ref: "1"}},
+		[]string{"/c/a.png", "/c/b.heif", "/c/c.jpg"},
+	)
+	wantHeif := []Image{
+		{Kind: "session", Ref: "0", Original: "/c/a.png"},
+		{Kind: "file", Path: "/c/b.heif", Original: "/c/b.heif"},
+		{Kind: "session", Ref: "1", Original: "/c/c.jpg"},
+	}
+	if !reflect.DeepEqual(gotHeif, wantHeif) {
+		t.Fatalf("混合 .heif 补图 = %+v, want %+v", gotHeif, wantHeif)
+	}
 }

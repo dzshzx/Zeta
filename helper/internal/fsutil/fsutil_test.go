@@ -508,6 +508,45 @@ func TestSetProcessGroupKill(t *testing.T) {
 	}
 }
 
+func TestSetDetachedSessionKill(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix detached session test")
+	}
+	SetDetachedSessionKill(nil, time.Second)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "sleep 30 & wait")
+	SetDetachedSessionKill(cmd, 500*time.Millisecond)
+	if cmd.SysProcAttr == nil || !cmd.SysProcAttr.Setsid || cmd.Cancel == nil || cmd.WaitDelay != 500*time.Millisecond {
+		t.Fatalf("SetDetachedSessionKill did not configure cmd properly")
+	}
+	if err := cmd.Cancel(); err != nil {
+		t.Fatalf("Cancel before start err = %v", err)
+	}
+	start := time.Now()
+	_ = cmd.Run()
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("detached session process group was not killed promptly: %v", elapsed)
+	}
+	if err := cmd.Cancel(); err != nil {
+		t.Fatalf("Cancel after exit err = %v, want nil", err)
+	}
+
+	ttyCtx, ttyCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer ttyCancel()
+	ttyCmd := exec.CommandContext(ttyCtx, "sh", "-c", ": </dev/tty")
+	SetDetachedSessionKill(ttyCmd, 500*time.Millisecond)
+	ttyStart := time.Now()
+	err := ttyCmd.Run()
+	if err == nil {
+		t.Fatal("expected : </dev/tty to fail in detached session")
+	}
+	if elapsed := time.Since(ttyStart); elapsed > time.Second {
+		t.Fatalf(": </dev/tty took too long: %v", elapsed)
+	}
+}
+
 func TestReadRegularFileLimit(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

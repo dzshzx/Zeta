@@ -34,7 +34,7 @@ func TestLabelsAndSizes(t *testing.T) {
 	if got := TooLargeReason("录像.mp4", 300_000_000); got != "「录像.mp4」大小为 300 MB，超过 200 MB 上限，未上传" {
 		t.Errorf("TooLargeReason = %q", got)
 	}
-	if !IsImage("A.JPG") || IsImage("a.svg") || IsImage("png") {
+	if !IsImage("A.JPG") || !IsImage("b.heif") || IsImage("a.svg") || IsImage("png") {
 		t.Error("IsImage")
 	}
 }

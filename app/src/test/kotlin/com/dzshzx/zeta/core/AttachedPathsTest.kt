@@ -35,6 +35,7 @@ class AttachedPathsTest {
     fun imageEntriesByExtension() {
         assertTrue(AttachedPaths.isImage("/home/zeta/.cache/zeta/files/ab12cd34/IMG_1.JPG"))
         assertTrue(AttachedPaths.isImage("@/sdcard/DCIM/a.heic"))
+        assertTrue(AttachedPaths.isImage("@/sdcard/DCIM/b.heif"))
         assertFalse(AttachedPaths.isImage("@/sdcard/DCIM.png/"))
         assertFalse(AttachedPaths.isImage("/tmp/report.pdf"))
     }

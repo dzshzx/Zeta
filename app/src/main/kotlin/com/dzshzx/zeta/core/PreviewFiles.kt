@@ -130,7 +130,7 @@ internal fun classifyFileClickAction(kind: String, size: Long): FileOpenAction {
 
 private val AudioExtensions = setOf("mp3", "wav", "m4a", "aac", "ogg", "flac", "opus", "weba")
 private val ImageExtensions =
-    setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "avif", "svg", "ico")
+    setOf("png", "jpg", "jpeg", "webp", "gif", "bmp", "heic", "heif", "avif", "svg", "ico")
 
 internal fun fileExtensionLower(path: String): String {
     val clean = path.substringBefore('#').substringBefore('?')

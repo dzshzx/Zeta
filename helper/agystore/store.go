@@ -325,6 +325,8 @@ func ReadTitle(agyDir, id string) string {
 	return ReadZetaMeta(agyDir, id).Title
 }
 
+const summarizeWindowBytes = 64 * 1024
+
 // Summarize 读取一份 agy transcript.jsonl 的概要；一句用户输入都没有时 ok 为假。
 func Summarize(agyDir, path string) (Summary, bool, error) {
 	id, ok := SessionIDFromTranscript(agyDir, path)
@@ -335,7 +337,7 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 	if err != nil {
 		return Summary{}, false, err
 	}
-	head, tail, err := readHeadAndTail(path, 64*1024)
+	head, tail, err := readHeadAndTail(path, summarizeWindowBytes)
 	if err != nil {
 		return Summary{}, false, err
 	}
@@ -462,7 +464,7 @@ func (hs *headState) observe(st rawStep) {
 			hs.observeUserInput(st.Content)
 		}
 	}
-	if st.Type == "PLANNER_RESPONSE" && len(st.ToolCalls) == 0 && strings.TrimSpace(st.Content) != "" {
+	if st.Type == "PLANNER_RESPONSE" && !isPlannerStepError(st.Status) && len(st.ToolCalls) == 0 && strings.TrimSpace(st.Content) != "" {
 		if ms := parseISOMillis(st.CreatedAt); ms > 0 {
 			hs.replied = ms
 		}
@@ -497,7 +499,7 @@ func scanTailReply(data []byte) int64 {
 			continue
 		}
 		var st rawStep
-		if json.Unmarshal(line, &st) == nil && st.Type == "PLANNER_RESPONSE" && len(st.ToolCalls) == 0 && strings.TrimSpace(st.Content) != "" {
+		if json.Unmarshal(line, &st) == nil && st.Type == "PLANNER_RESPONSE" && !isPlannerStepError(st.Status) && len(st.ToolCalls) == 0 && strings.TrimSpace(st.Content) != "" {
 			if ms := parseISOMillis(st.CreatedAt); ms > 0 {
 				replied = ms
 			}
@@ -736,6 +738,9 @@ func matchTranscriptLine(line []byte, needle string) (role, text string, ok bool
 			return "user", u, true
 		}
 	case "PLANNER_RESPONSE":
+		if isPlannerStepError(st.Status) {
+			return "", "", false
+		}
 		raw, _ := nextsuggest.Strip(st.Content)
 		c := strings.TrimSpace(raw)
 		if c != "" && strings.Contains(strings.ToLower(c), needle) {

@@ -17,6 +17,7 @@ var imageMimeByExt = map[string]string{
 	".gif":  "image/gif",
 	".bmp":  "image/bmp",
 	".heic": "image/heic",
+	".heif": "image/heif",
 	".avif": "image/avif",
 	".svg":  "image/svg+xml",
 }

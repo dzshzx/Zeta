@@ -48,6 +48,7 @@ func TestImageFileName(t *testing.T) {
 		{"地址里没有文件名", "https://ex.com", "image/png", stamp + ".png"},
 		{"地址以斜杠结尾", "https://ex.com/img/", "image/png", stamp + ".png"},
 		{"太长", "/tmp/" + strings.Repeat("图", 100) + ".png", "image/heic", strings.Repeat("图", 80) + ".heic"},
+		{"HEIF 保留 heif", "/tmp/photo.bin", "image/heif", "photo.heif"},
 	} {
 		if got := ImageFileName(c.ref, c.mime, at); got != c.want {
 			t.Errorf("%s：%q，要 %q", c.name, got, c.want)
@@ -64,6 +65,8 @@ func TestImageMimeByExt(t *testing.T) {
 		"/a/anim.gif":    "image/gif",
 		"/a/old.bmp":     "image/bmp",
 		"/a/ios.heic":    "image/heic",
+		"/a/ios.heif":    "image/heif",
+		"/a/IOS.HEIF":    "image/heif",
 		"/a/modern.avif": "image/avif",
 		"/a/chart.svg":   "image/svg+xml",
 		"/a/CHART.SVG":   "image/svg+xml",

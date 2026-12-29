@@ -206,7 +206,7 @@ func attachedHeader(line string) (string, bool) {
 	return body, true
 }
 
-var imageSuffixes = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true, ".avif": true}
+var imageSuffixes = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true, ".heif": true, ".avif": true}
 
 // IsImageFile：附件说明 entry 是传到主机上的图片文件（@ 开头的引用路径不算）。
 func IsImageFile(entry string) bool {

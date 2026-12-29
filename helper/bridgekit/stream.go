@@ -74,7 +74,7 @@ func RunBashCommand(parent context.Context, cwd, command string) (inText, outTex
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
 	cmd.Dir = cwd
-	fsutil.SetProcessGroupKill(cmd, time.Second)
+	fsutil.SetDetachedSessionKill(cmd, time.Second)
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf

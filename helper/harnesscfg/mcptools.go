@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -267,6 +268,11 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 const stdioScript = `for e in "${!ZETA_MCP_ENV_@}"; do export "${!e}"; unset "$e"; done
 cd -- "$1" 2>/dev/null || cd; shift; exec "$@"`
 
+const agyNodeStdioScript = `for e in "${!ZETA_MCP_ENV_@}"; do export "${!e}"; unset "$e"; done
+cd -- "$1" 2>/dev/null || cd; shift
+if ! command -v agy-node >/dev/null 2>&1 && command -v node >/dev/null 2>&1; then shift; exec node "$@"; fi
+exec "$@"`
+
 // stdioTools 经登录 shell 起 stdio 服务器（配置里的环境变量另外加上），按行收发 JSON-RPC。
 func (s *Store) stdioTools(ctx context.Context, cfg *object, cwd string, secrets []string) ([]McpTool, error) {
 	command, _ := cfg.str("command")
@@ -284,7 +290,11 @@ func (s *Store) stdioTools(ctx context.Context, cfg *object, cwd string, secrets
 	// npx 之类第一次运行要先下载，给足时间
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	cmd := s.loginCommand(ctx, stdioScript, append([]string{cwd, command}, argStrings(cfg)...), env)
+	script := stdioScript
+	if s.Harness() == harnessdef.Agy && command == "agy-node" {
+		script = agyNodeStdioScript
+	}
+	cmd := s.loginCommand(ctx, script, append([]string{cwd, command}, argStrings(cfg)...), env)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, locales.Err("cfgMcpCantStart")
