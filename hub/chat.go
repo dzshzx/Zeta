@@ -85,8 +85,6 @@ type chatConn struct {
 	phoneDisconnected bool
 	phoneClosed       bool
 	problem           string
-	problemLogMu      sync.Mutex
-	loggedProblem     string
 	ever              bool
 	harnesses         []sessionproto.HarnessInfo
 	reconnMu          sync.Mutex
@@ -1019,25 +1017,14 @@ func sleepContext(ctx context.Context, d time.Duration) bool {
 	}
 }
 
-func (c *chatConn) updateLoggedProblem(why string) bool {
-	c.problemLogMu.Lock()
-	defer c.problemLogMu.Unlock()
-	if c.loggedProblem == why {
-		return false
-	}
-	c.loggedProblem = why
-	return true
-}
-
-func (c *chatConn) handleProblem(h *Hub, why string, ready bool) {
+func (c *chatConn) handleProblem(h *Hub, why string, ready, logDisconnect bool) {
 	if why == "" {
-		c.updateLoggedProblem("")
 		log.Printf("chat info: conn[%s] state=connected ready=%v", c.id, ready)
 		if ready {
 			c.handleConnected(h)
 		}
 	} else {
-		if c.updateLoggedProblem(why) {
+		if logDisconnect {
 			log.Printf("chat: conn[%s] state=disconnected why=%s", c.id, why)
 		}
 		c.phoneInFlight.Store(0)
@@ -1078,6 +1065,7 @@ func (h *Hub) chatConn(id string) *chatConn {
 	h.wireClientEvents(id, c.client)
 	var mu sync.Mutex
 	var pendingConnect bool
+	var loggedProblem string
 	link := h.conn.OpenChat(x,
 		c.received,
 		func(hello hostlink.Hello) {
@@ -1095,8 +1083,10 @@ func (h *Hub) chatConn(id string) *chatConn {
 			} else if why != "" {
 				pendingConnect = false
 			}
+			logDisconnect := why != "" && why != loggedProblem
+			loggedProblem = why
 			mu.Unlock()
-			c.handleProblem(h, why, ready)
+			c.handleProblem(h, why, ready, logDisconnect)
 		})
 	mu.Lock()
 	c.link = link

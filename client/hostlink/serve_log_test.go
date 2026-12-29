@@ -55,6 +55,13 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 	connectedReady := make(chan struct{})
 	dropRemote := make(chan struct{})
 	afterDropFailed := make(chan struct{})
+	signal := func(ch chan struct{}) {
+		select {
+		case <-ch:
+		default:
+			close(ch)
+		}
+	}
 
 	srv := StartServe(ServeOptions{
 		Name:         "sessions:r-test",
@@ -68,19 +75,11 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 			switch {
 			case n <= 4:
 				if n == 4 {
-					select {
-					case <-fourthTried:
-					default:
-						close(fourthTried)
-					}
+					signal(fourthTried)
 				}
 				return nil, errors.New("connection refused")
 			case n == 5:
-				select {
-				case <-reasonChanged:
-				default:
-					close(reasonChanged)
-				}
+				signal(reasonChanged)
 				return nil, errors.New("network unreachable")
 			}
 			select {
@@ -89,11 +88,7 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 				return nil, errors.New("network unreachable")
 			}
 			if !connectedOnce.CompareAndSwap(false, true) {
-				select {
-				case <-afterDropFailed:
-				default:
-					close(afterDropFailed)
-				}
+				signal(afterDropFailed)
 				return nil, errors.New("network unreachable")
 			}
 			inR, inW := io.Pipe()
@@ -119,39 +114,19 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 			}), nil
 		},
 		Hello: func(Hello) {
-			select {
-			case <-connectedReady:
-			default:
-				close(connectedReady)
-			}
+			signal(connectedReady)
 		},
 	})
 	defer func() { _ = srv.Close() }()
 
-	select {
-	case <-fourthTried:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for repeated offline dials")
-	}
-	select {
-	case <-reasonChanged:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for reason-change dial")
-	}
+	waitConnected(t, fourthTried, 3*time.Second, "timed out waiting for repeated offline dials")
+	waitConnected(t, reasonChanged, 3*time.Second, "timed out waiting for reason-change dial")
 
 	close(allowConnect)
-	select {
-	case <-connectedReady:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for connection recovery")
-	}
+	waitConnected(t, connectedReady, 3*time.Second, "timed out waiting for connection recovery")
 
 	close(dropRemote)
-	select {
-	case <-afterDropFailed:
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for post-drop dial")
-	}
+	waitConnected(t, afterDropFailed, 3*time.Second, "timed out waiting for post-drop dial")
 	_ = srv.Close()
 
 	lines := logs.Lines()
