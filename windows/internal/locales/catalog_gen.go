@@ -22945,7 +22945,7 @@ func (msgs Messages) AboutCreditSys() string {
 	return Catalog.Format(msgs.locale, "aboutCreditSys", nil)
 }
 
-// ChatThoughtTokens says "思考 {tokens} tokens"
+// ChatThoughtTokens says "{tokens} tok"
 // in the language the app shows.
 //
 // 思考步骤结束后的独立思考 token 计数。
@@ -22953,7 +22953,7 @@ func ChatThoughtTokens(tokens string) string {
 	return i18n.Say(func(l string) string { return In(l).ChatThoughtTokens(tokens) })
 }
 
-// ChatThoughtTokens says "思考 {tokens} tokens"
+// ChatThoughtTokens says "{tokens} tok"
 // in the language of msgs.
 //
 // 思考步骤结束后的独立思考 token 计数。
@@ -23305,7 +23305,7 @@ func (msgs Messages) ChatThinkingTranslate() string {
 	return Catalog.Format(msgs.locale, "chatThinkingTranslate", nil)
 }
 
-// ChatThinkingTranslating says "翻译中…"
+// ChatThinkingTranslating says "正在翻译…"
 // in the language the app shows.
 //
 // 思考块正在翻译时的轻量状态提示。
@@ -23313,7 +23313,7 @@ func ChatThinkingTranslating() string {
 	return i18n.Say(func(l string) string { return In(l).ChatThinkingTranslating() })
 }
 
-// ChatThinkingTranslating says "翻译中…"
+// ChatThinkingTranslating says "正在翻译…"
 // in the language of msgs.
 //
 // 思考块正在翻译时的轻量状态提示。

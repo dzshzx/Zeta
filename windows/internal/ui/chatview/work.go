@@ -238,6 +238,9 @@ func (ch *Chat) closeStep(s items.Step) {
 			p.Set(false)
 		}
 	}
+	if s.Kind == items.Thinking {
+		ch.pauseThinkingStep(s.ID)
+	}
 }
 
 func timelineHeader(e ui.Element) ui.Element {
@@ -365,47 +368,98 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 	var header ui.Element
 	var fold *ui.CollapsibleParts
 	var open *ui.Signal[bool]
-	switch {
-	case jump:
-		visit := ch.OpenSubagent
-		header = ui.ButtonBase().Label(title).Description(locales.ChatViewSubagentSteps()).Style(widget.PointerCursor())
-		header.OnClick(viewstate.Action(func() { visit(s.ID) }))
-	case expandable:
-		if change != nil {
-			open = ch.editOpen(s.ID)
-		} else {
-			open = ch.flag("step:"+s.ID, false)
-		}
-		fold = ch.workFold(open, row, card)
-		header = fold.Trigger
-	default:
-		header = ui.Row()
-	}
-	if !standalone {
-		timelineHeader(header)
-	} else if fold == nil {
-		workHeader(header)
-	}
-	if path := s.Path; path != "" {
-		header.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathAndNameItems(m, path) })
-	}
-	header.Children(func() {
+	var thinkingView thinkingStepView
+	if s.Kind == items.Thinking && expandable && !jump && change == nil {
 		k := widget.Of()
-		if place != stepNested {
-			color := k.Tertiary
-			if s.Status == items.ToolFailed {
-				color = k.Error
+		open = ch.flag("step:"+s.ID, false)
+		thinkingView = ch.bindThinkingStep(s, open)
+		headerRow := ui.Row().Style(style.Width(style.Fill), style.MinHeight(timelineRow), style.Align(style.Center), style.Gap(2))
+		if card.Valid() {
+			headerRow.Style(style.When(open, style.Position(style.Sticky), style.Top(ch.Top), style.Background(k.Window)))
+		}
+		headerRow.Children(func() {
+			fold = ui.CollapsibleBase(open)
+			trig := fold.Trigger.Style(
+				widget.PointerCursor(),
+				style.MinHeight(timelineRow),
+				style.Gap(10),
+				style.Align(style.Center),
+				style.Shrink(1),
+				style.MinWidth(0),
+				style.Dynamic(func() style.Attr {
+					if thinkingView.hasControl() {
+						return style.Attr{}
+					}
+					return style.Grow(1)
+				}),
+			).FocusRingOffset(-2)
+			if !standalone {
+				widget.Surface{Shape: widget.ShapeControl}.Paint(trig)
 			}
-			stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt, color)
+			trig.OnChange(func() {
+				if !open.Peek() {
+					ch.pauseThinkingStep(s.ID)
+				}
+				if card.Valid() {
+					ch.holdOrScrollWork(card, open.Peek(), row)
+				} else {
+					ch.list.HoldPlace()
+				}
+			})
+			trig.Children(func() {
+				if place != stepNested {
+					stepLeadIcon(iconThinking, s.Running() && !ch.WaitingPrompt, k.Tertiary)
+				}
+				stepLabel(s, title, nil, place, open)
+				ch.statusMark(s)
+				widget.FoldChevron(open.Get, 16)
+			})
+			ch.thinkingTranslateHeaderControl(thinkingView)
+		})
+		header = headerRow
+	} else {
+		switch {
+		case jump:
+			visit := ch.OpenSubagent
+			header = ui.ButtonBase().Label(title).Description(locales.ChatViewSubagentSteps()).Style(widget.PointerCursor())
+			header.OnClick(viewstate.Action(func() { visit(s.ID) }))
+		case expandable:
+			if change != nil {
+				open = ch.editOpen(s.ID)
+			} else {
+				open = ch.flag("step:"+s.ID, false)
+			}
+			fold = ch.workFold(open, row, card)
+			header = fold.Trigger
+		default:
+			header = ui.Row()
 		}
-		stepLabel(s, title, change, place, open)
-		ch.statusMark(s)
-		if jump {
-			ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.PrimaryText), style.NoShrink(true))
-		} else if open != nil {
-			widget.FoldChevron(open.Get, 16)
+		if !standalone {
+			timelineHeader(header)
+		} else if fold == nil {
+			workHeader(header)
 		}
-	})
+		if path := s.Path; path != "" {
+			header.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathAndNameItems(m, path) })
+		}
+		header.Children(func() {
+			k := widget.Of()
+			if place != stepNested {
+				color := k.Tertiary
+				if s.Status == items.ToolFailed {
+					color = k.Error
+				}
+				stepLeadIcon(stepIcon(s), s.Running() && !ch.WaitingPrompt, color)
+			}
+			stepLabel(s, title, change, place, open)
+			ch.statusMark(s)
+			if jump {
+				ui.Icon(iconForward).Style(style.Width(16), style.Height(16), style.TextColor(k.PrimaryText), style.NoShrink(true))
+			} else if open != nil {
+				widget.FoldChevron(open.Get, 16)
+			}
+		})
+	}
 	if standalone || s.Running() {
 		ch.workRunning[row] = header
 	}
@@ -461,7 +515,7 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 			}
 		} else if s.Kind == items.Thinking {
 			panel.Style(style.Gap(4))
-			ch.thinkingStepPanel(s)
+			ch.thinkingStepBody(s, thinkingView)
 		} else {
 			panel.Style(style.Gap(4))
 			ui.DynamicOn(func() string { return ch.stepBody(s, locale) }, func(text string) { ch.stepDetailView(s, text) })
@@ -474,15 +528,23 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 
 func stepLabel(s items.Step, title string, change *changeView, place stepPlace, open *ui.Signal[bool]) {
 	k := widget.Of()
-	if place == stepStandalone && s.Kind == items.Thinking && s.Thinking && open != nil {
-		stepTitleText(func() string {
-			if !open.Get() {
-				if preview := s.LivePreview(); preview != "" {
-					return preview
+	if s.Kind == items.Thinking {
+		if place == stepStandalone && s.Thinking && open != nil {
+			stepTitleText(func() string {
+				if !open.Get() {
+					if preview := s.LivePreview(); preview != "" {
+						return preview
+					}
 				}
-			}
-			return title
-		}).Style(style.Grow(1))
+				return title
+			}).Style(style.MinWidth(0))
+			return
+		}
+		color := k.Secondary
+		if s.Running() {
+			color = k.Text
+		}
+		stepTitleText(title).Style(style.TextColor(color), style.MinWidth(0))
 		return
 	}
 	color := k.Secondary
@@ -518,13 +580,17 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		return lookOf(s, locale).title, true
 	}
 	if s.Kind == items.Thinking {
+		msg := locales.In(locale)
 		switch {
 		case s.Thinking:
-			title = locales.ChatThinking()
+			title = msg.ChatThinking()
 		case s.Seconds != nil:
-			title = locales.ChatThinkingDoneIn(*s.Seconds)
+			title = msg.ChatThinkingDoneIn(*s.Seconds)
 		default:
-			title = locales.ChatThinkingDone()
+			title = msg.ChatThinkingDone()
+		}
+		if !s.Thinking && s.ThoughtTokens > 0 {
+			title += " · " + msg.ChatThoughtTokens(formatCompactTokens(s.ThoughtTokens))
 		}
 		return title, strings.TrimSpace(s.Text) != ""
 	}
@@ -1147,12 +1213,6 @@ func (ch *Chat) stepDetailText(detail string) {
 func (ch *Chat) statusMark(s items.Step) {
 	if s.Running() {
 		ch.runningStepElapsed(&s)
-		return
-	}
-	if s.Kind == items.Thinking {
-		if s.ThoughtTokens > 0 {
-			widget.NumericMeta(locales.ChatThoughtTokens(formatCompactTokens(s.ThoughtTokens)), widget.Of().Secondary)
-		}
 		return
 	}
 	if s.Kind != items.Tool {

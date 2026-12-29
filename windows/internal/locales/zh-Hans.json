@@ -7965,7 +7965,7 @@
   "@aboutCreditSys": {
     "description": "关于页鸣谢里 Go x/sys 的简介。"
   },
-  "chatThoughtTokens": "思考 {tokens} tokens",
+  "chatThoughtTokens": "{tokens} tok",
   "@chatThoughtTokens": {
     "description": "思考步骤结束后的独立思考 token 计数。",
     "placeholders": {
@@ -8080,7 +8080,7 @@
   "@chatThinkingTranslate": {
     "description": "展开的已完成思考块内手动触发翻译的轻量按钮文案。"
   },
-  "chatThinkingTranslating": "翻译中…",
+  "chatThinkingTranslating": "正在翻译…",
   "@chatThinkingTranslating": {
     "description": "思考块正在翻译时的轻量状态提示。"
   },

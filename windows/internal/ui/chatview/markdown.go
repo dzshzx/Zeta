@@ -16,6 +16,8 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+const thinkingSegmentGap float32 = 8
+
 func styleMarkdown(answer, thinking *markdown.Theme) {
 	k := widget.Of()
 	*answer = widget.MarkdownBaseTheme(widget.SizeBodyM)
@@ -26,9 +28,12 @@ func styleMarkdown(answer, thinking *markdown.Theme) {
 		return
 	}
 	*thinking = widget.MarkdownBaseTheme(widget.SizeBodyM)
+	thinking.LineHeight = 21.0 / widget.SizeBodyM
+	thinking.BlockSpacing = thinkingSegmentGap / widget.SizeBodyM
 	thinking.Text, thinking.Strong = k.Secondary, k.Secondary
 	for i := range thinking.Headings {
-		thinking.Headings[i].Weight = widget.WeightMarkdownHeading
+		h := &thinking.Headings[i]
+		h.Size, h.Weight, h.Top, h.Bottom = 1, widget.WeightMarkdownHeading, 0.6, 0.3
 	}
 }
 

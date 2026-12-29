@@ -689,6 +689,18 @@ func (ch *Chat) ensureThinkingStepStateLocked(stepID string, key thinkingStepCfg
 	return st, false
 }
 
+func (ch *Chat) pauseThinkingStep(stepID string) {
+	if ch == nil || stepID == "" {
+		return
+	}
+	ch.translateMu.Lock()
+	if st := ch.thinkingSteps[stepID]; st != nil {
+		clear(st.manualQueue)
+		st.continueAll = false
+	}
+	ch.translateMu.Unlock()
+}
+
 // CancelThinkingTranslations 取消当前会话所有在途思考块翻译等待，并清空待派发段队列（切换会话或关闭窗口时调用）。
 func (ch *Chat) CancelThinkingTranslations() {
 	if ch == nil {
@@ -984,7 +996,17 @@ func (ch *Chat) resolveThinkingSegments(c *ui.Context, s items.Step, running boo
 	}
 }
 
-func (ch *Chat) thinkingStepPanel(s items.Step) {
+type thinkingStepView struct {
+	showOrig *ui.Signal[bool]
+	resolved *ui.Memo[*thinkingStepResolved]
+	trigger  func(thinkingTranslateBarAction)
+}
+
+func (tv thinkingStepView) hasControl() bool {
+	return tv.resolved != nil && tv.resolved.Get().showBar
+}
+
+func (ch *Chat) bindThinkingStep(s items.Step, open *ui.Signal[bool]) thinkingStepView {
 	c := ui.Current()
 	window := viewstate.Changes()
 	showOrig := ch.thinkingOriginalFlag(s.ID)
@@ -994,16 +1016,6 @@ func (ch *Chat) thinkingStepPanel(s items.Step) {
 		cfg     ThinkingTranslateConfig
 		rev     uint64
 		hasCall bool
-	}
-	type barKey struct {
-		showBar  bool
-		action   thinkingTranslateBarAction
-		showOrig bool
-		locale   string
-	}
-	type segRenderKey struct {
-		display string
-		blank   bool
 	}
 	input := ui.NewMemo(func() translateInput {
 		window()
@@ -1015,46 +1027,80 @@ func (ch *Chat) thinkingStepPanel(s items.Step) {
 		}
 	})
 	resolved := ui.NewMemo(func() *thinkingStepResolved {
+		if open != nil && !open.Get() {
+			return &thinkingStepResolved{}
+		}
 		in := input.Get()
 		res := ch.resolveThinkingSegments(c, s, running, in.cfg, in.locale, in.hasCall)
 		return &res
 	})
+	return thinkingStepView{
+		showOrig: showOrig,
+		resolved: resolved,
+		trigger: func(act thinkingTranslateBarAction) {
+			ch.triggerThinkingAction(c, s, running, act)
+		},
+	}
+}
+
+func (ch *Chat) thinkingTranslateHeaderControl(tv thinkingStepView) {
+	if tv.resolved == nil {
+		return
+	}
+	type barKey struct {
+		showBar  bool
+		action   thinkingTranslateBarAction
+		showOrig bool
+		locale   string
+	}
 	ui.DynamicOn(func() barKey {
-		res := resolved.Get()
+		res := tv.resolved.Get()
+		if !res.showBar {
+			return barKey{}
+		}
 		return barKey{
-			showBar:  res.showBar,
+			showBar:  true,
 			action:   res.action,
-			showOrig: showOrig.Get(),
+			showOrig: tv.showOrig.Get(),
 			locale:   res.locale,
 		}
 	}, func(bk barKey) {
 		if !bk.showBar {
 			return
 		}
-		ch.thinkingTranslateBar(bk.action, bk.showOrig, showOrig, func(act thinkingTranslateBarAction) {
-			ch.triggerThinkingAction(c, s, running, act)
-		})
+		ch.thinkingTranslateControl(bk.action, bk.showOrig, tv.showOrig, tv.trigger)
 	})
+}
+
+func (ch *Chat) thinkingStepBody(s items.Step, tv thinkingStepView) {
+	if tv.resolved == nil {
+		ch.stepDetailView(s, s.Text)
+		return
+	}
+	type segRenderKey struct {
+		display string
+		blank   bool
+	}
 	ui.DynamicOn(func() int {
-		return len(resolved.Get().segs)
+		return len(tv.resolved.Get().segs)
 	}, func(n int) {
 		if n == 0 {
 			ch.stepDetailView(s, s.Text)
 			return
 		}
 		ch.SelectableContent(func() ui.Element {
-			port := ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Selectable().CopyData(markdown.CopyData)
+			port := ui.Column().Style(style.Width(style.Fill), style.Gap(thinkingSegmentGap)).Selectable().CopyData(markdown.CopyData)
 			port.Children(func() {
 				for i := range n {
 					idx := i
 					ui.DynamicOn(func() segRenderKey {
-						res := resolved.Get()
+						res := tv.resolved.Get()
 						if idx >= len(res.segs) {
 							return segRenderKey{blank: true}
 						}
 						seg := res.segs[idx]
 						display := seg.text
-						if !seg.passthrough && !seg.open && !showOrig.Get() && seg.state == ThinkingTranslateTranslated && seg.translation != "" {
+						if !seg.passthrough && !seg.open && !tv.showOrig.Get() && seg.state == ThinkingTranslateTranslated && seg.translation != "" {
 							display = seg.translation
 						}
 						return segRenderKey{
@@ -1076,55 +1122,72 @@ func (ch *Chat) thinkingStepPanel(s items.Step) {
 	})
 }
 
-func (ch *Chat) thinkingTranslateBar(action thinkingTranslateBarAction, showOrig bool, showOrigSig *ui.Signal[bool], triggerAction func(thinkingTranslateBarAction)) {
+// thinkingTranslateControl 画紧邻思考块标题折角右侧的独立翻译控件（对齐手机端 ThinkingTranslateControl）：
+// 外层透明命中区铺满步骤标题行高（不撑高时间轴且与左侧折叠热区隔离），无底色或边框包裹，
+// 可点态与加载态保持统一水平留白，仅以字重和中性灰度层次轻量区分。
+func (ch *Chat) thinkingTranslateControl(action thinkingTranslateBarAction, showOrig bool, showOrigSig *ui.Signal[bool], triggerAction func(thinkingTranslateBarAction)) {
 	k := widget.Of()
-	ui.Row().Key("thinking-translate-bar").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6)).Children(func() {
-		switch action {
-		case thinkingBarPending:
-			widget.Spinner().Style(style.Width(widget.SpinnerXS), style.Height(widget.SpinnerXS))
-			ui.Text(locales.ChatThinkingTranslating()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
-		case thinkingBarRetry:
-			widget.MutedTextButton(locales.CommonRetry()).Key("thinking-translate-retry").
-				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
-				OnClick(func() {
-					triggerAction(thinkingBarRetry)
-					if ch.list != nil {
-						ch.list.HoldPlace()
-					}
-				})
-		case thinkingBarContinue:
-			widget.MutedTextButton(locales.ChatThinkingContinueTranslate()).Key("thinking-translate-continue").
-				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
-				OnClick(func() {
-					triggerAction(thinkingBarContinue)
-					if ch.list != nil {
-						ch.list.HoldPlace()
-					}
-				})
-		case thinkingBarToggle:
-			label := locales.ChatThinkingShowOriginal()
-			nextOrig := true
-			if showOrig {
-				label = locales.ChatThinkingShowTranslation()
-				nextOrig = false
-			}
-			widget.MutedTextButton(label).Key("thinking-translate-toggle").
-				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
-				OnClick(func() {
-					showOrigSig.Set(nextOrig)
-					if ch.list != nil {
-						ch.list.HoldPlace()
-					}
-				})
-		case thinkingBarTranslate:
-			widget.MutedTextButton(locales.ChatThinkingTranslate()).Key("thinking-translate-trigger").
-				Style(style.Margin(0, 0, 0, -widget.TextButtonPadX)).
-				OnClick(func() {
-					triggerAction(thinkingBarTranslate)
-					if ch.list != nil {
-						ch.list.HoldPlace()
-					}
-				})
+	if action == thinkingBarPending {
+		label := locales.ChatThinkingTranslating()
+		ui.Row().Key("thinking-translate-pending").Role(ui.RoleStatus).Label(label).
+			Style(style.MinHeight(timelineRow), style.Padding(0, 8), style.Align(style.Center), style.NoShrink(true)).
+			Children(func() {
+				ui.Text(label).
+					Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true)).
+					Unselectable()
+			})
+		return
+	}
+	var key, label string
+	var onClick func()
+	switch action {
+	case thinkingBarRetry:
+		key = "thinking-translate-retry"
+		label = locales.CommonRetry()
+		onClick = func() { triggerAction(thinkingBarRetry) }
+	case thinkingBarContinue:
+		key = "thinking-translate-continue"
+		label = locales.ChatThinkingContinueTranslate()
+		onClick = func() { triggerAction(thinkingBarContinue) }
+	case thinkingBarToggle:
+		key = "thinking-translate-toggle"
+		label = locales.ChatThinkingShowOriginal()
+		nextOrig := true
+		if showOrig {
+			label = locales.ChatThinkingShowTranslation()
+			nextOrig = false
 		}
+		onClick = func() { showOrigSig.Set(nextOrig) }
+	case thinkingBarTranslate:
+		key = "thinking-translate-trigger"
+		label = locales.ChatThinkingTranslate()
+		onClick = func() { triggerAction(thinkingBarTranslate) }
+	default:
+		return
+	}
+	b := ui.ButtonBase().Key(key).Label(label).
+		Style(
+			style.MinHeight(timelineRow),
+			style.Padding(0, 8),
+			style.Justify(style.Center),
+			style.Align(style.Center),
+			style.NoShrink(true),
+			style.TextColor(k.Secondary),
+			style.Hover(style.TextColor(k.Text)),
+			style.Disabled(style.TextColor(k.Tertiary)),
+		).FocusRingOffset(-2).
+		OnClick(func() {
+			onClick()
+			if ch.list != nil {
+				ch.list.HoldPlace()
+			}
+		})
+	widget.Surface{Shape: widget.ShapeControl}.PaintInteractive(b)
+	b.Children(func() {
+		ui.Text(label).Style(
+			style.FontSize(widget.SizeBodyXS),
+			style.FontWeight(style.Weight(widget.WeightLabel)),
+			style.SingleLine(true),
+		)
 	})
 }

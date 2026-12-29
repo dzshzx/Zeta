@@ -3,6 +3,7 @@ package chatview
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
+	"github.com/egoist/mygo/ui"
 )
 
 type uiTesterFrame interface {
@@ -1401,7 +1403,7 @@ func TestThinkingTranslatePartialFailureRetryOnlyFailedAndButtonPriority(t *test
 		return false
 	}
 
-	// 1. 在途态：仅显示「翻译中…」，绝不同时出现重试/继续翻译/原文/翻译按钮。
+	// 1. 在途态：仅显示「正在翻译…」，绝不同时出现重试/继续翻译/原文/翻译按钮。
 	uitest.Click(t, tt, locales.ChatThinkingDoneIn(9))
 	<-started
 	tt.Frame()
@@ -1410,7 +1412,7 @@ func TestThinkingTranslatePartialFailureRetryOnlyFailedAndButtonPriority(t *test
 		hasExactText(locales.ChatThinkingContinueTranslate()) ||
 		hasExactText(locales.ChatThinkingShowOriginal()) ||
 		hasExactText(locales.ChatThinkingTranslate()) {
-		t.Fatalf("在途态应严格仅显示「翻译中…」：%q", tt.Texts())
+		t.Fatalf("在途态应严格仅显示「正在翻译…」：%q", tt.Texts())
 	}
 
 	// 2. 放行 gate：前 15 段完成（seg1 失败、其余成功），第 16 段超预算。
@@ -1530,5 +1532,343 @@ func TestThinkingTranslateHistoricalInterruptedShowsContinueAndFinishesRemaining
 	defer mu.Unlock()
 	if calls[seg0[:24]] != 1 || calls[seg1[:24]] != 1 || calls[seg2[:24]] != 1 || calls[seg3[:24]] != 1 {
 		t.Fatalf("每段应恰好请求 1 次（不重翻缓存段）：calls=%+v", calls)
+	}
+}
+
+func TestThinkingTranslateControlInlineInHeaderAndHiddenWhenCollapsed(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-inline",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	const translatedBody = "同行内嵌布局译文内容。"
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(ctx context.Context, _, _ string, _ bool) (ThinkingTranslateResult, error) {
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return ThinkingTranslateResult{}, ctx.Err()
+		case <-release:
+			return ThinkingTranslateResult{
+				Status:      ThinkingTranslateStatusTranslated,
+				Translation: translatedBody,
+			}, nil
+		}
+	}
+
+	sec := 4
+	const rawBody = "Inspect fold header geometry for inline translation toggle."
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-inline",
+		Steps: []items.Step{{
+			Kind:    items.Thinking,
+			ID:      "th-inline",
+			Live:    true,
+			Seconds: &sec,
+			Text:    rawBody,
+		}},
+	}})
+	tt := newTester(t, ch, 800, 600, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	// 1. 折叠态不渲染任何翻译控件，且整行右侧空白仍属折叠触发区，点击即可展开。
+	for _, hidden := range []string{
+		locales.ChatThinkingTranslating(),
+		locales.ChatThinkingShowOriginal(),
+		locales.ChatThinkingShowTranslation(),
+		locales.ChatThinkingTranslate(),
+	} {
+		if tt.HasText(hidden) {
+			t.Fatalf("折叠态不应露出翻译控件 %q：%q", hidden, tt.Texts())
+		}
+	}
+	headerText := locales.ChatThinkingDoneIn(4)
+	collapsedTitle, ok := tt.Find(headerText)
+	if !ok {
+		t.Fatalf("找不到思考标题：%q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: 520, Y: collapsedTitle.Y + collapsedTitle.H/2})
+	<-started
+	tt.Frame()
+
+	// 2. 在途态：「正在翻译…」与思考标题同行紧邻折角右侧，不再掉到标题下方的独立行。
+	titleRect, ok := tt.Find(headerText)
+	if !ok {
+		t.Fatalf("展开后找不到思考标题：%q", tt.Texts())
+	}
+	pendingRect, ok := tt.Find(locales.ChatThinkingTranslating())
+	if !ok {
+		t.Fatalf("在途态缺少「%s」：%q", locales.ChatThinkingTranslating(), tt.Texts())
+	}
+	if !(pendingRect.Y < titleRect.Y+titleRect.H && titleRect.Y < pendingRect.Y+pendingRect.H) {
+		t.Fatalf("加载态文案应与思考标题同行：title=%v pending=%v", titleRect, pendingRect)
+	}
+	if abs((pendingRect.Y+pendingRect.H/2)-(titleRect.Y+titleRect.H/2)) > 1.5 {
+		t.Fatalf("加载态文案中线未对齐思考标题：title=%v pending=%v", titleRect, pendingRect)
+	}
+	if pendingRect.X < titleRect.X+titleRect.W || pendingRect.X-(titleRect.X+titleRect.W) > 48 {
+		t.Fatalf("加载态文案应紧邻标题折角右侧（而非推到远右端）：title=%v pending=%v", titleRect, pendingRect)
+	}
+
+	// 3. 翻译完成：「原文」保持同一水平左缘（零横跳），正文紧接标题行下方且左缘对齐标题文字。
+	close(release)
+	waitCond(t, tt, func() bool { return tt.HasText(translatedBody) }, "译文未渲染")
+	origRect, ok := tt.Find(locales.ChatThinkingShowOriginal())
+	if !ok {
+		t.Fatalf("完成后缺少「原文」按钮：%q", tt.Texts())
+	}
+	bodyRect, ok := tt.Find(translatedBody)
+	if !ok {
+		t.Fatalf("找不到译文正文：%q", tt.Texts())
+	}
+	if !(origRect.Y < titleRect.Y+titleRect.H && titleRect.Y < origRect.Y+origRect.H) {
+		t.Fatalf("「原文」按钮应与思考标题同行：title=%v orig=%v", titleRect, origRect)
+	}
+	if abs(origRect.X-pendingRect.X) > 0.5 {
+		t.Fatalf("加载态切到可点态左缘发生横跳：pending.X=%v orig.X=%v", pendingRect.X, origRect.X)
+	}
+	if bodyRect.Y < titleRect.Y+titleRect.H {
+		t.Fatalf("思考正文应直接位于标题行下方：title=%v body=%v", titleRect, bodyRect)
+	}
+	if abs(bodyRect.X-titleRect.X) > 0.5 {
+		t.Fatalf("思考正文左缘 %v 未对齐标题文字左缘 %v", bodyRect.X, titleRect.X)
+	}
+
+	// 4. 点击「原文」仅切换原文/译文而不误收起；点击按钮右侧空白亦不误收起；点击左侧标题正常收起并隐藏控件。
+	uitest.Click(t, tt, locales.ChatThinkingShowOriginal())
+	tt.Frame()
+	if !ch.open["step:th-inline"].Peek() || !tt.HasText(rawBody) || !tt.HasText(locales.ChatThinkingShowTranslation()) {
+		t.Fatalf("点击「原文」不应误收起思考块：%q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: 620, Y: titleRect.Y + titleRect.H/2})
+	tt.Frame()
+	if !ch.open["step:th-inline"].Peek() {
+		t.Fatal("展开态点击翻译控件右侧空白不应误收起思考块")
+	}
+	uitest.Click(t, tt, headerText)
+	tt.Frame()
+	if ch.open["step:th-inline"].Peek() || tt.HasText(locales.ChatThinkingShowOriginal()) || tt.HasText(locales.ChatThinkingShowTranslation()) {
+		t.Fatalf("点击左侧标题收起后应隐藏译文切换控件：%q", tt.Texts())
+	}
+}
+
+func TestThinkingTranslateLongEnglishHeaderWithTokensKeepsControlVisible(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-narrow-en",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(_ context.Context, _, _ string, _ bool) (ThinkingTranslateResult, error) {
+		return ThinkingTranslateResult{
+			Status:      ThinkingTranslateStatusTranslated,
+			Translation: "Translated long header thinking block.",
+		}, nil
+	}
+
+	sec := 14
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-narrow-en",
+		Steps: []items.Step{{
+			Kind:          items.Thinking,
+			ID:            "th-narrow-en",
+			Live:          true,
+			Seconds:       &sec,
+			ThoughtTokens: 2400,
+			Text:          "Original long English reasoning text.",
+		}},
+	}})
+	// 352 DIP 是分栏模式下聊天区的最小保留宽度（见 docs/desktop.md）。
+	const paneWidth = 352
+	tt := newTester(t, ch, paneWidth, 600, false)
+	tt.SetLocale("en")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	titleText := locales.In("en").ChatThinkingDoneIn(14) + " · " + locales.In("en").ChatThoughtTokens("2.4k")
+	uitest.Click(t, tt, titleText)
+	waitCond(t, tt, func() bool { return tt.HasText("Translated long header thinking block.") }, "英文长标题下未完成自动翻译")
+
+	// 切换到原文以展示更长的 "Translation" 按钮文案，核对窄分栏下不裁切且同行可点。
+	uitest.Click(t, tt, locales.In("en").ChatThinkingShowOriginal())
+	tt.Frame()
+	toggleBtn, ok := tt.AccessNamed(locales.In("en").ChatThinkingShowTranslation())
+	if !ok {
+		t.Fatalf("找不到 Translation 按钮：%q", tt.Texts())
+	}
+	if toggleBtn.Bounds.W <= 0 || toggleBtn.Bounds.X+toggleBtn.Bounds.W > paneWidth {
+		t.Fatalf("窄分栏英文长标题下 Translation 按钮被挤出可视区：bounds=%+v paneWidth=%d", toggleBtn.Bounds, paneWidth)
+	}
+	uitest.Click(t, tt, locales.In("en").ChatThinkingShowTranslation())
+	tt.Frame()
+	if !tt.HasText("Translated long header thinking block.") {
+		t.Fatalf("窄分栏下点击 Translation 未切回译文：%q", tt.Texts())
+	}
+}
+
+func TestThinkingTranslateStickyHeaderToggleAndUniformSegmentSpacing(t *testing.T) {
+	ch := New()
+	ch.Top = 44
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-sticky",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	const (
+		trSeg0  = "第一段已闭合译文：纵观各个模块可以发现整体架构具有连贯性。"
+		trParaA = "第二段首句译文：在多传感器对数几率向量上拟合先验平衡校准。"
+		trParaB = "第二段次句译文：直接在训练分割上拟合单调一维似然比校准器。"
+	)
+	seg0 := makeProseParagraph("seg0-long", 220)
+	seg1 := "Paragraph A short.\n\nParagraph B short."
+	tailFiller := strings.Repeat("\n\nFiller paragraph line for scrolling deep below sticky header. ", 24)
+
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(_ context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		switch {
+		case strings.HasPrefix(text, "Thinking paragraph seg0-long"):
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: trSeg0}, nil
+		case strings.HasPrefix(text, "Paragraph A short."):
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: trParaA + "\n\n" + trParaB + tailFiller}, nil
+		default:
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "译：" + text}, nil
+		}
+	}
+
+	sec := 12
+	ch.SetItems([]items.Item{
+		{
+			Kind: items.Work,
+			ID:   "w-sticky",
+			Steps: []items.Step{{
+				Kind:    items.Thinking,
+				ID:      "th-sticky",
+				Live:    true,
+				Seconds: &sec,
+				Text:    seg0 + "\n\n" + seg1,
+			}},
+		},
+		{Kind: items.Answer, ID: "a-after", Text: "后续回答。"},
+	})
+	tt := newTester(t, ch, 760, 420, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	headerText := locales.ChatThinkingDoneIn(12)
+	uitest.Click(t, tt, headerText)
+	waitCond(t, tt, func() bool { return tt.HasText(trSeg0) && tt.HasText(trParaB) }, "多段译文未就绪")
+
+	// 1. 核对跨段间距（seg0 -> paraA）与同段内段落间距（paraA -> paraB）一致，无分段拼缝。
+	r0, ok0 := tt.Find(trSeg0)
+	rA, okA := tt.Find(trParaA)
+	rB, okB := tt.Find(trParaB)
+	if !ok0 || !okA || !okB {
+		t.Fatalf("未找到分段译文段落：ok0=%v okA=%v okB=%v texts=%q", ok0, okA, okB, tt.Texts())
+	}
+	interSegGap := rA.Y - (r0.Y + r0.H)
+	intraSegGap := rB.Y - (rA.Y + rA.H)
+	if abs(interSegGap-intraSegGap) > 1.0 {
+		t.Fatalf("跨段间距 %v 与段内段落间距 %v 不一致", interSegGap, intraSegGap)
+	}
+
+	// 2. 向下滚动长思考块后，标题行与内联「原文」按钮一同吸顶停在 ch.Top，点击吸顶「原文」可在原位切回原文。
+	tt.Scroll(ui.Point{X: 350, Y: 240}, 0, 220)
+	tt.Frame()
+	stickyTitle, okT := tt.Find(headerText)
+	stickyToggle, okBtn := tt.Find(locales.ChatThinkingShowOriginal())
+	if !okT || !okBtn {
+		t.Fatalf("滚动后吸顶标题或内联翻译按钮丢失：okT=%v okBtn=%v", okT, okBtn)
+	}
+	if stickyTitle.Y < ch.Top || stickyTitle.Y > ch.Top+20 || stickyToggle.Y < ch.Top || stickyToggle.Y > ch.Top+20 {
+		t.Fatalf("吸顶标题与内联按钮未停留在 ch.Top(%v) 附近：title=%v toggle=%v", ch.Top, stickyTitle, stickyToggle)
+	}
+	tt.ClickAt(stickyToggle.Center())
+	tt.Frame()
+	if !ch.open["step:th-sticky"].Peek() || !tt.HasText(locales.ChatThinkingShowTranslation()) {
+		t.Fatalf("点击吸顶「原文」按钮应切换至原文且保持展开：%q", tt.Texts())
+	}
+}
+
+func TestThinkingTranslateCollapseStopsUnlaunchedManualQueue(t *testing.T) {
+	ch := New()
+	cfg := ThinkingTranslateConfig{
+		Backend: "dev-collapse-stop",
+		Enabled: true,
+		BaseURL: "https://api.example.com/v1",
+		Model:   "gpt-4o-mini",
+		KeyRev:  1,
+	}
+	var totalCalls atomic.Int32
+	gate := make(chan struct{})
+	started := make(chan struct{}, 8)
+	ch.ThinkingTranslateConfig = func() ThinkingTranslateConfig { return cfg }
+	ch.TranslateThinking = func(ctx context.Context, text, _ string, _ bool) (ThinkingTranslateResult, error) {
+		totalCalls.Add(1)
+		started <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return ThinkingTranslateResult{}, ctx.Err()
+		case <-gate:
+			return ThinkingTranslateResult{Status: ThinkingTranslateStatusTranslated, Translation: "M:" + text[:20]}, nil
+		}
+	}
+
+	fence := "```txt\nsep\n```"
+	body := makeProseParagraph("m0", 200) + "\n\n" + fence + "\n\n" +
+		makeProseParagraph("m1", 200) + "\n\n" + fence + "\n\n" +
+		makeProseParagraph("m2", 200) + "\n\n" + fence + "\n\n" +
+		makeProseParagraph("m3", 200)
+	sec := 5
+	ch.SetItems([]items.Item{{
+		Kind: items.Work,
+		ID:   "w-collapse-stop",
+		Steps: []items.Step{{
+			Kind:    items.Thinking,
+			ID:      "th-collapse-stop",
+			Live:    false,
+			Seconds: &sec,
+			Text:    body,
+		}},
+	}})
+	tt := newTester(t, ch, 800, 700, false)
+	tt.SetLocale("zh-Hans")
+	t.Cleanup(func() { tt.SetLocale("") })
+	tt.Frame()
+
+	headerText := locales.ChatThinkingDoneIn(5)
+	uitest.Click(t, tt, headerText)
+	tt.Frame()
+	uitest.Click(t, tt, locales.ChatThinkingTranslate())
+	<-started
+	<-started
+	if got := totalCalls.Load(); got != 2 {
+		t.Fatalf("手动翻译首批应并发启动 2 段，实际 %d", got)
+	}
+
+	// 收起思考块后放行首批请求：未派发的后 2 段队列必须停止派发。
+	uitest.Click(t, tt, headerText)
+	tt.Frame()
+	close(gate)
+	ch.thinkingTranslateStore().WaitPending()
+	tester.Refresh(tt)
+	time.Sleep(30 * time.Millisecond)
+	tt.Frame()
+	if got := totalCalls.Load(); got != 2 {
+		t.Fatalf("收起思考块后不应继续派发未启动的后续段队列，实际总调用 %d", got)
 	}
 }

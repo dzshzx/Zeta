@@ -1414,7 +1414,7 @@
   "chatCompactionUnavailable": "No readable plaintext summary was recorded for this compaction (legacy record without anchor or encrypted summary)",
   "chatCompactionLoadFailed": "Failed to load compaction summary",
   "aboutCreditSys": "Syscalls and Windows file locks (BSD-3-Clause)",
-  "chatThoughtTokens": "{tokens} thought tokens",
+  "chatThoughtTokens": "{tokens} tok",
   "composerThoughtTokens": "Thinking",
   "usageTurnThought": "Thinking {tokens}",
   "usageStopReason": "Stop reason",
