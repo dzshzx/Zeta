@@ -7,7 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -440,16 +443,30 @@ class Pr09MarkdownDiffUiTest : ComposeUiTest() {
     }
 
     @Test
-    fun multiFileDiffPageSwitchesTabsAndNavigatesPrevNextFile() {
+    fun multiFileDiffPageSwitchesTabsAndPreservesScrollAcrossSwitch() {
+        val alphaHunks =
+            (0 until 3).map { h ->
+                DiffHunk(
+                    (1..20).map { i ->
+                        val lineNo = h * 40 + i
+                        if (i == 1)
+                            DiffLine(DiffKind.Added, "val alphaHunk$h = $lineNo", newLine = lineNo)
+                        else
+                            DiffLine(
+                                DiffKind.Context,
+                                "val alphaPad_${h}_$i = $i",
+                                oldLine = lineNo,
+                                newLine = lineNo,
+                            )
+                    },
+                )
+            }
         val diff1 =
             FileDiff(
                 created = false,
                 path = "src/Alpha.kt",
                 numbered = true,
-                hunks =
-                    listOf(
-                        DiffHunk(listOf(DiffLine(DiffKind.Added, "val alpha = 1", newLine = 1))),
-                    ),
+                hunks = alphaHunks,
             )
         val diff2 =
             FileDiff(
@@ -468,13 +485,51 @@ class Pr09MarkdownDiffUiTest : ComposeUiTest() {
             }
         }
         compose.waitForIdle()
-        compose.onNodeWithText("val alpha = 1", substring = true).assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatDiffNextFile()).performClick()
+        compose.onNodeWithText("val alphaHunk0", substring = true).assertIsDisplayed()
+        compose.onNodeWithTag("diff_hunk_pos").assertIsDisplayed()
+        // 跳转到第 2 处改动，记录底栏当前显示的 hunk 进度文案
+        compose.onNodeWithTag("diff_next_hunk").performClick()
+        compose.waitForIdle()
+        val posBeforeSwitch =
+            compose
+                .onNodeWithTag("diff_hunk_pos")
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.Text)
+                ?.joinToString("")
+                .orEmpty()
+        assertFalse("点击下一处后进度应离开 1 / 3，实际为 $posBeforeSwitch", posBeforeSwitch == "1 / 3")
+
+        // 切到只有 1 处改动的 Beta.kt：顶部标签切换生效，底部三槽位保持显示且按钮置灰
+        compose.onNodeWithTag("diff_file_tab_1").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("val beta = 2", substring = true).assertIsDisplayed()
-        compose.onNodeWithText(Strings.chatDiffPrevFile()).performClick()
+        compose.onNodeWithTag("diff_jump_bar").assertIsDisplayed()
+        compose.onNodeWithTag("diff_prev_hunk").assertIsNotEnabled()
+        compose.onNodeWithTag("diff_next_hunk").assertIsNotEnabled()
+        assertEquals(
+            "1 / 1",
+            compose
+                .onNodeWithTag("diff_hunk_pos")
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.Text)
+                ?.joinToString("")
+                .orEmpty(),
+        )
+
+        // 切回 Alpha.kt：滚动位置与 hunk 进度应保持不重置
+        compose.onNodeWithTag("diff_file_tab_0").performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("val alpha = 1", substring = true).assertIsDisplayed()
+        val posAfterSwitch =
+            compose
+                .onNodeWithTag("diff_hunk_pos")
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.Text)
+                ?.joinToString("")
+                .orEmpty()
+        assertEquals("切回原文件后 hunk 进度应保持不变", posBeforeSwitch, posAfterSwitch)
     }
 
     @Test

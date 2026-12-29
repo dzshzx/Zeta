@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,11 +12,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -35,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -45,7 +47,9 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
@@ -78,11 +82,15 @@ internal fun collectWorkItemDiffs(steps: List<WorkStep>): List<FileDiff> {
     return out
 }
 
-/** 工作组或编辑步骤内存在 2 个及以上文件改动时的单一聚合入口条，点击进入 [MultiFileDiffPage]。 */
+/**
+ * 工作组或编辑步骤内存在 2 个及以上文件改动时的单一聚合入口条，点击进入 [MultiFileDiffPage]。 当紧邻下方就是同一个编辑步骤时，可传 `showCounts = false`
+ * 避免重复显示相同的增删总数。
+ */
 @Composable
 internal fun MultiFileDiffSummaryRow(
     diffs: List<FileDiff>,
     modifier: Modifier = Modifier,
+    showCounts: Boolean = true,
 ) {
     if (diffs.size < 2) return
     val host = LocalFilePreviewHost.current ?: return
@@ -93,11 +101,12 @@ internal fun MultiFileDiffSummaryRow(
         modifier =
             modifier
                 .fillMaxWidth()
+                .testTag("diff_multi_summary")
                 .pageBlock()
                 .clickable(role = Role.Button) {
                     host.openMultiDiff = MultiFileDiffTarget(diffs = diffs, initialIndex = 0)
                 }
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -106,7 +115,7 @@ internal fun MultiFileDiffSummaryRow(
             modifier = Modifier.size(16.dp),
             tint = colors.primary,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         Text(
             text = Strings.chatViewAllDiffs(diffs.size),
             style = MiuixTheme.textStyles.footnote1,
@@ -116,8 +125,10 @@ internal fun MultiFileDiffSummaryRow(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        ChangeCounts(totalAdded, totalRemoved, Modifier.padding(start = 8.dp))
-        Spacer(Modifier.width(4.dp))
+        if (showCounts) {
+            ChangeCounts(totalAdded, totalRemoved, Modifier.padding(start = ZetaSpacing.Sm))
+        }
+        Spacer(Modifier.width(ZetaSpacing.Xs))
         Icon(
             imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
@@ -127,11 +138,27 @@ internal fun MultiFileDiffSummaryRow(
     }
 }
 
+/** 将目标标签项平滑滚动到横向列表视口中央，避免被贴到左右边界裁切。 */
+private suspend fun LazyListState.animateCenterItem(index: Int) {
+    var item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (item == null) {
+        animateScrollToItem(index)
+        item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return
+    }
+    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+    val itemCenter = item.offset + item.size / 2
+    val delta = (itemCenter - viewportCenter).toFloat()
+    if (delta != 0f) {
+        animateScrollBy(delta)
+    }
+}
+
 /**
  * 多文件聚合 Diff 审查页：
- * - 顶部横向文件切换条（`LazyRow`，`contentType = "diff_file_tab"`，显示文件名与 `+A −D`）；
- * - 主体复用 [DiffPageBody]（完整语法着色 + 词级行内 Diff + `wrapLines` 续行缩进 + 固定行号槽 + 可展开 `HunkGap`）；
- * - 底部 [DiffJumpBar] 同时提供 hunk 跳转与上/下一文件切换。
+ * - 顶部保留批次级汇总标题与总增删数，不与下方高亮标签复读；
+ * - 顶部横向文件切换条负责文件级切换（`LazyRow` 留有左右安全边距，切换时自动滚至视口中央）；
+ * - 每个文件独立保留自己的 `LazyListState` 滚动位置与改动处进度；
+ * - 底部停靠固定三槽位实底 [DiffJumpBar]，高度与按钮横向位置不随文件改动处数量跳变。
  */
 @Composable
 internal fun MultiFileDiffPage(
@@ -146,6 +173,8 @@ internal fun MultiFileDiffPage(
     val wrap = rememberWrapLines()
     val setWrap = rememberSetWrapLines()
     val diffKeys = remember(diffs) { diffs.map { it.path } }
+    val totalAdded = remember(diffs) { diffs.sumOf { it.added } }
+    val totalRemoved = remember(diffs) { diffs.sumOf { it.removed } }
     var selectedIndex by
         rememberSaveable(diffKeys, target.initialIndex) {
             mutableIntStateOf(target.initialIndex.coerceIn(0, diffs.lastIndex))
@@ -160,24 +189,17 @@ internal fun MultiFileDiffPage(
         )
     val rendered = rememberRenderedDiffPage(currentDiff, page, expander)
     val activeStarts = rendered.hunkStarts
-    val listState = rememberLazyListState()
+    val listStates = remember(diffKeys) { List(diffs.size) { LazyListState() } }
+    val listState = listStates[safeIndex]
     val tabRowState = rememberLazyListState()
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
 
-    LaunchedEffect(safeIndex) {
-        listState.scrollToItem(0)
-        tabRowState.animateScrollToItem(safeIndex)
-    }
+    LaunchedEffect(safeIndex) { tabRowState.animateCenterItem(safeIndex) }
 
     MiuixPageScaffold(
-        title = pathName(currentDiff.path).ifEmpty { Strings.filePreviewFallbackTitle() },
-        subtitle =
-            listOfNotNull(
-                    "${safeIndex + 1} / ${diffs.size}",
-                    kindLabel(currentDiff),
-                    "+${currentDiff.added} −${currentDiff.removed}",
-                )
-                .joinToString(" · "),
+        title = Strings.chatViewAllDiffs(diffs.size),
+        modifier = Modifier.testTag("diff_multi_page"),
+        subtitle = "${safeIndex + 1} / ${diffs.size} · +$totalAdded −$totalRemoved",
         onBack = onBack,
         isContentScrolled = scrolled,
         actions = {
@@ -188,6 +210,7 @@ internal fun MultiFileDiffPage(
                 wrapToggle(wrap) { setWrap(!wrap) }
             }
         },
+        bottomBar = { DiffJumpBar(starts = activeStarts, listState = listState) },
     ) { scope ->
         val colors = MiuixTheme.colorScheme
         val density = LocalDensity.current
@@ -218,10 +241,12 @@ internal fun MultiFileDiffPage(
                     state = tabRowState,
                     modifier =
                         Modifier.fillMaxWidth()
+                            .padding(horizontal = ZetaSpacing.Md)
+                            .testTag("diff_file_tabs")
                             .heightIn(min = FileTabStripHeight)
-                            .padding(vertical = 4.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(vertical = ZetaSpacing.Xs),
+                    contentPadding = PaddingValues(horizontal = ZetaSpacing.Xs),
+                    horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     itemsIndexed(
@@ -236,14 +261,18 @@ internal fun MultiFileDiffPage(
                         Row(
                             modifier =
                                 Modifier.heightIn(min = 30.dp)
+                                    .testTag("diff_file_tab_$index")
                                     .clip(CircleShape)
                                     .background(bg, CircleShape)
                                     .border(ZetaStroke.Hairline, borderColor, CircleShape)
                                     .semantics { selected = active }
                                     .clickable(role = Role.Tab) { selectedIndex = index }
-                                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                                    .padding(
+                                        horizontal = ZetaSpacing.Md,
+                                        vertical = ZetaSpacing.Xs,
+                                    ),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
                         ) {
                             Text(
                                 text =
@@ -261,22 +290,7 @@ internal fun MultiFileDiffPage(
                         }
                     }
                 }
-                Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.dividerLine))
-            }
-            if (activeStarts.size > 1 || diffs.size > 1) {
-                DiffJumpBar(
-                    starts = activeStarts,
-                    listState = listState,
-                    onPrevFile = if (safeIndex > 0) ({ selectedIndex = safeIndex - 1 }) else null,
-                    onNextFile =
-                        if (safeIndex < diffs.lastIndex) ({ selectedIndex = safeIndex + 1 })
-                        else null,
-                    modifier =
-                        Modifier.align(Alignment.BottomCenter)
-                            .padding(
-                                bottom = scope.contentPadding.calculateBottomPadding() + 16.dp,
-                            ),
-                )
+                HorizontalDivider()
             }
         }
     }

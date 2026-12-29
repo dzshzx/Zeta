@@ -15037,20 +15037,6 @@ object Strings {
     fun chatViewAllDiffs(count: Int): String = catalog.say("chatViewAllDiffs", mapOf("count" to count))
 
     /**
-     * 「上一文件」
-     *
-     * 多文件聚合 Diff 页底部切换上一个文件的按钮文案。
-     */
-    fun chatDiffPrevFile(): String = catalog.say("chatDiffPrevFile")
-
-    /**
-     * 「下一文件」
-     *
-     * 多文件聚合 Diff 页底部切换下一个文件的按钮文案。
-     */
-    fun chatDiffNextFile(): String = catalog.say("chatDiffNextFile")
-
-    /**
      * 「全屏查看终端输出」
      *
      * 长终端输出块展开全屏终端查看页的按钮说明与兜底标题。

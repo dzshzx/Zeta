@@ -33,6 +33,7 @@ type spec struct {
 	min, max     int                    // 参数个数；max 为 -1 时不限
 	local        bool                   // 只在本机做，不碰设备
 	pipesStdin   bool                   // 认 --stdin：把本地的标准输入交给远端
+	jsonOut      bool                   // 认 --json：输出 JSON 语义树快照
 	devOnly      bool                   // 只给测试版用：带了 --release 就拒绝
 	onMain       bool                   // 认 --main：对设备的主屏（屏号 0）做，不是虚拟屏；手机上要开关（见 mainAllowed），mainAnywhere 的除外
 	mainAnywhere bool                   // --main 只读主屏、不碰用户在用的界面，手机上不用开关
@@ -57,11 +58,18 @@ var commands = []spec{
 		run: func(v *vd, c *command) { v.input("text " + shQuote(c.args[0])) }},
 	{name: "key", params: "键码", min: 1, max: 1, check: checkKey, help: "按一个键，比如 KEYCODE_BACK",
 		run: func(v *vd, c *command) { v.input("keyevent " + c.args[0]) }},
-	{name: "nodes", params: "[--main] [正则]", max: 1, check: compileMatch, devOnly: true, onMain: true,
+	{name: "nodes", params: "[--main] [--json] [正则]", max: 1, check: compileMatch, devOnly: true, onMain: true, jsonOut: true,
 		help: `虚拟屏（带 --main 时是设备的主屏）上看得见、带文字或说明的控件，含 Zeta 自己的悬浮层（胶囊、结果卡片），最上层窗口的在前；
-一行一个：中心 x、y、文字、说明，以制表符分隔。给了正则时只列文字或说明对得上的。
+默认一行一个：中心 x、y、文字、说明，以制表符分隔；带 --json 时输出完整单行 JSON 语义树快照（含屏幕尺寸、tag、bounds 与交互位）。
+给了正则时只列文字、说明（--json 时另含 tag）对得上的。
 经测试版自己的无障碍服务读（core/diag/UiNodes），只给测试版用`,
-		run: func(v *vd, c *command) { v.nodes(c.match, c.main) }},
+		run: func(v *vd, c *command) {
+			if c.json {
+				v.nodesJSON(c.match, c.main)
+			} else {
+				v.nodes(c.match, c.main)
+			}
+		}},
 	{name: "tap-text", params: "[--main] 正则", min: 1, max: 1, check: compileMatch, devOnly: true, onMain: true,
 		help: "点虚拟屏（带 --main 时是主屏）上第一个文字或说明对得上的控件的中心；没有就以退出码 1 失败",
 		run:  func(v *vd, c *command) { v.tapText(c.match, c.main) }},
@@ -127,6 +135,7 @@ type command struct {
 	release bool
 	stdin   bool           // sh 带了 --stdin
 	main    bool           // launch、shot、nodes、tap-text 带了 --main
+	json    bool           // nodes 带了 --json
 	match   *regexp.Regexp // nodes、tap-text 的正则
 }
 
@@ -157,8 +166,14 @@ func parse(argv []string) (command, error) {
 	if c.pipesStdin && len(c.args) > 0 && c.args[0] == "--stdin" {
 		c.stdin, c.args = true, c.args[1:]
 	}
-	if c.onMain && len(c.args) > 0 && c.args[0] == "--main" {
-		c.main, c.args = true, c.args[1:]
+	for len(c.args) > 0 {
+		if c.onMain && c.args[0] == "--main" {
+			c.main, c.args = true, c.args[1:]
+		} else if c.jsonOut && c.args[0] == "--json" {
+			c.json, c.args = true, c.args[1:]
+		} else {
+			break
+		}
 	}
 	switch {
 	case len(c.args) < c.min || (c.max >= 0 && len(c.args) > c.max):

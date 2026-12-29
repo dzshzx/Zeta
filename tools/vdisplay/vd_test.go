@@ -16,7 +16,9 @@ func TestParse(t *testing.T) {
 		{"hub-prefs"}, {"hub-prefs", "backend"}, {"--release", "hub-prefs", "dark"},
 		{"hub-prefs-set", "backend=local", "dark:b=true", "updateNotified:i=905", "updateCheckedAt:l=1795000300000", `pinnedTags:set=["a=1"]`},
 		{"status"}, {"stop"}, {"--release", "stop"}, {"sh", "ls"}, {"sh", "--stdin", "cat"},
-		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--main", "^图片$"}, {"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"}, {"main-check"},
+		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--json"}, {"nodes", "--main", "^图片$"},
+		{"nodes", "--main", "--json", "^diff_"}, {"nodes", "--json", "--main"}, {"nodes", "--json", "^diff_"},
+		{"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"}, {"main-check"},
 		{"devicetest-ctl", "--dir", "/tmp/x"},
 	}
 	for _, argv := range good {
@@ -32,7 +34,7 @@ func TestParse(t *testing.T) {
 		{"hub-prefs-set", "dark:b=1"}, {"hub-prefs-set", "n:i=x"}, {"hub-prefs-set", "n:l=x"},
 		{"hub-prefs-set", "x:set=notjson"}, {"hub-prefs-set", "x:set=null"}, {"hub-prefs-set", "x:int=1"},
 		{"--release", "prefs-set", "a=b"}, {"sh"}, {"sh", "--stdin"}, {"sh", "a", "b"},
-		{"tap-text"}, {"tap-text", "--main"}, {"nodes", "--main", "a", "b"}, {"nodes", "("}, {"--release", "nodes"}, {"status", "extra"}, {"main-check", "x"},
+		{"tap-text"}, {"tap-text", "--main"}, {"nodes", "--main", "a", "b"}, {"nodes", "--json", "a", "b"}, {"nodes", "("}, {"--release", "nodes"}, {"--release", "nodes", "--json"}, {"status", "extra"}, {"main-check", "x"},
 	}
 	for _, argv := range bad {
 		if _, err := parse(argv); err == nil {
@@ -226,6 +228,55 @@ func TestParseMain(t *testing.T) {
 	}
 	if c, _ := parse([]string{"nodes", "^--main$"}); c.main {
 		t.Error("--main only counts as the first argument")
+	}
+	c1, err := parse([]string{"nodes", "--main", "--json", "^diff_"})
+	if err != nil || !c1.main || !c1.json || c1.match.String() != "^diff_" {
+		t.Errorf("nodes --main --json ^diff_: err=%v c=%+v", err, c1)
+	}
+	c2, err := parse([]string{"nodes", "--json", "--main"})
+	if err != nil || !c2.main || !c2.json || c2.match.String() != "" {
+		t.Errorf("nodes --json --main: err=%v c=%+v", err, c2)
+	}
+	if c3, _ := parse([]string{"nodes", "^--json$"}); c3.json {
+		t.Error("--json only counts before the pattern")
+	}
+}
+
+func TestNodesSnapshotParseAndFilter(t *testing.T) {
+	raw := `{"display":2,"width":1220,"height":2656,"nodes":[` +
+		`{"index":0,"window_id":12,"depth":4,"class_name":"android.widget.Button","tag":"diff_prev_file","text":"上一文件","desc":"","bounds":[142,2390,298,2486],"clickable":true,"scrollable":false,"editable":false,"enabled":true,"selected":false},` +
+		`{"index":1,"window_id":12,"depth":3,"class_name":"android.widget.TextView","tag":"","text":"其他正文","desc":"说明文字","bounds":[20,100,400,160],"clickable":false,"scrollable":false,"editable":false,"enabled":true,"selected":true}` +
+		`]}`
+	snap, err := parseNodesSnapshot(raw)
+	if err != nil {
+		t.Fatalf("parseNodesSnapshot: %v", err)
+	}
+	if snap.Display != 2 || snap.Width != 1220 || snap.Height != 2656 || len(snap.Nodes) != 2 {
+		t.Fatalf("unexpected snapshot: %+v", snap)
+	}
+	hit := matchingSnapshot(snap, regexp.MustCompile(`^diff_`))
+	if hit.Display != 2 || hit.Width != 1220 || hit.Height != 2656 || len(hit.Nodes) != 1 || hit.Nodes[0].Tag != "diff_prev_file" {
+		t.Fatalf("tag filter mismatch: %+v", hit)
+	}
+	descHit := matchingSnapshot(snap, regexp.MustCompile(`说明文字`))
+	if len(descHit.Nodes) != 1 || !descHit.Nodes[0].Selected {
+		t.Fatalf("desc filter mismatch: %+v", descHit)
+	}
+	empty := matchingSnapshot(snap, regexp.MustCompile(`does_not_exist`))
+	encoded, err := encodeSnapshot(empty)
+	if err != nil {
+		t.Fatalf("encodeSnapshot: %v", err)
+	}
+	wantEmpty := `{"display":2,"width":1220,"height":2656,"nodes":[]}`
+	if encoded != wantEmpty {
+		t.Fatalf("empty encoded = %s, want %s", encoded, wantEmpty)
+	}
+	if _, err := parseNodesSnapshot(`not-json`); err == nil {
+		t.Error("invalid json should fail")
+	}
+	nullNodes, err := parseNodesSnapshot(`{"display":0,"width":100,"height":200,"nodes":null}`)
+	if err != nil || nullNodes.Nodes == nil {
+		t.Fatalf("null nodes should normalize to empty slice: %+v err=%v", nullNodes, err)
 	}
 }
 

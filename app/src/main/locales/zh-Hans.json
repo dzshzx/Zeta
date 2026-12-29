@@ -11147,14 +11147,6 @@
       }
     }
   },
-  "chatDiffPrevFile": "上一文件",
-  "@chatDiffPrevFile": {
-    "description": "多文件聚合 Diff 页底部切换上一个文件的按钮文案。"
-  },
-  "chatDiffNextFile": "下一文件",
-  "@chatDiffNextFile": {
-    "description": "多文件聚合 Diff 页底部切换下一个文件的按钮文案。"
-  },
   "chatTerminalFullscreen": "全屏查看终端输出",
   "@chatTerminalFullscreen": {
     "description": "长终端输出块展开全屏终端查看页的按钮说明与兜底标题。"

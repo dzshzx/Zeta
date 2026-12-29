@@ -35,6 +35,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
@@ -284,7 +285,7 @@ private fun MiuixPageBottomBar(bottomInsetPx: () -> Int, bottomBar: @Composable 
     val bgModifier = Modifier.bottomBarSurface()
     FloatingBarHost {
         Layout(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().testTag("page_bottom_bar"),
             content = {
                 Box(bgModifier)
                 WidePageContent(fillMaxHeight = false) { sidePadding ->

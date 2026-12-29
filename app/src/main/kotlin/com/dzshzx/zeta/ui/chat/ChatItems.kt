@@ -1121,10 +1121,18 @@ fun WorkGroup(
                 exit = FoldExit,
             ) {
                 val workDiffs = remember(item.steps) { collectWorkItemDiffs(item.steps) }
+                val diffStepCount =
+                    remember(item.steps) {
+                        item.steps.count {
+                            val t = it as? ToolStep
+                            t != null && (t.diffs.isNotEmpty() || t.diff != null)
+                        }
+                    }
                 Column(Modifier.fillMaxWidth()) {
                     if (workDiffs.size >= 2) {
                         MultiFileDiffSummaryRow(
                             diffs = workDiffs,
+                            showCounts = diffStepCount > 1,
                             modifier = Modifier.padding(start = TimelineInset, bottom = 6.dp),
                         )
                     }

@@ -2147,8 +2147,6 @@
   "markdownMathResetZoom": "Reset zoom",
   "chatExpandContextLines": "{lines, plural, one {Expand # context line} other {Expand # context lines}}",
   "chatViewAllDiffs": "{count, plural, one {Review all changes (# file)} other {Review all changes (# files)}}",
-  "chatDiffPrevFile": "Prev file",
-  "chatDiffNextFile": "Next file",
   "chatTerminalFullscreen": "View terminal output fullscreen",
   "promptQueueBadge": "Pending {current}/{total}",
   "promptHighRiskWarning": "High-risk command ({risk}). Review carefully before allowing.",

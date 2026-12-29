@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -14,6 +16,29 @@ type node struct {
 
 func (n node) String() string {
 	return fmt.Sprintf("%d\t%d\t%s\t%s", n.x, n.y, n.text, n.desc)
+}
+
+type uiNodeJSON struct {
+	Index      int    `json:"index"`
+	WindowID   int    `json:"window_id"`
+	Depth      int    `json:"depth"`
+	ClassName  string `json:"class_name"`
+	Tag        string `json:"tag"`
+	Text       string `json:"text"`
+	Desc       string `json:"desc"`
+	Bounds     [4]int `json:"bounds"`
+	Clickable  bool   `json:"clickable"`
+	Scrollable bool   `json:"scrollable"`
+	Editable   bool   `json:"editable"`
+	Enabled    bool   `json:"enabled"`
+	Selected   bool   `json:"selected"`
+}
+
+type uiNodesSnapshot struct {
+	Display int          `json:"display"`
+	Width   int          `json:"width"`
+	Height  int          `json:"height"`
+	Nodes   []uiNodeJSON `json:"nodes"`
 }
 
 // uiNodes 是测试版里列控件的组件（app/src/debug 登记，见 core/diag/UiNodes.kt）。经 Zeta 自己的无障碍服务读，
@@ -58,6 +83,17 @@ func parseNodes(data string) ([]node, error) {
 	return out, nil
 }
 
+func parseNodesSnapshot(data string) (uiNodesSnapshot, error) {
+	var snap uiNodesSnapshot
+	if err := json.Unmarshal([]byte(strings.TrimSpace(data)), &snap); err != nil {
+		return uiNodesSnapshot{}, fmt.Errorf("控件 JSON 解析失败：%w", err)
+	}
+	if snap.Nodes == nil {
+		snap.Nodes = []uiNodeJSON{}
+	}
+	return snap, nil
+}
+
 func matching(nodes []node, re *regexp.Regexp) []node {
 	var out []node
 	for _, n := range nodes {
@@ -66,6 +102,34 @@ func matching(nodes []node, re *regexp.Regexp) []node {
 		}
 	}
 	return out
+}
+
+func matchingSnapshot(snap uiNodesSnapshot, re *regexp.Regexp) uiNodesSnapshot {
+	filtered := make([]uiNodeJSON, 0, len(snap.Nodes))
+	for _, n := range snap.Nodes {
+		if re.MatchString(n.Text) || re.MatchString(n.Desc) || re.MatchString(n.Tag) {
+			filtered = append(filtered, n)
+		}
+	}
+	return uiNodesSnapshot{
+		Display: snap.Display,
+		Width:   snap.Width,
+		Height:  snap.Height,
+		Nodes:   filtered,
+	}
+}
+
+func encodeSnapshot(snap uiNodesSnapshot) (string, error) {
+	if snap.Nodes == nil {
+		snap.Nodes = []uiNodeJSON{}
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(snap); err != nil {
+		return "", err
+	}
+	return strings.TrimSuffix(buf.String(), "\n"), nil
 }
 
 func (v *vd) screenNodes(main bool) (string, []node) {
@@ -84,11 +148,36 @@ func (v *vd) screenNodes(main bool) (string, []node) {
 	return strings.TrimSpace(display), nodes
 }
 
+func (v *vd) screenNodesJSON(main bool) uiNodesSnapshot {
+	_, out, _ := strings.Cut(v.onScreen(main, fmt.Sprintf(`echo "$d"; am broadcast -n %s/%s --ei display "$d" --ez json true`, v.pkg, uiNodes)), "\n")
+	code, data, err := parseBroadcast(out)
+	if err == nil && code != 0 {
+		err = fmt.Errorf("测试版读不到控件：%s", data)
+	}
+	var snap uiNodesSnapshot
+	if err == nil {
+		snap, err = parseNodesSnapshot(data)
+	}
+	if err != nil {
+		die("%s", err)
+	}
+	return snap
+}
+
 func (v *vd) nodes(re *regexp.Regexp, main bool) {
 	_, nodes := v.screenNodes(main)
 	for _, n := range matching(nodes, re) {
 		fmt.Println(n)
 	}
+}
+
+func (v *vd) nodesJSON(re *regexp.Regexp, main bool) {
+	snap := matchingSnapshot(v.screenNodesJSON(main), re)
+	out, err := encodeSnapshot(snap)
+	if err != nil {
+		die("%s", err)
+	}
+	fmt.Println(out)
 }
 
 func (v *vd) tapText(re *regexp.Regexp, main bool) {

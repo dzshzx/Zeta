@@ -1,12 +1,16 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -24,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -37,12 +42,11 @@ import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
-import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
+import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
-import com.dzshzx.zeta.ui.components.miuix.solidFloatSurface
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
@@ -50,6 +54,7 @@ import com.dzshzx.zeta.ui.markdown.SyntaxPalette
 import com.dzshzx.zeta.ui.markdown.rememberSyntaxPalette
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 整页里一行最多画多少字，压缩过的代码一行能有几十万字。 */
 private const val PageLineChars = 4_000
@@ -129,6 +134,7 @@ internal fun DiffPreviewPage(diff: FileDiff, onBack: () -> Unit) {
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     MiuixPageScaffold(
         title = pathName(diff.path).ifEmpty { Strings.filePreviewFallbackTitle() },
+        modifier = Modifier.testTag("diff_single_page"),
         subtitle =
             listOfNotNull(
                     kindLabel(diff),
@@ -144,6 +150,12 @@ internal fun DiffPreviewPage(diff: FileDiff, onBack: () -> Unit) {
                 wrapToggle(wrap) { setWrap(!wrap) }
             }
         },
+        bottomBar =
+            if (activeStarts.size > 1) {
+                { DiffJumpBar(starts = activeStarts, listState = listState) }
+            } else {
+                null
+            },
     ) { scope ->
         Box(Modifier.fillMaxSize()) {
             DiffPageBody(
@@ -155,17 +167,6 @@ internal fun DiffPreviewPage(diff: FileDiff, onBack: () -> Unit) {
                 expander = expander,
                 rendered = rendered,
             )
-            if (activeStarts.size > 1) {
-                DiffJumpBar(
-                    starts = activeStarts,
-                    listState = listState,
-                    modifier =
-                        Modifier.align(Alignment.BottomCenter)
-                            .padding(
-                                bottom = scope.contentPadding.calculateBottomPadding() + 16.dp,
-                            ),
-                )
-            }
         }
     }
 }
@@ -178,7 +179,6 @@ internal fun DiffPageBody(
     listState: LazyListState,
     scope: MiuixPageContentScope,
     extraTopPadding: Dp = 0.dp,
-    bottomBarClearance: Dp = 80.dp,
     expander: DiffContextExpander = rememberDiffContextExpander(diff.path, cacheKey = diff),
     rendered: RenderedDiffPage = rememberRenderedDiffPage(diff, page, expander),
 ) {
@@ -194,26 +194,24 @@ internal fun DiffPageBody(
     val renderedRows = rendered.rows
     val noWrapLayout = rememberDiffNoWrapLayout(renderedRows, style, wrap)
 
-    val padding =
-        PaddingValues(
-            top = scope.contentPadding.calculateTopPadding() + extraTopPadding,
-            bottom = scope.contentPadding.calculateBottomPadding() + bottomBarClearance,
-        )
-    val side =
+    val listContentPadding = PaddingValues(vertical = ZetaSpacing.Sm)
+    val viewportInsets =
         Modifier.padding(
             start = scope.contentPadding.calculateStartPadding(direction),
             end = scope.contentPadding.calculateEndPadding(direction),
+            top = scope.contentPadding.calculateTopPadding() + extraTopPadding,
+            bottom = scope.contentPadding.calculateBottomPadding(),
         )
 
     BoxWithConstraints(
         modifier =
             Modifier.fillMaxSize()
-                .then(side)
+                .then(viewportInsets)
                 .then(
                     if (!wrap) {
                         Modifier.zetaHorizontalScrollbar(
                             scrollState = hScroll,
-                            bottomInset = scope.contentPadding.calculateBottomPadding() + 4.dp,
+                            bottomInset = ZetaSpacing.Xs,
                             startInset = gutterWidth,
                         )
                     } else {
@@ -228,14 +226,14 @@ internal fun DiffPageBody(
 
         ProvideSelectionScrollViewport(
             scrollable = listState,
-            contentPadding = padding,
+            contentPadding = listContentPadding,
             modifier = Modifier.fillMaxSize(),
         ) {
             TextSelectionContainer(Modifier.fillMaxSize(), scrollsInternally = true) {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize().miuixPageScroll(),
-                    contentPadding = padding,
+                    modifier = Modifier.fillMaxSize().miuixPageScroll().testTag("diff_code_list"),
+                    contentPadding = listContentPadding,
                 ) {
                     itemsIndexed(
                         renderedRows,
@@ -568,14 +566,12 @@ private fun rememberDiffNoWrapLayout(
     }
 }
 
-/** 浮在底部的「上一处 1 / 3 下一处」，可选附带多文件审查时的「上一文件 / 下一文件」。 */
+/** 停靠在底部的实底固定三槽位「上一处 | 1 / 3 | 下一处」跳转栏，不随改动处数量伸缩或遮挡代码。 */
 @Composable
 internal fun DiffJumpBar(
     starts: List<Int>,
     listState: LazyListState,
-    modifier: Modifier,
-    onPrevFile: (() -> Unit)? = null,
-    onNextFile: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
     val current by
@@ -590,40 +586,34 @@ internal fun DiffJumpBar(
         val row = starts.getOrNull(to) ?: return
         scope.launch { listState.animateScrollToItem(row) }
     }
-    Row(
-        modifier =
-            modifier
-                .solidFloatSurface()
-                .heightIn(min = ZetaControlSize.Touch)
-                .padding(horizontal = ZetaSpacing.Sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InPanelSurface {
-            if (onPrevFile != null) {
-                ActionPill(
-                    text = Strings.chatDiffPrevFile(),
-                    onClick = onPrevFile,
-                )
-            }
-            if (starts.size > 1) {
-                ActionPill(
-                    text = Strings.chatDiffPrevious(),
-                    onClick = { jump(current - 1) },
-                    enabled = current > 0,
-                )
-                SmallNote("${current + 1} / ${starts.size}", Modifier.padding(horizontal = 10.dp))
-                ActionPill(
-                    text = Strings.chatDiffNext(),
-                    onClick = { jump(current + 1) },
-                    enabled = current < starts.lastIndex,
-                )
-            }
-            if (onNextFile != null) {
-                ActionPill(
-                    text = Strings.chatDiffNextFile(),
-                    onClick = onNextFile,
-                )
-            }
+    Column(modifier = modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface)) {
+        HorizontalDivider()
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .background(MiuixTheme.colorScheme.surface)
+                    .testTag("diff_jump_bar")
+                    .heightIn(min = ZetaControlSize.Touch)
+                    .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Sm),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ActionPill(
+                text = Strings.chatDiffPrevious(),
+                onClick = { jump(current - 1) },
+                enabled = starts.size > 1 && current > 0,
+                modifier = Modifier.testTag("diff_prev_hunk"),
+            )
+            SmallNote(
+                "${if (starts.isEmpty()) 0 else current + 1} / ${starts.size}",
+                Modifier.testTag("diff_hunk_pos"),
+            )
+            ActionPill(
+                text = Strings.chatDiffNext(),
+                onClick = { jump(current + 1) },
+                enabled = starts.size > 1 && current < starts.lastIndex,
+                modifier = Modifier.testTag("diff_next_hunk"),
+            )
         }
     }
 }
