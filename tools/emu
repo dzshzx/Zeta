@@ -1,7 +1,7 @@
 #!/bin/bash
 # 测试版默认装在本机的 Android 模拟器上（见 docs/testing.md「模拟器环境与坑」）。模拟器各项目共用，即开即用、用完存快照关机：
 # 用的人先登记，最后一份登记结束满 ZETA_EMU_GRACE_SEC（默认 300）秒还没人再登记，就存快照关机，下次从快照恢复。
-# 用法：tools/emu [start|hold|release|status|stop]
+# 用法：tools/emu [start|hold|release|status|stop|warm]
 #   start [--hold-pid <进程号>]
 #           登记并开机：没开就开（AVD 取 ZETA_AVD 或 git config zeta.avd，没配时用本机唯一的那个；默认走硬件 GPU
 #           加速 `-gpu host`，WSL 自动设 GALLIUM_DRIVER=d3d12，未配 ZETA_EMU_DISPLAY / zeta.emuDisplay 时按需
@@ -18,6 +18,7 @@
 #   status  开着没有、渲染器、谁登记着、什么时候关机
 #   stop [--force]
 #           马上关机（先存快照，并回收自动拉起的后台 Xvfb）。还有别人登记着时拒绝，加 --force 照关
+#   warm    检查模拟器是否已开着，或 default_boot 快照是否完整（供冷启动错峰用）
 # 登记的名字取 ZETA_EMU_FOR，没设时取 ZETA_PHONE_OWNER（Zeta 的会话），再没有就取当前 git 仓的目录名。
 # 别的项目用别的代理（比如抓包）开着的模拟器不归这里管：不按登记关机，也不替它关。
 set -euo pipefail
@@ -27,22 +28,30 @@ source "$(dirname "$0")/own-scope.sh"
 PORT=${EMU_SERIAL#emulator-}
 WINDOW=$(zeta_config ZETA_EMU_DISPLAY emuDisplay)
 GPU_MODE=$(zeta_config ZETA_EMU_GPU emuGpu auto)
-# 不把 start 的锁（9 号描述符）带进 adb：第一次调用会拉起常驻的 adb 后台服务，它会一直攥着锁
-adb() { "$ADB" -s "$EMU_SERIAL" "$@" 9>&-; }
+# 不把冷启动锁（8 号）和 start 锁（9 号）带进 adb：第一次调用会拉起常驻的 adb 后台服务，它会一直攥着锁
+adb() { "$ADB" -s "$EMU_SERIAL" "$@" 8>&- 9>&-; }
 dir=${XDG_RUNTIME_DIR:-/tmp}
 grace=${ZETA_EMU_GRACE_SEC:-300}
 hold_min=15
 pid_poll=30 # 关机进程隔多少秒看一次登记的进程还在不在
+readonly emu_max_cpu_weight=10000
 holds=$dir/zeta-emu.holds       # 登记：一人一个文件，内容是「pid <进程号> <启动时刻>」或「until <到期时刻>」
 ended=$dir/zeta-emu.ended       # 最近一次有登记结束的时刻（秒）
 stop_at=$dir/zeta-emu.stop-at   # 安排好的关机时刻：关机进程在等时才有
 xvfb_state=$dir/zeta-emu-xvfb.state # 自动拉起的后台 Xvfb：「<pid> <启动时刻> <display>」
 lock=$dir/zeta-emu.lock
+coldboot_lock=$dir/zeta-emu.coldboot
 stopper_lock=$dir/zeta-emu.stopper.lock
 stop_log=$dir/zeta-emu-stop.log # 到点关机的记录
+holding_coldboot=0
 
 emu_lock() { exec 9>"$lock"; flock 9; }
 emu_unlock() { exec 9>&-; }
+coldboot_unlock() {
+  ((holding_coldboot)) || return 0
+  exec 8>&-
+  holding_coldboot=0
+}
 read_stop_at() {
   local v=''
   IFS= read -r v 2>/dev/null <"$stop_at" || true
@@ -56,11 +65,19 @@ emu_pid() {
   [[ $out =~ pid=([0-9]+) ]] && printf '%s' "${BASH_REMATCH[1]}" || true
 }
 booted() { [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; }
+# 冷启动时 sys.boot_completed=1 后 SystemUI / KeyguardService 仍可能在 onCreate/onBind 中（executeNesting>0）；
+# 等其退出执行态再放冷启动锁，避免并发构建抢占 CPU 触发 20s 服务 ANR。
+systemui_ready() {
+  local out
+  out=$(adb shell dumpsys activity services com.android.systemui/.keyguard.KeyguardService </dev/null 2>/dev/null | tr -d '\r') || out=''
+  [[ $out == *"ACTIVITY MANAGER SERVICES"* ]] || return 0
+  [[ $out == *"app=ProcessRecord{"* && $out != *"executeNesting="* ]]
+}
 is_root() { [[ $(adb shell id -u 2>/dev/null | tr -d '\r') == 0 ]]; }
 
 # 模拟器已装 Zeta 测试版时，按它的 uid 核对 SukiSU root 授权，避免名单被清空后需要 root 的测试白跑。
 # 未安装时跳过（模拟器各项目共用）。
-emu_root_warn_only=0
+emu_root_warn_only=${_ZETA_EMU_ROOT_WARN_ONLY:-0}
 check_zeta_root() { # check_zeta_root [包名]
   local pkg=${1:-com.dzshzx.zeta.dev} uid out
   uid=$(adb shell "pm list packages -U '$pkg' 2>/dev/null" </dev/null | tr -d '\r' |
@@ -151,9 +168,10 @@ start_managed_xvfb() {
   rm -f "$pid_file" "$pid_file.tmp"
   own_scope zeta-emu-xvfb 512M
   (cd / || exit 1
+    unset AGENT_LOAD_GATE_LEASE _ZETA_EMU_BOOT_GATED _ZETA_EMU_ROOT_WARN_ONLY
     exec "${OWN_SCOPE[@]}" setsid bash -c 'printf "%s\n" "$$" >"$1.tmp" && mv -f "$1.tmp" "$1"; shift; exec "$@"' _ "$pid_file" \
       Xvfb ":$dnum" -nolisten tcp -screen 0 1280x800x24 +extension GLX
-  ) >"$dir/zeta-emu-xvfb.log" 2>&1 </dev/null 9>&- &
+  ) >"$dir/zeta-emu-xvfb.log" 2>&1 </dev/null 8>&- 9>&- &
   for ((i = 0; i < 50; i++)); do
     if [[ -s $pid_file ]]; then
       xpid=$(<"$pid_file")
@@ -310,7 +328,9 @@ schedule_stop() {
   flock -n "$stopper_lock" true 2>/dev/null || return 0
   self=$(realpath "$0")
   own_scope zeta-emu-stop 32M
-  (cd / && exec "${OWN_SCOPE[@]}" setsid flock -o -n -E 0 "$stopper_lock" bash "$self" _stop-later) >/dev/null 2>&1 </dev/null 9>&- &
+  (cd / && unset AGENT_LOAD_GATE_LEASE _ZETA_EMU_BOOT_GATED _ZETA_EMU_ROOT_WARN_ONLY &&
+    exec "${OWN_SCOPE[@]}" setsid flock -o -n -E 0 "$stopper_lock" bash "$self" _stop-later
+  ) >/dev/null 2>&1 </dev/null 8>&- 9>&- &
 }
 
 stop_later() {
@@ -369,6 +389,40 @@ avd() {
     name=$list
   fi
   printf '%s' "$name"
+}
+
+avd_dir() {
+  local name=$1 ini=$HOME/.android/avd/$1.ini p=''
+  if [[ -r $ini ]]; then
+    p=$(sed -n 's/^path=//p' "$ini" | tr -d '\r' | head -n 1)
+  fi
+  if [[ -n $p ]]; then
+    printf '%s' "$p"
+  else
+    printf '%s' "$HOME/.android/avd/$name.avd"
+  fi
+}
+
+snapshot_ready() {
+  local name=$1 adir snap_dir qimg f has_qcow=0
+  adir=$(avd_dir "$name")
+  if [[ -r $adir/config.ini ]] &&
+    grep -iEq '^[[:space:]]*fastboot\.forceColdBoot[[:space:]]*=[[:space:]]*(yes|true|1)[[:space:]]*$' < <(tr -d '\r' <"$adir/config.ini"); then
+    return 1
+  fi
+  snap_dir=$adir/snapshots/default_boot
+  for f in snapshot.pb ram.bin textures.bin; do
+    [[ -s $snap_dir/$f ]] || return 1
+  done
+  qimg=$ANDROID_HOME/emulator/qemu-img
+  [[ -x $qimg ]] || return 1
+  for f in "$adir"/*.qcow2; do
+    [[ -f $f ]] || continue
+    has_qcow=1
+    "$qimg" snapshot -l "$f" 2>/dev/null | tr -d '\r' |
+      awk '$2 == "default_boot" { ok = 1 } END { exit !ok }' || return 1
+  done
+  ((has_qcow))
 }
 
 # 按 GPU_MODE、WINDOW 与宿主硬件能力解析启动参数（在 emu_lock 内调用）
@@ -431,8 +485,26 @@ resolve_render_plan() {
 
 start() { # start [<登记的名字> <进程号>]
   validate_gpu_mode
+  if [[ -z ${_ZETA_EMU_BOOT_GATED:-} && -z $(emu_pid) && ${CI:-} != true && ${GITHUB_ACTIONS:-} != true ]]; then
+    case ${AGENT_LOAD_GATE:-} in
+      0 | false | off | FALSE | OFF) ;;
+      *)
+        if command -v agent-hooks >/dev/null 2>&1; then
+          local gate_rc=0
+          if [[ -n ${AGENT_LOAD_GATE_LEASE:-} && -f $AGENT_LOAD_GATE_LEASE ]] && command -v flock >/dev/null 2>&1; then
+            flock -n -E 11 "$AGENT_LOAD_GATE_LEASE" true 2>/dev/null || gate_rc=$?
+          fi
+          if [[ $gate_rc -ne 11 ]]; then
+            _ZETA_EMU_BOOT_GATED=1 _ZETA_EMU_ROOT_WARN_ONLY=$emu_root_warn_only \
+              agent-hooks load-gate --kind emu --mem-mb 4608 -- bash "$(realpath "$0")" _start-gated "$@"
+            return $?
+          fi
+        fi
+        ;;
+    esac
+  fi
   # adb 服务先在 / 下起好：由后面的调用顺带拉起的话，它的工作目录会留在调用方的工作树里，那棵树就回收不了
-  (cd / && exec "$ANDROID_HOME/platform-tools/adb" start-server) >/dev/null 2>&1 </dev/null
+  (cd / && exec "$ANDROID_HOME/platform-tools/adb" start-server) >/dev/null 2>&1 </dev/null 8>&- 9>&-
   emu_lock # 几个同时来时只开一次；正在到点关机时等它关完再开
   if [[ -n ${2:-} && -z $(zeta_proc_start "$2") ]]; then
     emu_unlock
@@ -444,7 +516,13 @@ start() { # start [<登记的名字> <进程号>]
     need_launch=1
     stop_managed_xvfb
     name=$(avd)
+    if ! snapshot_ready "$name"; then
+      exec 8>"$coldboot_lock"
+      flock 8
+      holding_coldboot=1
+    fi
     if ! resolve_render_plan; then
+      coldboot_unlock
       emu_unlock
       return 1
     fi
@@ -452,6 +530,7 @@ start() { # start [<登记的名字> <进程号>]
   if [[ -n ${2:-} ]]; then
     if ! hold_pid "$1" "$2"; then
       ((need_launch)) && stop_managed_xvfb
+      coldboot_unlock
       emu_unlock
       echo "登记的进程 $2 已退出，不开模拟器" >&2
       return 1
@@ -466,11 +545,13 @@ start() { # start [<登记的名字> <进程号>]
     # 在 / 下开（当前目录留在工作树里，那棵树回收不了）；重定向放在子 shell 上、子 shell 里 exec，
     # 不留中间进程（它会一直攥着锁和调用方的输出管道，后来的 start 和调用方都等着）。
     # 它各项目共用，单独一个分组（见 tools/own-scope.sh），不记在开它的会话头上；上限按 AVD 的 4G 内存加模拟器自身留够。
-    own_scope zeta-emu 8G
+    own_scope zeta-emu 8G -p "CPUWeight=$emu_max_cpu_weight"
     (cd / || exit 1
+      unset AGENT_LOAD_GATE_LEASE _ZETA_EMU_BOOT_GATED _ZETA_EMU_ROOT_WARN_ONLY
+      export ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL=${ANDROID_EMULATOR_WAIT_TIME_BEFORE_KILL:-90}
       [[ -z $emu_gallium ]] || export GALLIUM_DRIVER=$emu_gallium
       DISPLAY=$emu_display exec "${OWN_SCOPE[@]}" setsid "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$PORT" -no-audio -no-boot-anim \
-      "${emu_gpu_args[@]}" "${emu_window_args[@]}" ${host_proxy:+-http-proxy "$host_proxy"}) >"$dir/zeta-emu.log" 2>&1 </dev/null 9>&- &
+      "${emu_gpu_args[@]}" "${emu_window_args[@]}" ${host_proxy:+-http-proxy "$host_proxy"}) >"$dir/zeta-emu.log" 2>&1 </dev/null 8>&- 9>&- &
     local launcher=$! w launch_failed=0
     # 等模拟器监听控制台端口（或拉起进程异常退出）后再放锁，避免并发调用拉起两个同 AVD 模拟器
     for ((w = 0; w < 30; w++)); do
@@ -485,6 +566,7 @@ start() { # start [<登记的名字> <进程号>]
     if ((launch_failed)) && [[ -z $(emu_pid) ]]; then
       stop_managed_xvfb
       [[ -z $hold_key ]] || rm -f "$holds/$hold_key"
+      coldboot_unlock
       emu_unlock
       echo "启动模拟器失败，看 $dir/zeta-emu.log" >&2
       return 1
@@ -494,12 +576,17 @@ start() { # start [<登记的名字> <进程号>]
   local i
   for ((i = 0; i < 180; i++)); do booted && break; sleep 1; done
   if ! booted; then
+    coldboot_unlock
     emu_lock
     [[ -n $(emu_pid) ]] || stop_managed_xvfb
     emu_unlock
     echo "模拟器 3 分钟没开机完成，看 $dir/zeta-emu.log" >&2
     exit 1
   fi
+  if ((holding_coldboot)); then
+    for ((i = 0; i < 60; i++)); do systemui_ready && break; sleep 1; done
+  fi
+  coldboot_unlock
   if ! is_root; then
     # 刚开机时 adbd 切 root 要重启自己，adb root 常以「unable to connect for root: closed」非零退出，其实已经在切了；
     # 不看它的退出码，以下面的 is_root 为准
@@ -629,6 +716,11 @@ case ${1:-start} in
     fi ;;
   status) status ;;
   stop) stop "${2:-}" ;;
+  warm)
+    [[ -n $(emu_pid) ]] && exit 0
+    name=$(avd)
+    snapshot_ready "$name" ;;
+  _start-gated) shift; start "$@" ;;
   _stop-later) stop_later ;;
-  *) echo "用法：tools/emu [start [--hold-pid <进程号>]|hold [-- <命令…>]|release [--pid <进程号>]|status|stop [--force]]" >&2; exit 2 ;;
+  *) echo "用法：tools/emu [start [--hold-pid <进程号>]|hold [-- <命令…>]|release [--pid <进程号>]|status|stop [--force]|warm]" >&2; exit 2 ;;
 esac

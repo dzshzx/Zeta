@@ -58,9 +58,15 @@ export -f vd android
 # 整个 phone-run 期间按本进程登记，跑完撤掉（见 tools/emu）
 emu_boot=''
 if [[ $ZETA_DEVICE == emu ]]; then
-  "$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 &
-  emu_boot=$!
   trap '[[ -z $emu_boot ]] || wait "$emu_boot" 2>/dev/null || true; "$ZETA_ROOT/tools/emu" release --pid $$' EXIT
+  if "$ZETA_ROOT/tools/emu" warm >/dev/null 2>&1; then
+    "$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 &
+    emu_boot=$!
+  else
+    "$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 || { cat "$OUT/emu-start.log"; exit 1; }
+    cat "$OUT/emu-start.log"
+    rm -f "$OUT/emu-start.log"
+  fi
 fi
 [[ -z $build ]] || "$ZETA_ROOT/tools/gradle" -q --console=plain :app:assembleDebug
 "$ZETA_ROOT/tools/vd" --build-only # vd 的源码改过时在这里重编

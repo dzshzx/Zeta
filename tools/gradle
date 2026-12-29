@@ -3,6 +3,10 @@
 # 默认 SDK 在 ~/Android/Sdk（可用 ANDROID_HOME 覆盖）；这样工作树里不用放 local.properties。
 set -euo pipefail
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
+coldboot_lock=${XDG_RUNTIME_DIR:-/tmp}/zeta-emu.coldboot
+if [[ -e $coldboot_lock ]] && command -v flock >/dev/null 2>&1; then
+  flock -s "$coldboot_lock" true
+fi
 # shellcheck source=scripts/load-gate.sh
 source "${self%/*}/../scripts/load-gate.sh"
 zeta_load_gate gradle _ZETA_GRADLE_GATED "$self" "$@"
