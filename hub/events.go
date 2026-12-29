@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -412,7 +411,7 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	}
 
 	if prev.Session != "" && next.Session != "" && prev.Session != next.Session && e.session.ID != next.Session {
-		e.session = hostlink.Session{Backend: backend, ID: next.Session, Cwd: next.Cwd, Harness: next.Harness, Title: next.Title, Preview: next.Preview}
+		e.session = MergeCurrentSession(&Chat{Backend: backend}, &next)
 		e.touchMeta()
 	}
 	if e.id != h.convs.foregroundID {

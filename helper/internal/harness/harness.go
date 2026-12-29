@@ -268,6 +268,15 @@ func SessionHarness(e *Env, id string) Harness {
 	return nil
 }
 
+func hostedSession(e *Env, harnessName, id string) bool {
+	for _, snap := range e.HostManager().List() {
+		if snap.Meta.Harness == harnessName && snap.Meta.Session == id {
+			return true
+		}
+	}
+	return false
+}
+
 // OwnedUnrecordedSessions 判断一批无会话记录文件的合法会话号中，哪些仍属于某个工具（如仅有 agy 批注/会话库或正由托管守护进程承载）。
 // 最多调用一次 HostManager().List()，避免按会话号逐条发起阻塞式 IPC。
 func OwnedUnrecordedSessions(e *Env, ids []string) map[string]bool {

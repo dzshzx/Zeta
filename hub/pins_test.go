@@ -99,7 +99,8 @@ func TestSyncPinsPersistsAndMigratesAlreadyGreetedDevice(t *testing.T) {
 	}
 }
 
-func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
+func newQueuedPinHub(t *testing.T) (*Hub, *hubtest.Devices, string, func()) {
+	t.Helper()
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -122,7 +123,12 @@ func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
 	}
 	h.Start()
 	flush()
-	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+	return h, d, x.ID, flush
+}
+
+func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
+	h, d, hostID, flush := newQueuedPinHub(t)
+	d.Push(hostID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "pinned-1", Title: "已有置顶", Harness: "agy", Pinned: true, Updated: 1000, Created: 1000, Rank: 1000},
 		{ID: "chat-1", Title: "已有对话", Harness: "agy", Updated: 900, Created: 900, Rank: 900},
 	}})
@@ -130,7 +136,7 @@ func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
 
 	convID := h.NewChat()
 	flush()
-	calls := d.Chat(x.ID).Took()
+	calls := d.Chat(hostID).Took()
 	if len(calls) != 1 || calls[0].Method != "conv.open" {
 		t.Fatalf("NewChat calls = %+v", calls)
 	}
@@ -138,13 +144,13 @@ func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
 
 	const newSID = "09bcfb16-001c-4fa7-914e-cd4d77baecff"
 	// 模拟 conv.state 已在客户端解码但 Hub 主循环的 handleStateEvent 尚未跑完（以及跑完后 sessions.watch 尚未推来）两个阶段。
-	d.Chat(x.ID).Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"session":"` + newSID + `","harness":"agy","title":"分析 Zeta 运行日志警告","cwd":"/home/box/repo","busy":true}`)
+	d.Chat(hostID).Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"session":"` + newSID + `","harness":"agy","title":"分析 Zeta 运行日志警告","cwd":"/home/box/repo","busy":true}`)
 
 	// 阶段 1：handleStateEvent 尚在队列中，UI 已从 Conv.State() 读到新会话号并立即点击置顶。
 	ch := h.Conv(convID)
 	st := ch.Conv.State()
 	cur := MergeCurrentSession(ch, &st)
-	if got, ok := h.Session(x.ID, newSID); !ok || got.ID != newSID || got.Backend != x.ID || got.Title != "分析 Zeta 运行日志警告" {
+	if got, ok := h.Session(hostID, newSID); !ok || got.ID != newSID || got.Backend != hostID || got.Title != "分析 Zeta 运行日志警告" {
 		t.Fatalf("handleStateEvent 前 Hub.Session = (%+v, %v)", got, ok)
 	}
 
@@ -160,7 +166,7 @@ func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
 		t.Fatalf("新对话列表未推来前置顶报错：%v", failures)
 	}
 	if got := d.TakeCallStrings("sessions."); !slices.Equal(got, []string{
-		x.ID + ` sessions.pin {"pinned":true,"session":"` + newSID + `"}`,
+		hostID + ` sessions.pin {"pinned":true,"session":"` + newSID + `"}`,
 	}) {
 		t.Fatalf("新对话置顶发出的 RPC = %v", got)
 	}
@@ -179,7 +185,7 @@ func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
 	// 乐观改名后收到仍带旧标题的流式 conv.state，不应冲掉乐观标题。
 	d.Handle("sessions.rename", hubtest.RenameReply)
 	h.Rename(curAfter, "新标题", failed)
-	d.Chat(x.ID).Push(`{"type":"conv.state","conv":"` + convName + `","title":"分析 Zeta 运行日志警告","busy":true}`)
+	d.Chat(hostID).Push(`{"type":"conv.state","conv":"` + convName + `","title":"分析 Zeta 运行日志警告","busy":true}`)
 	flush()
 	if got := h.Conv(convID).Session.Title; got != "新标题" {
 		t.Fatalf("流式状态冲掉了改名后的会话标题：%q", got)
@@ -193,35 +199,14 @@ func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
 		t.Fatalf("新对话归档报错：%v", failures)
 	}
 	if got := d.TakeCallStrings("sessions."); !slices.Equal(got, []string{
-		x.ID + ` sessions.archive {"archived":true,"session":"` + newSID + `"}`,
+		hostID + ` sessions.archive {"archived":true,"session":"` + newSID + `"}`,
 	}) {
 		t.Fatalf("新对话归档发出的 RPC = %v", got)
 	}
 }
 
 func TestSessionTransitionBeforeStateEventDrains(t *testing.T) {
-	s, err := settings.Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := hubtest.NewDevices()
-	var queued []func()
-	flush := func() {
-		for len(queued) > 0 {
-			fn := queued[0]
-			queued = queued[1:]
-			fn()
-		}
-	}
-	h := New(s, testPorts(d), func(fn func()) { fn() }, func(fn func()) {
-		queued = append(queued, fn)
-	})
-	x, err := h.AddHost("box", "", d.Found("box"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.Start()
-	flush()
+	h, d, hostID, flush := newQueuedPinHub(t)
 
 	const (
 		oldSID = "09bcfb16-001c-4fa7-914e-cd4d77baecff"
@@ -229,7 +214,7 @@ func TestSessionTransitionBeforeStateEventDrains(t *testing.T) {
 	)
 	// 打开一条不在 h.sessions 中的既有会话（如超出最近 100 条的历史已置顶会话），随后在同一对话内重置切换到 newSID。
 	convID := h.OpenSession(hostlink.Session{
-		Backend: x.ID,
+		Backend: hostID,
 		ID:      oldSID,
 		File:    "/home/box/.gemini/antigravity-cli/conversations/old.pb",
 		Cwd:     "/home/box/old",
@@ -240,22 +225,22 @@ func TestSessionTransitionBeforeStateEventDrains(t *testing.T) {
 		RankRev: 3,
 	})
 	flush()
-	calls := d.Chat(x.ID).Took()
+	calls := d.Chat(hostID).Took()
 	if len(calls) != 1 || calls[0].Method != "conv.open" {
 		t.Fatalf("OpenSession calls = %+v", calls)
 	}
 	convName := calls[0].Conv()
 
 	// 推送重置后的新会话状态（conv.State() 已更新为 newSID，但 Hub 主循环的 handleStateEvent 尚未执行）。
-	d.Chat(x.ID).Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"session":"` + newSID + `","harness":"agy","title":"","preview":"","cwd":"/home/box/new","busy":true}`)
+	d.Chat(hostID).Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"session":"` + newSID + `","harness":"agy","title":"","preview":"","cwd":"/home/box/new","busy":true}`)
 
 	// 断言 1（C3）：查询 oldSID 时必须返回 oldSID 自身，不得被改写成 newSID。
-	if gotOld, ok := h.Session(x.ID, oldSID); !ok || gotOld.ID != oldSID || !gotOld.Pinned || gotOld.Title != "旧会话标题" || gotOld.File == "" {
+	if gotOld, ok := h.Session(hostID, oldSID); !ok || gotOld.ID != oldSID || !gotOld.Pinned || gotOld.Title != "旧会话标题" || gotOld.File == "" {
 		t.Fatalf("切换窗口内查询 oldSID 返回错误：(%+v, %v)", gotOld, ok)
 	}
 
 	// 断言 2（C2）：查询 newSID 与合成当前会话时不得混入 oldSID 的置顶、标题、路径或手动排序版本。
-	gotNew, ok := h.Session(x.ID, newSID)
+	gotNew, ok := h.Session(hostID, newSID)
 	if !ok || gotNew.ID != newSID || gotNew.Pinned || gotNew.Title != "" || gotNew.File != "" || gotNew.Rank != 0 || gotNew.RankRev != 0 {
 		t.Fatalf("切换窗口内查询 newSID 混入旧会话元数据：(%+v, %v)", gotNew, ok)
 	}
@@ -274,7 +259,7 @@ func TestSessionTransitionBeforeStateEventDrains(t *testing.T) {
 		t.Fatalf("切换窗口内置顶 newSID 报错：%v", failures)
 	}
 	if got := d.TakeCallStrings("sessions."); !slices.Equal(got, []string{
-		x.ID + ` sessions.pin {"pinned":true,"session":"` + newSID + `"}`,
+		hostID + ` sessions.pin {"pinned":true,"session":"` + newSID + `"}`,
 	}) {
 		t.Fatalf("切换窗口内置顶 newSID 发出的 RPC = %v", got)
 	}

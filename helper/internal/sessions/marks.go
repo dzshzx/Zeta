@@ -153,39 +153,46 @@ func markSessions(e *harness.Env, path string, sessions []string, on bool) error
 
 func editMarks(e *harness.Env, path string, edit func(marks map[string]string)) error {
 	return lockedMarks(context.Background(), path, func(marks map[string]string) bool {
-		if len(marks) > 0 {
-			existing := e.SessionIDs()
-			var missing []string
-			for id := range marks {
-				switch {
-				case existing[id]:
-				case !fsutil.IsSessionID(id):
-					delete(marks, id)
-				default:
-					missing = append(missing, id)
-				}
-			}
-			if len(missing) > 0 {
-				byID := e.SessionFilesByID(context.Background(), missing)
-				var unrecorded []string
-				for _, id := range missing {
-					if len(byID[id]) == 0 {
-						unrecorded = append(unrecorded, id)
-					}
-				}
-				if len(unrecorded) > 0 {
-					owned := harness.OwnedUnrecordedSessions(e, unrecorded)
-					for _, id := range unrecorded {
-						if !owned[id] {
-							delete(marks, id)
-						}
-					}
-				}
-			}
-		}
+		pruneStaleMarks(e, marks)
 		edit(marks)
 		return true
 	})
+}
+
+func pruneStaleMarks(e *harness.Env, marks map[string]string) {
+	if len(marks) == 0 {
+		return
+	}
+	existing := e.SessionIDs()
+	var missing []string
+	for id := range marks {
+		switch {
+		case existing[id]:
+		case !fsutil.IsSessionID(id):
+			delete(marks, id)
+		default:
+			missing = append(missing, id)
+		}
+	}
+	if len(missing) == 0 {
+		return
+	}
+	byID := e.SessionFilesByID(context.Background(), missing)
+	var unrecorded []string
+	for _, id := range missing {
+		if len(byID[id]) == 0 {
+			unrecorded = append(unrecorded, id)
+		}
+	}
+	if len(unrecorded) == 0 {
+		return
+	}
+	owned := harness.OwnedUnrecordedSessions(e, unrecorded)
+	for _, id := range unrecorded {
+		if !owned[id] {
+			delete(marks, id)
+		}
+	}
 }
 
 func lockedMarks(ctx context.Context, path string, edit func(map[string]string) bool) error {

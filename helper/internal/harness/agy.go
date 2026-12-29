@@ -416,23 +416,15 @@ func (agyHarness) WatchDirs(e *Env) []string {
 }
 
 func (agyHarness) OwnsSession(e *Env, id string) bool {
-	if agystore.HasSessionData(e.Agy, id) {
-		return true
-	}
-	for _, snap := range e.HostManager().List() {
-		if snap.Meta.Harness == sessionproto.HarnessAgy && snap.Meta.Session == id {
-			return true
-		}
-	}
-	return false
+	return agystore.HasSessionData(e.Agy, id) || hostedSession(e, sessionproto.HarnessAgy, id)
 }
 
-func (h agyHarness) Mark(e *Env, id, mark string, on bool) (bool, error) {
+func (agyHarness) Mark(e *Env, id, mark string, on bool) (bool, error) {
 	if !agystore.IsSessionID(id) {
 		return false, nil
 	}
 	if !agystore.HasSessionData(e.Agy, id) {
-		if !h.OwnsSession(e, id) {
+		if !hostedSession(e, sessionproto.HarnessAgy, id) {
 			return false, nil
 		}
 		if !on {

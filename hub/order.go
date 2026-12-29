@@ -200,12 +200,17 @@ func (h *Hub) batchEntryRankChanges(list []hostlink.Session, targetPinned func(h
 	if !v.fresh {
 		v = h.sorted(v.now, v.current)
 	}
-	list = slices.Clone(list)
+	cloned := false
 	for i := range list {
-		if list[i].Rank == 0 && list[i].RankRev == 0 {
-			if at := slices.IndexFunc(v.ordered, func(x hostlink.Session) bool { return sameSession(x, list[i]) }); at >= 0 {
-				list[i].Rank = v.ordered[at].Rank
+		if list[i].Rank != 0 || list[i].RankRev != 0 {
+			continue
+		}
+		if at := slices.IndexFunc(v.ordered, func(x hostlink.Session) bool { return sameSession(x, list[i]) }); at >= 0 {
+			if !cloned {
+				list = slices.Clone(list)
+				cloned = true
 			}
+			list[i].Rank = v.ordered[at].Rank
 		}
 	}
 	movingKeys := make(map[string]bool, len(list))

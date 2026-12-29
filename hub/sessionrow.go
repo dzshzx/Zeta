@@ -106,6 +106,7 @@ func MergeCurrentSession(ch *Chat, st *chat.State) hostlink.Session {
 		return hostlink.Session{}
 	}
 	s := ch.Session
+	s.Backend = cmp.Or(s.Backend, ch.Backend)
 	if st == nil {
 		if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
 			s.Harness = parsed
@@ -113,18 +114,7 @@ func MergeCurrentSession(ch *Chat, st *chat.State) hostlink.Session {
 		return s
 	}
 	if st.Session != "" && s.ID != "" && s.ID != st.Session {
-		s = hostlink.Session{
-			Backend: cmp.Or(s.Backend, ch.Backend),
-			ID:      st.Session,
-			Cwd:     st.Cwd,
-			Harness: st.Harness,
-			Title:   st.Title,
-			Preview: st.Preview,
-		}
-		if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
-			s.Harness = parsed
-		}
-		return s
+		s = hostlink.Session{Backend: s.Backend}
 	}
 	if st.Session != "" {
 		s.ID = st.Session

@@ -83,23 +83,20 @@ func (h *Hub) updateCopies(s hostlink.Session, change func(x *hostlink.Session),
 		h.search.extra[key] = extra
 	}
 	for _, e := range h.convs.entries {
-		switch {
-		case sameSession(e.session, s):
-			change(&e.session)
-			if notify {
-				e.touchMeta()
+		if !sameSession(e.session, s) {
+			if s.ID == "" || e.backend != s.Backend || e.sessionID() != s.ID {
+				continue
 			}
-		case s.ID != "" && e.backend == s.Backend && e.sessionID() == s.ID:
 			if e.session.ID == "" {
 				e.session.Backend = cmp.Or(e.session.Backend, e.backend, s.Backend)
 				e.session.ID = s.ID
 			} else {
 				e.session = e.resolvedSessionFor(s.ID)
 			}
-			change(&e.session)
-			if notify {
-				e.touchMeta()
-			}
+		}
+		change(&e.session)
+		if notify {
+			e.touchMeta()
 		}
 	}
 	if notify {
