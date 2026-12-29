@@ -596,4 +596,63 @@ class FollowBottomTest : ComposeUiTest() {
         )
         runtime.settings.turnTopReading = false
     }
+
+    @Test
+    fun chatBottomAwareLayoutClipsMessagesAboveBottomSafeInset() {
+        val navInsetPx = 42
+        val fakeNavInsets =
+            object : WindowInsets {
+                override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
+
+                override fun getTop(density: Density) = 0
+
+                override fun getRight(density: Density, layoutDirection: LayoutDirection) = 0
+
+                override fun getBottom(density: Density) = navInsetPx
+            }
+        var reportedChromePx = -1
+        compose.setContent {
+            ZetaTheme {
+                ChatBottomAwareLayout(
+                    modifier = Modifier.fillMaxSize().testTag("chat_layout_root"),
+                    topPadding = 0.dp,
+                    initialBottomBarHeightPx = { 0 },
+                    bottomInsets = fakeNavInsets,
+                    bottomBar = {
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .windowInsetsPadding(fakeNavInsets)
+                                .height(80.dp)
+                                .testTag("chat_bottom_bar"),
+                        )
+                    },
+                    content = { bottomPx ->
+                        reportedChromePx = bottomPx()
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f))
+                            top.yukonga.miuix.kmp.basic.Text(
+                                "底部消息行",
+                                Modifier.fillMaxWidth().height(96.dp).testTag("chat_tail_msg"),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        val rootBounds = compose.onNodeWithTag("chat_layout_root").fetchSemanticsNode().boundsInRoot
+        val barBounds = compose.onNodeWithTag("chat_bottom_bar").fetchSemanticsNode().boundsInRoot
+        val msgBounds = compose.onNodeWithTag("chat_tail_msg").fetchSemanticsNode().boundsInRoot
+        org.junit.Assert.assertTrue(
+            "聊天内容节点底边不得跨入底部手势安全区：msg.bottom=${msgBounds.bottom}, limit=${rootBounds.bottom - navInsetPx}",
+            msgBounds.bottom <= rootBounds.bottom - navInsetPx + 0.5f,
+        )
+        org.junit.Assert.assertEquals(
+            "扣掉视口底边安全区后，下传给列表的底栏遮挡高度应精确等于浮岛净高",
+            barBounds.height,
+            reportedChromePx.toFloat(),
+            1.5f,
+        )
+    }
 }

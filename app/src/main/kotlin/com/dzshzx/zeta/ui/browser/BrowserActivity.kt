@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -94,16 +95,23 @@ import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
+import com.dzshzx.zeta.ui.components.miuix.FloatingPillHeight
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
-import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.PageTopBarRowHeight
+import com.dzshzx.zeta.ui.components.miuix.SolidSurface
+import com.dzshzx.zeta.ui.components.miuix.TopBarHorizontalPadding
+import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
+import com.dzshzx.zeta.ui.components.miuix.solidCapsule
 import com.dzshzx.zeta.ui.components.miuix.solidFloatSurface
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.Icon
@@ -300,76 +308,82 @@ internal fun BrowserTopBar(
     onCancelEdit: () -> Unit,
     menu: List<MenuEntry>,
 ) {
-    Column(
-        Modifier.fillMaxWidth()
-            .background(MiuixTheme.colorScheme.surface)
-            .windowInsetsPadding(
-                barSafeInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            ),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = BarHeight).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    FloatingBarHost {
+        Column(
+            Modifier.fillMaxWidth()
+                .background(MiuixTheme.colorScheme.surface)
+                .windowInsetsPadding(
+                    barSafeInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                ),
         ) {
-            BarSide(visible = !editing) {
-                FlatIconButton(
-                    icon = MiuixSymbolIcons.ChevronBackward,
-                    contentDescription =
-                        if (canGoBack) Strings.browserBack() else Strings.browserClose(),
-                    size = IconButtonSize.Large,
-                    onClick = if (canGoBack) onGoBack else onExit,
-                )
-                FlatIconButton(
-                    icon = MiuixSymbolIcons.ChevronForward,
-                    contentDescription = Strings.browserForward(),
-                    size = IconButtonSize.Large,
-                    enabled = AgentBrowser.canGoForward,
-                    onClick = AgentBrowser::forwardByUser,
-                )
-            }
-            AddressPill(
-                editing = editing,
-                host = host,
-                address = address,
-                url = url,
-                onStartEdit = onStartEdit,
-                onAddressChange = onAddressChange,
-                onGo = onGo,
-                onCancelEdit = onCancelEdit,
-                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
-            )
-            BarSide(visible = editing) {
-                Box(
-                    modifier =
-                        Modifier.heightIn(min = AddressHeight)
-                            .clip(CircleShape)
-                            .clickable(role = Role.Button, onClick = onCancelEdit)
-                            .padding(horizontal = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = Strings.commonCancel(),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            Row(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .heightIn(min = BarHeight)
+                        .padding(horizontal = TopBarHorizontalPadding, vertical = ZetaSpacing.Xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BarSide(visible = !editing) {
+                    IconActionButton(
+                        icon = MiuixSymbolIcons.ChevronBackward,
+                        contentDescription =
+                            if (canGoBack) Strings.browserBack() else Strings.browserClose(),
+                        onClick = if (canGoBack) onGoBack else onExit,
+                    )
+                    Spacer(Modifier.width(ZetaSpacing.Xxs))
+                    FlatIconButton(
+                        icon = MiuixSymbolIcons.ChevronForward,
+                        contentDescription = Strings.browserForward(),
+                        size = IconButtonSize.Medium,
+                        enabled = AgentBrowser.canGoForward,
+                        onClick = AgentBrowser::forwardByUser,
                     )
                 }
-            }
-            BarSide(visible = !editing) {
-                val loading = AgentBrowser.loading
-                FlatIconButton(
-                    icon = if (loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
-                    contentDescription =
-                        if (loading) Strings.browserStop() else Strings.browserReload(),
-                    size = IconButtonSize.Large,
-                    enabled = AgentBrowser.hasPage(),
-                    onClick = AgentBrowser::reloadOrStopByUser,
+                AddressPill(
+                    editing = editing,
+                    host = host,
+                    address = address,
+                    url = url,
+                    onStartEdit = onStartEdit,
+                    onAddressChange = onAddressChange,
+                    onGo = onGo,
+                    onCancelEdit = onCancelEdit,
+                    modifier = Modifier.weight(1f).padding(horizontal = ZetaSpacing.Xs),
                 )
-                RowMoreMenu(Strings.componentsMore(), menu)
+                BarSide(visible = editing) {
+                    Box(
+                        modifier =
+                            Modifier.heightIn(min = AddressHeight)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = onCancelEdit)
+                                .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = Strings.commonCancel(),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                BarSide(visible = !editing) {
+                    val loading = AgentBrowser.loading
+                    FlatIconButton(
+                        icon = if (loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
+                        contentDescription =
+                            if (loading) Strings.browserStop() else Strings.browserReload(),
+                        size = IconButtonSize.Medium,
+                        enabled = AgentBrowser.hasPage(),
+                        onClick = AgentBrowser::reloadOrStopByUser,
+                    )
+                    Spacer(Modifier.width(ZetaSpacing.Xxs))
+                    TopBarMoreMenu(menu)
+                }
             }
+            LoadingLine(visible = AgentBrowser.loading, progress = AgentBrowser.progress)
         }
-        LoadingLine(visible = AgentBrowser.loading, progress = AgentBrowser.progress)
     }
 }
 
@@ -380,7 +394,12 @@ private fun RowScope.BarSide(visible: Boolean, content: @Composable () -> Unit) 
         expandFrom = Alignment.Start,
         label = "browser-bar-side",
     ) {
-        Row { content() }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            content()
+        }
     }
 }
 
@@ -403,8 +422,7 @@ private fun AddressPill(
         modifier =
             modifier
                 .heightIn(min = AddressHeight)
-                .clip(CircleShape)
-                .background(colors.secondaryContainer)
+                .solidCapsule(fill = SolidSurface.searchCapsuleFill())
                 .then(
                     if (editing) Modifier
                     else
@@ -415,10 +433,10 @@ private fun AddressPill(
                         ),
                 )
                 .padding(
-                    start = 12.dp,
-                    end = if (editing) 2.dp else 12.dp,
-                    top = 4.dp,
-                    bottom = 4.dp,
+                    start = ZetaSpacing.Md,
+                    end = if (editing) ZetaSpacing.Xs else ZetaSpacing.Md,
+                    top = ZetaSpacing.Xs,
+                    bottom = ZetaSpacing.Xs,
                 ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -429,7 +447,7 @@ private fun AddressPill(
             modifier = Modifier.size(15.dp),
             tint = colors.onSurfaceVariantSummary,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (if (editing) address.text.isEmpty() else host.isEmpty()) {
                 AddressText(hint, colors.onSurfaceVariantSummary)
@@ -508,8 +526,8 @@ private fun AddressInput(
     )
 }
 
-private val BarHeight = 52.dp
-private val AddressHeight = 40.dp
+private val BarHeight = PageTopBarRowHeight
+private val AddressHeight = FloatingPillHeight
 
 @Composable
 private fun browserMenu(

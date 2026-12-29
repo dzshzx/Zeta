@@ -114,8 +114,11 @@ internal fun TableFullScreenPage(table: MarkdownTable, onBack: () -> Unit) {
                             contentType = { _, _ -> "md_table_full_row" },
                         ) { rowIndex, row ->
                             val stripe =
-                                if (rowIndex % 2 == 1) colors.tonalFill.copy(alpha = 0.4f)
-                                else colors.surface
+                                if (rowIndex % 2 == 1) {
+                                    colors.tonalFill.copy(alpha = colors.tonalFill.alpha * 0.45f)
+                                } else {
+                                    colors.surface
+                                }
                             Column(Modifier.fillMaxWidth().background(stripe)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().horizontalScroll(hScroll),

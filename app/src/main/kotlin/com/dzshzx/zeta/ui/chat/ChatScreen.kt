@@ -29,6 +29,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.Layout
@@ -912,10 +913,7 @@ internal fun ChatBottomAwareLayout(
     val publishedChromeHeight = remember { IntArray(1).apply { this[0] = initialChrome } }
     val chromeHeightState = remember { mutableIntStateOf(initialChrome) }
     val latestBottomInsets by rememberUpdatedState(bottomInsets)
-    val readBottomHeightPx =
-        remember(chromeHeightState, density) {
-            { chromeHeightState.intValue + latestBottomInsets.getBottom(density) }
-        }
+    val readBottomHeightPx = remember(chromeHeightState) { { chromeHeightState.intValue } }
     val latestTopPadding by rememberUpdatedState(topPadding)
     val measurePolicy =
         remember(retainedBottomHeight, publishedChromeHeight, chromeHeightState) {
@@ -946,7 +944,9 @@ internal fun ChatBottomAwareLayout(
                 }
                 val width = constraints.maxWidth
                 val height = constraints.maxHeight
-                val contentPlaceable = measurables[0].measure(Constraints.fixed(width, height))
+                val contentHeight = (height - insetPx).coerceAtLeast(0)
+                val contentPlaceable =
+                    measurables[0].measure(Constraints.fixed(width, contentHeight))
                 layout(width, height) {
                     contentPlaceable.placeRelative(0, 0)
                     bottomPlaceables.forEach { placeable ->
@@ -961,7 +961,7 @@ internal fun ChatBottomAwareLayout(
     Layout(
         modifier = modifier,
         content = {
-            Box(Modifier.fillMaxSize().semantics { isTraversalGroup = true }) {
+            Box(Modifier.fillMaxSize().clipToBounds().semantics { isTraversalGroup = true }) {
                 content(readBottomHeightPx)
             }
             Box(

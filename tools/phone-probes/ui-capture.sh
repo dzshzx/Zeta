@@ -665,7 +665,7 @@ run_chat_capture() {
   sleep 1.5
   cap_screen "50_chat_multi_image_draft" "core"
   if tap_main_re "sample_2" 0; then
-    cap_screen "51_image_viewer_draft" "previews"
+    cap_screen "51_image_viewer_draft" "media_viewer"
     cap_key 4; sleep 0.7
   fi
 
@@ -682,7 +682,7 @@ run_chat_capture() {
   cap_swipe 610 750 610 2150 280; sleep 0.7
   cap_screen "52_chat_sent_user_4thumbs" "core"
   if tap_main_re "sample_|^图片$|\\+[0-9]" 0; then
-    cap_screen "53_image_viewer_sent_bubble" "previews"
+    cap_screen "53_image_viewer_sent_bubble" "media_viewer"
     back_until_node_main "^历史对话$" 2
   fi
 
@@ -742,12 +742,18 @@ run_previews_capture() {
   send_main "previews-rich-audit-turn"
   wait_node_main "查看 ZIP 压缩包" 25
   sleep 1.5
-  cap_swipe 610 750 610 2150 280; sleep 0.6
-  cap_swipe 610 750 610 2150 280; sleep 0.7
+  local sw
+  for ((sw = 0; sw < 4; sw++)); do
+    if has_node_main "思考 1 次|调用 1 个工具"; then
+      break
+    fi
+    cap_swipe 610 750 610 2200 240
+    sleep 0.65
+  done
   cap_screen "60_chat_rich_top" "core"
 
   cap_flow_begin "flow_03_work_timeline_fold" 2
-  cap_flow_tap_tag_or_text "flow_03_work_timeline_fold" 1 "expand_work_timeline" 0 "思考|步骤|次工具|执行命令" 0.8
+  cap_flow_tap_tag_or_text "flow_03_work_timeline_fold" 1 "expand_work_timeline" 0 "思考 1 次|调用 1 个工具" 0.8
   cap_screen "62_chat_work_timeline_expanded" "core"
   cap_flow_tap_tag_or_text "flow_03_work_timeline_fold" 2 "collapse_work_timeline" 1 "思考 1 次|调用 1 个工具" 0.8
   cap_flow_end "flow_03_work_timeline_fold"
@@ -755,7 +761,7 @@ run_previews_capture() {
   tap_main_re "思考 1 次|调用 1 个工具" 0 || true
   sleep 0.7
   if tap_main_re "思考已完成|思考过程" 0; then
-    cap_screen "63_thinking_detail" "previews"
+    cap_screen "63_thinking_detail" "core"
     if ! has_node_main "全要素渲染检查"; then
       back_until_node_main "全要素渲染检查" 2
     else
