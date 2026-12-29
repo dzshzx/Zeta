@@ -411,7 +411,7 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		e.lastPrompts = nextSig
 	}
 
-	if prev.Session != "" && next.Session != "" && prev.Session != next.Session {
+	if prev.Session != "" && next.Session != "" && prev.Session != next.Session && e.session.ID != next.Session {
 		e.session = hostlink.Session{Backend: backend, ID: next.Session, Cwd: next.Cwd, Harness: next.Harness, Title: next.Title, Preview: next.Preview}
 		e.touchMeta()
 	}

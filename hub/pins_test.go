@@ -198,3 +198,87 @@ func TestPinAndArchiveUnlistedForegroundNewChat(t *testing.T) {
 		t.Fatalf("新对话归档发出的 RPC = %v", got)
 	}
 }
+
+func TestSessionTransitionBeforeStateEventDrains(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	var queued []func()
+	flush := func() {
+		for len(queued) > 0 {
+			fn := queued[0]
+			queued = queued[1:]
+			fn()
+		}
+	}
+	h := New(s, testPorts(d), func(fn func()) { fn() }, func(fn func()) {
+		queued = append(queued, fn)
+	})
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Start()
+	flush()
+
+	const (
+		oldSID = "09bcfb16-001c-4fa7-914e-cd4d77baecff"
+		newSID = "11111111-2222-4333-8444-555555555555"
+	)
+	// 打开一条不在 h.sessions 中的既有会话（如超出最近 100 条的历史已置顶会话），随后在同一对话内重置切换到 newSID。
+	convID := h.OpenSession(hostlink.Session{
+		Backend: x.ID,
+		ID:      oldSID,
+		File:    "/home/box/.gemini/antigravity-cli/conversations/old.pb",
+		Cwd:     "/home/box/old",
+		Title:   "旧会话标题",
+		Harness: "agy",
+		Pinned:  true,
+		Rank:    500,
+		RankRev: 3,
+	})
+	flush()
+	calls := d.Chat(x.ID).Took()
+	if len(calls) != 1 || calls[0].Method != "conv.open" {
+		t.Fatalf("OpenSession calls = %+v", calls)
+	}
+	convName := calls[0].Conv()
+
+	// 推送重置后的新会话状态（conv.State() 已更新为 newSID，但 Hub 主循环的 handleStateEvent 尚未执行）。
+	d.Chat(x.ID).Push(`{"type":"conv.state","conv":"` + convName + `","full":true,"session":"` + newSID + `","harness":"agy","title":"","preview":"","cwd":"/home/box/new","busy":true}`)
+
+	// 断言 1（C3）：查询 oldSID 时必须返回 oldSID 自身，不得被改写成 newSID。
+	if gotOld, ok := h.Session(x.ID, oldSID); !ok || gotOld.ID != oldSID || !gotOld.Pinned || gotOld.Title != "旧会话标题" || gotOld.File == "" {
+		t.Fatalf("切换窗口内查询 oldSID 返回错误：(%+v, %v)", gotOld, ok)
+	}
+
+	// 断言 2（C2）：查询 newSID 与合成当前会话时不得混入 oldSID 的置顶、标题、路径或手动排序版本。
+	gotNew, ok := h.Session(x.ID, newSID)
+	if !ok || gotNew.ID != newSID || gotNew.Pinned || gotNew.Title != "" || gotNew.File != "" || gotNew.Rank != 0 || gotNew.RankRev != 0 {
+		t.Fatalf("切换窗口内查询 newSID 混入旧会话元数据：(%+v, %v)", gotNew, ok)
+	}
+	ch := h.Conv(convID)
+	st := ch.Conv.State()
+	cur := MergeCurrentSession(ch, &st)
+	if cur.ID != newSID || cur.Pinned || cur.Title != "" || cur.File != "" || cur.Rank != 0 || cur.RankRev != 0 {
+		t.Fatalf("切换窗口内 MergeCurrentSession 混入旧会话元数据：%+v", cur)
+	}
+
+	// 断言 3（updateCopies + handleStateEvent）：在该窗口内立即对 newSID 置顶，应发 pinned:true，且后续排队的 handleStateEvent 不得冲掉乐观置顶。
+	var failures []error
+	h.TogglePin(cur, func(err error) { failures = append(failures, err) })
+	flush()
+	if len(failures) != 0 {
+		t.Fatalf("切换窗口内置顶 newSID 报错：%v", failures)
+	}
+	if got := d.TakeCallStrings("sessions."); !slices.Equal(got, []string{
+		x.ID + ` sessions.pin {"pinned":true,"session":"` + newSID + `"}`,
+	}) {
+		t.Fatalf("切换窗口内置顶 newSID 发出的 RPC = %v", got)
+	}
+	if after := h.Conv(convID).Session; after.ID != newSID || !after.Pinned {
+		t.Fatalf("handleStateEvent 排空后乐观置顶丢失：%+v", after)
+	}
+}

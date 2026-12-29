@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"strings"
 	"time"
 
@@ -106,6 +107,20 @@ func MergeCurrentSession(ch *Chat, st *chat.State) hostlink.Session {
 	}
 	s := ch.Session
 	if st == nil {
+		if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
+			s.Harness = parsed
+		}
+		return s
+	}
+	if st.Session != "" && s.ID != "" && s.ID != st.Session {
+		s = hostlink.Session{
+			Backend: cmp.Or(s.Backend, ch.Backend),
+			ID:      st.Session,
+			Cwd:     st.Cwd,
+			Harness: st.Harness,
+			Title:   st.Title,
+			Preview: st.Preview,
+		}
 		if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
 			s.Harness = parsed
 		}

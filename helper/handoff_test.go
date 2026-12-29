@@ -25,14 +25,15 @@ import (
 const handoffID = "eeeeeeee-1111-4222-8333-444444444444"
 
 type mockHost struct {
-	mu       sync.Mutex
-	dir      string
-	key      string
-	meta     host.Meta
-	tracker  *host.Tracker
-	ln       net.Listener
-	onStop   func()
-	released bool
+	mu        sync.Mutex
+	dir       string
+	key       string
+	meta      host.Meta
+	tracker   *host.Tracker
+	ln        net.Listener
+	onStop    func()
+	released  bool
+	snapshots int
 }
 
 func startMockHost(t *testing.T, dir string, meta host.Meta, lines []string, onStop func()) *mockHost {
@@ -79,6 +80,12 @@ func (m *mockHost) setMeta(fn func(*host.Meta)) {
 
 func (m *mockHost) close() { _ = m.ln.Close() }
 
+func (m *mockHost) snapshotCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.snapshots
+}
+
 func (m *mockHost) serve() {
 	for {
 		c, err := m.ln.Accept()
@@ -105,6 +112,7 @@ func (m *mockHost) handle(c net.Conn) {
 	switch req.Type {
 	case "snapshot":
 		m.mu.Lock()
+		m.snapshots++
 		snap := m.tracker.Snapshot(m.key, m.meta, 0)
 		snap.Meta = m.meta
 		m.mu.Unlock()

@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -209,5 +210,64 @@ func TestPinAndOrderLiveHostedAgyBeforeTranscriptFlushes(t *testing.T) {
 	}
 	if got := asObj(c.ok("sessions.order", `"session":"`+handoffID+`","rank":12345`)); fmt.Sprint(got["rank"]) != "12345" {
 		t.Fatalf("排序未落盘托管会话：%v", got)
+	}
+}
+
+func TestEditMarksBatchesHostSnapshotAcrossStaleAndInvalidEntries(t *testing.T) {
+	e := testEnv(t)
+	writeSession(t, e, sessionA, "有效记录")
+
+	dir := filepath.Join(e.Hosts, "k-batch")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	pid, done := agyProc(t, e, handoffID, "idle", false, harness.HostMark+"=zeta/k-batch")
+	mh := startMockHost(t, dir, host.Meta{
+		PID:         pid,
+		Harness:     "agy",
+		BusProtocol: 2,
+		Session:     handoffID,
+		Cwd:         e.Home,
+	}, turnOn, nil)
+	_ = done
+
+	// 场景 1：仅含非法会话号时，editMarks 自身不得发起任何 host.sock snapshot RPC（仅 markOwn 校验 sessionA 归属发起 1 次）。
+	var invalidLines strings.Builder
+	for i := range 5 {
+		fmt.Fprintf(&invalidLines, "../bad-%d\n", i)
+	}
+	writeFile(t, e.Pinned, invalidLines.String())
+	beforeInvalid := mh.snapshotCount()
+	if err := sessions.PinSessions(e, []string{sessionA}, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := mh.snapshotCount() - beforeInvalid; got != 1 {
+		t.Fatalf("清理 5 条非法标记时共发起了 %d 次 host snapshot RPC，期望仅 markOwn 1 次（editMarks 0 次）", got)
+	}
+
+	// 场景 2：含 20 条已删过期会话号、5 条非法会话号与在跑未刷盘托管会话号时，editMarks 最多发起 1 次批量 host.sock snapshot RPC（合计 2 次）。
+	var mixedLines strings.Builder
+	for i := range 20 {
+		fmt.Fprintf(&mixedLines, "deadbeef-0000-4000-8000-%012d\n", i)
+	}
+	for i := range 5 {
+		fmt.Fprintf(&mixedLines, "bad/%d\n", i)
+	}
+	fmt.Fprintf(&mixedLines, "%s\n", handoffID)
+	writeFile(t, e.Pinned, mixedLines.String())
+
+	beforeMixed := mh.snapshotCount()
+	if err := sessions.PinSessions(e, []string{sessionA}, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := mh.snapshotCount() - beforeMixed; got != 2 {
+		t.Fatalf("清理 20 条过期标记共发起了 %d 次 host snapshot RPC，期望 2 次（markOwn 1 次 + editMarks 批量 1 次）", got)
+	}
+	after := sessions.ReadMarkLines(e.Pinned)
+	if _, ok := after[handoffID]; !ok {
+		t.Fatalf("在跑托管会话的标记被误删：%v", after)
+	}
+	if _, ok := after[sessionA]; !ok || len(after) != 2 {
+		t.Fatalf("过期或非法标记未清理干净：%v", after)
 	}
 }

@@ -166,7 +166,7 @@ func (e *convEntry) syncNewSessionID(next chat.State) bool {
 	return true
 }
 
-func (e *convEntry) resolvedSession() hostlink.Session {
+func (e *convEntry) resolvedSessionFor(id string) hostlink.Session {
 	if e == nil {
 		return hostlink.Session{}
 	}
@@ -174,7 +174,9 @@ func (e *convEntry) resolvedSession() hostlink.Session {
 	s.Backend = cmp.Or(s.Backend, e.backend)
 	if c := e.activeOrPendingConv(); c != nil {
 		st := c.State()
-		return MergeCurrentSession(&Chat{Backend: s.Backend, Session: s}, &st)
+		if st.Session == "" || id == "" || st.Session == id {
+			return MergeCurrentSession(&Chat{Backend: s.Backend, Session: s}, &st)
+		}
 	}
 	return MergeCurrentSession(&Chat{Backend: s.Backend, Session: s}, nil)
 }
