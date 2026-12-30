@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -22,6 +23,7 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private fun diagFilesTransport(): InMemoryHubTransport =
@@ -113,23 +115,24 @@ class DiagnosticsScreenTest : ComposeUiTest() {
 }
 
 class DiagnosticsScreenMotionTest : ComposeUiTest(motionScale = 1f) {
-    @Test
-    fun fileSubpageAutoDismissesUnderlyingDropdownAndIsolatesBackDuringTransitions() {
+    private class BackCounts {
+        var outer = 0
+        var diag = 0
+    }
+
+    private fun openDropdownWithDiagnostics(): BackCounts {
         val runtime = Fixtures.readyRuntime(app, transport = diagFilesTransport())
         runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation, Fixtures.vps))
-        var outerBacks = 0
-        var diagBacks = 0
+        val backs = BackCounts()
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
-                    BackHandler { outerBacks++ }
-                    DiagnosticsScreen(onBack = { diagBacks++ })
+                    BackHandler { backs.outer++ }
+                    DiagnosticsScreen(onBack = { backs.diag++ })
                 }
             }
         }
-
-        // 等待 diag.files 异步加载落定（刷新按钮恢复可用），避免滚动时列表仍挂载 LoadingSpinner 无限时钟
         awaitUi {
             compose
                 .onAllNodes(hasContentDescription(Strings.diagReload()) and isEnabled())
@@ -138,40 +141,58 @@ class DiagnosticsScreenMotionTest : ComposeUiTest(motionScale = 1f) {
         }
         compose.waitForIdle()
 
-        // 滚至 "排查断连" 使紧邻的 LogDeviceGroup 与 stderr 同屏挂载，展开双主机下拉菜单
         compose.scrollListTo("排查断连").assertIsDisplayed()
         compose.onAllNodesWithText(Fixtures.vps.name).assertCountEquals(0)
         compose.onNodeWithText(Strings.diagLogDevice()).assertIsDisplayed().performClick()
         advanceUi(400L)
         compose.onNodeWithText(Fixtures.vps.name).assertExists()
+        return backs
+    }
+
+    @Test
+    fun fileSubpageIsolatesBackDuringTransitions() {
+        val backs = openDropdownWithDiagnostics()
 
         compose.onNodeWithText("排查断连").performSemanticsAction(SemanticsActions.OnClick)
         advanceUi(32L)
         compose.onNodeWithText("/tmp/err.log").assertExists()
-        assertEquals(0, outerBacks)
-        assertEquals(0, diagBacks)
-
-        awaitNodes(hasText(Fixtures.vps.name), present = false)
-        compose.onNodeWithText("/tmp/err.log").assertExists()
-        assertEquals(0, outerBacks)
-        assertEquals(0, diagBacks)
+        assertEquals(0, backs.outer)
+        assertEquals(0, backs.diag)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         advanceUi(32L)
         compose.onNodeWithText("/tmp/err.log").assertExists()
-        assertEquals(0, outerBacks)
-        assertEquals(0, diagBacks)
+        assertEquals(0, backs.outer)
+        assertEquals(0, backs.diag)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         advanceUi(32L)
         compose.onNodeWithText("/tmp/err.log").assertExists()
-        assertEquals(0, outerBacks)
-        assertEquals(0, diagBacks)
+        assertEquals(0, backs.outer)
+        assertEquals(0, backs.diag)
 
         advanceUi(800L)
         compose.onAllNodesWithText("/tmp/err.log").assertCountEquals(0)
         compose.onAllNodesWithText(Fixtures.vps.name).assertCountEquals(0)
-        assertEquals(0, outerBacks)
-        assertEquals(0, diagBacks)
+        assertEquals(0, backs.outer)
+        assertEquals(0, backs.diag)
+    }
+
+    @Test
+    fun openingFileSubpageAutoDismissesDropdownBeforeEnterSettles() {
+        val backs = openDropdownWithDiagnostics()
+
+        compose.onNodeWithText("排查断连").performSemanticsAction(SemanticsActions.OnClick)
+        advanceUi(32L)
+        awaitNodes(hasText(Fixtures.vps.name), present = false)
+        val midEnterLeft = compose.onNodeWithText("/tmp/err.log").getUnclippedBoundsInRoot().left
+        advanceUi(800L)
+        val settledLeft = compose.onNodeWithText("/tmp/err.log").getUnclippedBoundsInRoot().left
+        assertTrue(
+            "expected midEnterLeft ($midEnterLeft) > settledLeft ($settledLeft)",
+            midEnterLeft > settledLeft,
+        )
+        assertEquals(0, backs.outer)
+        assertEquals(0, backs.diag)
     }
 }
