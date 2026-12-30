@@ -12,6 +12,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
@@ -29,6 +30,7 @@ import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.ui.overlay.SnapshotNotifier
+import java.lang.reflect.Field
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.Rule
@@ -85,9 +87,8 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         }
 
     /** Compose 的动画时长倍率默认按 0 算，一开始就是放完的样子；无限动画（转圈）停在固定的一帧。 需要观察动画过程的测试在构造时给 motionScale = 1。 */
-    val compose:
-        AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity> =
-        createAndroidComposeRule(effectContext = FixedMotion(motionScale))
+    val compose: GuardedComposeRule =
+        GuardedComposeRule(createAndroidComposeRule(effectContext = FixedMotion(motionScale)))
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(setup).around(compose)
 
@@ -140,7 +141,7 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         }
     }
 
-    fun AndroidComposeTestRule<*, *>.scrollListTo(text: String): SemanticsNodeInteraction {
+    fun GuardedComposeRule.scrollListTo(text: String): SemanticsNodeInteraction {
         withAutoAdvance {
             onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText(text))
         }
@@ -148,7 +149,7 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
     }
 
     /** 点文字是 [text] 的节点，再让时钟走过菜单、弹窗展开的动画。只认摆在界面上的节点。 */
-    fun AndroidComposeTestRule<*, *>.tap(text: String) = tapNode(onNode(hasText(text) and IsPlaced))
+    fun GuardedComposeRule.tap(text: String) = tapNode(onNode(hasText(text) and IsPlaced))
 
     /** 节点摆在了界面上（组合了但只拿来量尺寸、没摆放的不算）。 */
     val IsPlaced = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
@@ -179,7 +180,7 @@ abstract class ComposeUiTest(motionScale: Float = 0f) {
         compose.waitForIdle()
     }
 
-    fun AndroidComposeTestRule<*, *>.tapNode(node: SemanticsNodeInteraction) {
+    fun GuardedComposeRule.tapNode(node: SemanticsNodeInteraction) {
         node.performClick()
         mainClock.advanceTimeBy(600)
         waitForIdle()
@@ -201,10 +202,76 @@ internal fun createTestNavInput():
     return owner to input
 }
 
+private const val EmptyRootWaitMessage =
+    "无已注册的活跃 Compose 根时调用 waitForIdle() 会触发 Compose 2 秒空等；非 Compose 推进请用 bridge.flush() 或 shadowOf(Looper.getMainLooper()).idle()"
+
+class GuardedComposeRule(
+    private val raw:
+        AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>,
+) : ComposeContentTestRule by raw {
+    val activityRule: ActivityScenarioRule<ComponentActivity>
+        get() = raw.activityRule
+
+    val activity: ComponentActivity
+        get() = raw.activity
+
+    internal fun hasRegisteredComposeRoots(): Boolean = raw.hasRegisteredComposeRoots()
+
+    internal fun advanceUi(ms: Long = 500) = raw.advanceUi(ms)
+
+    override fun waitForIdle() {
+        check(hasRegisteredComposeRoots()) { EmptyRootWaitMessage }
+        raw.waitForIdle()
+    }
+
+    override fun <T> runOnIdle(action: () -> T): T {
+        check(hasRegisteredComposeRoots()) { EmptyRootWaitMessage }
+        return raw.runOnIdle(action)
+    }
+}
+
+internal fun AndroidComposeTestRule<*, *>.hasRegisteredComposeRoots(): Boolean {
+    val environmentField =
+        javaClass.findField("environment")
+            ?: error("未找到 AndroidComposeTestRule.environment 字段，无法检查活跃 Compose 根")
+    val environment = environmentField.get(this) ?: return false
+    val registryField =
+        environment.javaClass.findField("composeRootRegistry")
+            ?: error("未找到 AndroidComposeUiTestEnvironment.composeRootRegistry 字段，无法检查活跃 Compose 根")
+    val registry =
+        registryField.get(environment)
+            ?: error("AndroidComposeUiTestEnvironment.composeRootRegistry 为空")
+    val getRegisteredComposeRoots = runCatching {
+        registry.javaClass.getMethod("getRegisteredComposeRoots")
+    }
+        .getOrElse {
+            error("未找到 ComposeRootRegistry.getRegisteredComposeRoots() 方法，无法检查活跃 Compose 根")
+        }
+    val roots =
+        getRegisteredComposeRoots.invoke(registry) as? Collection<*>
+            ?: error("ComposeRootRegistry.getRegisteredComposeRoots() 返回类型非 Collection")
+    return roots.isNotEmpty()
+}
+
+private fun Class<*>.findField(name: String): Field? {
+    var current: Class<*>? = this
+    while (current != null) {
+        try {
+            return current.getDeclaredField(name).apply { isAccessible = true }
+        } catch (_: NoSuchFieldException) {
+            current = current.superclass
+        }
+    }
+    return null
+}
+
 internal fun AndroidComposeTestRule<*, *>.advanceUi(ms: Long = 500) {
+    check(hasRegisteredComposeRoots()) { EmptyRootWaitMessage }
     waitForIdle()
     shadowOf(Looper.getMainLooper()).idle()
     mainClock.advanceTimeBy(ms)
     shadowOf(Looper.getMainLooper()).idle()
-    waitForIdle()
+    if (hasRegisteredComposeRoots()) {
+        waitForIdle()
+    }
 }

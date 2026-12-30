@@ -155,7 +155,7 @@ class ImageGalleryTest : ComposeUiTest() {
             compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         }
 
-    private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.awaitImages() =
+    private fun androidx.compose.ui.test.junit4.ComposeTestRule.awaitImages() =
         awaitMain(5_000) {
             mainClock.advanceTimeByFrame()
             waitForIdle()
