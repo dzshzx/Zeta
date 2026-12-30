@@ -100,7 +100,7 @@ func (h *Hub) updateCopies(s hostlink.Session, change func(x *hostlink.Session),
 		}
 	}
 	if notify {
-		if _, isUnread := h.unread[key]; isUnread || h.activity[s.Backend][s.ID].State != "" || h.showing(s.Backend, s.ID) {
+		if _, isUnread := h.unreadEntry(s.Backend, s.ID); isUnread || h.activity[s.Backend][s.ID].State != "" || h.showing(s.Backend, s.ID) {
 			h.revs.Side++
 		}
 		h.changed()
@@ -111,7 +111,9 @@ func (h *Hub) forget(s hostlink.Session) (restore func()) {
 	same := func(x hostlink.Session) bool { return sameSession(x, s) }
 	at := slices.IndexFunc(h.sessions, same)
 	key := Key(s)
-	unread, hadUnread := h.unread[key]
+	entry, hadEntry := h.readState[s.Backend][s.ID]
+	pending, hadPending := h.pendingRead[key]
+	alerted, hadAlerted := h.lastAlertedTurnEnd[key]
 	query := h.needle()
 	var old hostlink.Session
 	if at >= 0 {
@@ -122,8 +124,16 @@ func (h *Hub) forget(s hostlink.Session) (restore func()) {
 	if hadExtra {
 		delete(h.search.extra, key)
 	}
-	if hadUnread {
-		delete(h.unread, key)
+	if hadEntry {
+		delete(h.readState[s.Backend], s.ID)
+	}
+	if hadPending {
+		delete(h.pendingRead, key)
+	}
+	if hadAlerted {
+		delete(h.lastAlertedTurnEnd, key)
+	}
+	if hadEntry || hadPending {
 		h.revs.Side++
 	}
 	h.changed()
@@ -131,15 +141,31 @@ func (h *Hub) forget(s hostlink.Session) (restore func()) {
 		restored := false
 		if at >= 0 && !slices.ContainsFunc(h.sessions, same) {
 			h.sessions = slices.Insert(h.sessions, min(at, len(h.sessions)), old)
-			if hadUnread {
-				h.unread[key] = unread
-				h.revs.Side++
-			}
 			restored = true
 		}
 		if hadExtra && h.needle() == query && h.search.extra != nil && !slices.ContainsFunc(h.sessions, same) {
 			h.search.extra[key] = oldExtra
 			restored = true
+		}
+		if h.hostIndex(s.Backend) >= 0 {
+			if hadEntry {
+				if h.readState[s.Backend] == nil {
+					h.readState[s.Backend] = map[string]hostlink.ReadStateEntry{}
+				}
+				if _, exists := h.readState[s.Backend][s.ID]; !exists {
+					h.readState[s.Backend][s.ID] = entry
+					h.revs.Side++
+					restored = true
+				}
+			}
+			if hadPending && h.pendingRead[key] < pending {
+				h.pendingRead[key] = pending
+				h.revs.Side++
+				restored = true
+			}
+			if hadAlerted && h.lastAlertedTurnEnd[key] < alerted {
+				h.lastAlertedTurnEnd[key] = alerted
+			}
 		}
 		if restored {
 			h.changed()
@@ -233,6 +259,12 @@ func (h *Hub) markArchivedOptimistic(list []hostlink.Session, archived bool) map
 		if archived && h.showing(s.Backend, s.ID) {
 			h.defocusCurrent()
 		}
+		if archived {
+			if _, unread := h.unreadEntry(s.Backend, s.ID); unread {
+				h.emitSessionRead(s.Backend, s.ID)
+				h.revs.Side++
+			}
+		}
 		key := Key(s)
 		h.archiveGen[key]++
 		gens[key] = h.archiveGen[key]
@@ -292,8 +324,13 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 		return
 	}
 	restore := map[string]func(){}
+	wasUnread := map[string]bool{}
 	for _, s := range list {
-		restore[Key(s)] = h.forget(s)
+		key := Key(s)
+		if _, unread := h.unreadEntry(s.Backend, s.ID); unread {
+			wasUnread[key] = true
+		}
+		restore[key] = h.forget(s)
 	}
 	stale := map[string]bool{}
 	var deleted []hostlink.Session
@@ -313,7 +350,11 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 		case err != nil:
 			stale[s.Backend] = true
 		default:
-			delete(h.pendingRanks, Key(s))
+			key := Key(s)
+			delete(h.pendingRanks, key)
+			if wasUnread[key] {
+				h.emitSessionRead(s.Backend, s.ID)
+			}
 			deleted = append(deleted, s)
 			if h.showing(s.Backend, s.ID) {
 				h.closeEntry(h.convs.foreground(), "deleted", nil)

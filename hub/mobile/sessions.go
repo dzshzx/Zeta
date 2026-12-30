@@ -239,6 +239,9 @@ type (
 	queryParams struct {
 		Query string `json:"query"`
 	}
+	readingBottomParams struct {
+		AtBottom bool `json:"at_bottom"`
+	}
 	moveParams struct {
 		sessionRef
 		Target       *sessionRef `json:"target,omitempty"`
@@ -352,6 +355,10 @@ func init() {
 		if p.Backend != "" && p.ID != "" {
 			c.hub.MarkSeen(hostlink.Session{Backend: p.Backend, ID: p.ID})
 		}
+		return ok, nil
+	})
+	onLoop("session.reading_bottom", func(c *Core, p readingBottomParams) (any, error) {
+		c.hub.SetReadingAtBottom(p.AtBottom)
 		return ok, nil
 	})
 	onLoop("move", func(c *Core, p moveParams) (any, error) {

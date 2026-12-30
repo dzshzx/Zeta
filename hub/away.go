@@ -109,6 +109,7 @@ func (h *Hub) SetPresence(away bool, watching, silent, grace *bool) {
 	wasEffective := h.effectiveAway()
 	wasSilent := h.silent.Load()
 	wasGrace := h.grace.Load()
+	wasPresent := h.windowFocused && !wasEffective && !wasSilent
 
 	if watching != nil {
 		h.bgWatching = *watching
@@ -149,6 +150,9 @@ func (h *Hub) SetPresence(away bool, watching, silent, grace *bool) {
 		if !nowSilent {
 			h.reattachParked()
 		}
+	}
+	if h.isUserPresent() && !wasPresent {
+		h.maybeAutoMarkRead()
 	}
 }
 

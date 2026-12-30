@@ -29,6 +29,7 @@ const (
 	EventConvRekey          = "conv_rekey"
 	EventConvClosed         = "conv_closed"
 	EventPhoneCleanup       = "phone_cleanup"
+	EventSessionRead        = "sessionRead"
 )
 
 func isHostPhonePush(t string) bool {
@@ -272,6 +273,9 @@ func (h *Hub) wireClientEvents(backend string, cl *chat.Client) {
 		OnTurnFinish: func(conv *chat.Conversation, turn chat.Turn, answer string, clearBusy func()) {
 			if !h.hasEventHandler.Load() {
 				clearBusy()
+				if turn.Phase == chat.TurnFinished && turn.TurnEnd > 0 {
+					h.post(h.maybeAutoMarkRead)
+				}
 				return
 			}
 			h.post(func() { h.handleTurnFinish(backend, conv, turn, answer, clearBusy) })
@@ -466,6 +470,9 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	if gainedSession || unnamedStopped {
 		h.retryPendingActivity(backend)
 	}
+	if e.id == h.convs.foregroundID {
+		h.maybeAutoMarkRead()
+	}
 	h.reapIfIdle(convID)
 	if h.silent.Load() && !h.grace.Load() {
 		h.reconcileHost(backend)
@@ -531,6 +538,7 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 	ev.Busy = conv.Busy()
 	h.emitConvEvent(ev)
 
+	h.maybeAutoMarkRead()
 	if conv.Session() == "" && !isConvActive(conv) {
 		h.retryPendingActivity(backend)
 	}

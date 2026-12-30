@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -90,6 +91,7 @@ type Devices struct {
 	hostKey      string
 	handlers     map[string]RPCHandler
 	coreSettings map[string]sessionproto.CoreSettings
+	readState    map[string]map[string]hostlink.ReadStateEntry
 	rpcCalls     []RecordedCall
 	watchers     []*watcher
 	opened       map[string]int
@@ -401,6 +403,93 @@ func (d *Devices) PushActivity(id string, a map[string]hostlink.Activity) {
 	if w := d.last(id, true); w != nil {
 		w.w.Activity(a)
 	}
+}
+
+func cloneReadStateUpdate(u hostlink.ReadStateUpdate) hostlink.ReadStateUpdate {
+	cp := u
+	if u.Type == "" {
+		cp.Type = "readstate.update"
+	}
+	cp.Entries = maps.Clone(u.Entries)
+	cp.Remove = slices.Clone(u.Remove)
+	return cp
+}
+
+// PushReadState 替设备 id 开着的订阅推一份主机权威的会话已读水位，并同步更新桩内记录。
+func (d *Devices) PushReadState(id string, u hostlink.ReadStateUpdate) {
+	cp := cloneReadStateUpdate(u)
+	d.mu.Lock()
+	if d.readState == nil {
+		d.readState = map[string]map[string]hostlink.ReadStateEntry{}
+	}
+	if cp.Full {
+		next := make(map[string]hostlink.ReadStateEntry, len(cp.Entries))
+		for sid, e := range cp.Entries {
+			if sid != "" && !e.Empty() {
+				next[sid] = e
+			}
+		}
+		d.readState[id] = next
+	} else {
+		bySession := d.readState[id]
+		if bySession == nil && len(cp.Entries) > 0 {
+			bySession = map[string]hostlink.ReadStateEntry{}
+			d.readState[id] = bySession
+		}
+		for _, sid := range cp.Remove {
+			delete(bySession, sid)
+		}
+		for sid, e := range cp.Entries {
+			if e.Empty() {
+				delete(bySession, sid)
+			} else {
+				bySession[sid] = e
+			}
+		}
+	}
+	d.mu.Unlock()
+	if w := d.last(id, true); w != nil && w.w.ReadState != nil {
+		w.w.ReadState(cp)
+	}
+}
+
+// ReadState 返回测试桩里设备 id 当前记录的会话已读水位副本。
+func (d *Devices) ReadState(id string) map[string]hostlink.ReadStateEntry {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return maps.Clone(d.readState[id])
+}
+
+func (d *Devices) applyMarkRead(id, session string, upTo int64) hostlink.ReadStateEntry {
+	d.mu.Lock()
+	bySession := d.readState[id]
+	cur := bySession[session]
+	if upTo <= 0 || cur.TurnEnd == 0 {
+		d.mu.Unlock()
+		return cur
+	}
+	if upTo > cur.TurnEnd {
+		upTo = cur.TurnEnd
+	}
+	changed := false
+	if upTo > cur.SeenAt {
+		cur.SeenAt = upTo
+		if cur.SeenAt >= cur.TurnEnd {
+			cur.TurnPreview = ""
+		}
+		bySession[session] = cur
+		changed = true
+	}
+	d.mu.Unlock()
+	if changed {
+		if w := d.last(id, true); w != nil && w.w.ReadState != nil {
+			w.w.ReadState(hostlink.ReadStateUpdate{
+				Type:    "readstate.update",
+				Entries: map[string]hostlink.ReadStateEntry{session: cur},
+			})
+		}
+	}
+	return cur
 }
 
 // PushSettings 替设备 id 开着的订阅推一份核心设置快照，并同步更新桩内记录。

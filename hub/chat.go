@@ -380,12 +380,13 @@ func (h *Hub) OpenSession(s hostlink.Session) string {
 	} else if parsed, err := sessionproto.ParseHarness(s.Harness); err == nil {
 		s.Harness = parsed
 	}
-	h.seen(s)
-	return h.openConv(openRequest{
+	convID := h.openConv(openRequest{
 		foreground: true,
 		backend:    s.Backend,
 		session:    s,
 	})
+	h.maybeAutoMarkRead()
+	return convID
 }
 
 // NewChat 在 Backend 那台设备上开一个新对话，返回稳定 convID；没有可用设备时返回空串。主线程上调用。
@@ -464,27 +465,13 @@ func (h *Hub) Focus(convID string) bool {
 	if e == nil {
 		return false
 	}
-	seenConv := func() {
-		sid := e.session.ID
-		if sid == "" && e.conv != nil {
-			sid = e.conv.Session()
-		}
-		if sid != "" {
-			s := e.session
-			s.Backend = cmp.Or(s.Backend, e.backend)
-			s.ID = sid
-			if h.seen(s) {
-				h.changed()
-			}
-		}
-	}
 	if h.convs.foregroundID == convID {
-		seenConv()
+		h.maybeAutoMarkRead()
 		return true
 	}
 	h.defocusCurrent()
 	h.setForeground(convID)
-	seenConv()
+	h.maybeAutoMarkRead()
 	if h.effectiveAway() {
 		h.scheduleAwayParkForeground()
 	}

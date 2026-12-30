@@ -121,10 +121,15 @@ type Hub struct {
 	watches           map[string]io.Closer
 	sessions          []hostlink.Session
 	problems          map[string]func() string
-	activity          map[string]map[string]hostlink.Activity
-	lastKnownActivity map[string]map[string]hostlink.Activity
-	unread            map[string]UnreadInfo
-	search            search
+	activity           map[string]map[string]hostlink.Activity
+	lastKnownActivity  map[string]map[string]hostlink.Activity
+	readState          map[string]map[string]hostlink.ReadStateEntry
+	pendingRead        map[string]int64
+	readInFlight       map[string]int64
+	lastAlertedTurnEnd map[string]int64
+	windowFocused      bool
+	readingAtBottom    bool
+	search             search
 	view              view
 	archiveGen        map[string]uint64
 	unarchiving       map[string]int
@@ -190,10 +195,15 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		remotes:           map[string]*Remote{},
 		connProblemRev:    map[string]uint64{},
 		modelLists:        map[modelKey]*ModelSource{},
-		activity:          map[string]map[string]hostlink.Activity{},
-		lastKnownActivity: map[string]map[string]hostlink.Activity{},
-		unread:            map[string]UnreadInfo{},
-		convCache:         newConvSnapshotCache(defaultConvCacheBudget),
+		activity:           map[string]map[string]hostlink.Activity{},
+		lastKnownActivity:  map[string]map[string]hostlink.Activity{},
+		readState:          map[string]map[string]hostlink.ReadStateEntry{},
+		pendingRead:        map[string]int64{},
+		readInFlight:       map[string]int64{},
+		lastAlertedTurnEnd: map[string]int64{},
+		windowFocused:      true,
+		readingAtBottom:    true,
+		convCache:          newConvSnapshotCache(defaultConvCacheBudget),
 		archiveGen:        map[string]uint64{},
 		unarchiving:       map[string]int{},
 		pendingRanks:      map[string]*pendingRank{},
@@ -236,6 +246,9 @@ func (h *Hub) notifyForegroundChange() {
 func (h *Hub) setForeground(id string) {
 	if !h.convs.setForeground(id) {
 		return
+	}
+	if id != "" {
+		h.readingAtBottom = true
 	}
 	h.revs.Foreground++
 	h.revs.Sessions++
@@ -578,6 +591,13 @@ func (h *Hub) watch(id string) {
 				}
 			})
 		},
+		ReadState: func(u hostlink.ReadStateUpdate) {
+			h.post(func() {
+				if current() {
+					h.readStateReceived(id, u)
+				}
+			})
+		},
 		Settings: func(s sessionproto.CoreSettings) {
 			h.post(func() {
 				if current() {
@@ -668,6 +688,7 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 		}
 		next = append(next, s)
 	}
+	var newlyArchived []string
 	for i := range upsertLen {
 		var previous hostlink.Session
 		if pos := replaced[next[i].ID]; pos > 0 {
@@ -677,6 +698,10 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 		h.reconcilePendingRank(k, &next[i], previous)
 		if !next[i].Archived {
 			h.archiveGen[k]++
+		} else if !previous.Archived {
+			if _, unread := h.unreadEntry(id, next[i].ID); unread {
+				newlyArchived = append(newlyArchived, next[i].ID)
+			}
 		}
 		if len(h.search.extra) > 0 {
 			if _, ok := h.search.extra[k]; ok {
@@ -686,6 +711,9 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	}
 	// 移出工作集不代表删除。取消置顶或取消归档的推送可能先于位置写入。
 	h.sessions = next
+	for _, sid := range newlyArchived {
+		h.emitSessionRead(id, sid)
+	}
 }
 
 // Sessions 是列着的各台的会话，不按什么排（侧栏的先后见 Groups、Ordered）。只读。
@@ -1115,6 +1143,7 @@ func (h *Hub) RemoveHost(id string) error {
 		h.onHostRemoved(id)
 	}
 	h.forgetTarget(id)
+	h.clearHostReadState(id)
 	h.unwatch(id)
 	h.ForgetModels(id)
 	h.Refresh()

@@ -33,15 +33,6 @@ type Status struct {
 	Tasks    int
 }
 
-// UnreadInfo 记录不在前台时结束一轮的未读结局与摘要。
-type UnreadInfo struct {
-	Backend string
-	Session string
-	TurnEnd int64
-	Outcome string
-	Preview string
-}
-
 // Local 是这边聊天窗格里开着的那个对话的样子（从它的 conv.state 来）；别的会话是零值。
 type Local struct {
 	Waiting          bool   // 有等用户回应的请求
@@ -70,10 +61,10 @@ func StatusOf(waiting, busy bool, tasks int, unread, alive bool) Status {
 	return Status{}
 }
 
-// Status 是会话 s 行尾标的状态：这边开着的对话的样子 local，加上它所在设备的核心报的（conv.activity），和有没有没看的新回答。
+// Status 是会话 s 行尾标的状态：这边开着的对话的样子 local，加上它所在设备的核心报的（conv.activity），和主机权威的未读状态（readstate）。
 func (h *Hub) Status(s hostlink.Session, local Local) Status {
 	core, known := h.activity[s.Backend][s.ID]
-	_, unread := h.unread[Key(s)]
+	_, unread := h.unreadEntry(s.Backend, s.ID)
 	return StatusOf(
 		local.Waiting || local.PendingCount > 0 || core.State == "waiting" || core.PendingCount > 0,
 		local.Busy || core.State == "answering",
@@ -97,17 +88,12 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 		if !ok || h.showing(id, session) {
 			continue
 		}
-		if now.TurnEnd > was.TurnEnd && now.TurnOutcome != chat.OutcomeStopped {
-			h.unread[Key(hostlink.Session{Backend: id, ID: session})] = UnreadInfo{
-				Backend: id,
-				Session: session,
-				TurnEnd: now.TurnEnd,
-				Outcome: now.TurnOutcome,
-				Preview: now.TurnPreview,
-			}
-		}
 		if kind, ok := alertOf(was, now); ok {
-			h.alert(id, session, kind, now.TurnOutcome, now.TurnPreview)
+			if kind == AlertFinished {
+				h.maybeAlertFinished(id, session, now.TurnEnd, now.TurnOutcome, now.TurnPreview)
+			} else {
+				h.alert(id, session, kind, "", "")
+			}
 		}
 	}
 	for session, was := range before {
@@ -129,24 +115,6 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 func (h *Hub) showing(backend, session string) bool {
 	e := h.convs.foreground()
 	return e != nil && e.backend == backend && holds(e.session, e.conv, session)
-}
-
-func (h *Hub) seen(s hostlink.Session) bool {
-	key := Key(s)
-	if _, ok := h.unread[key]; !ok {
-		return false
-	}
-	delete(h.unread, key)
-	h.revs.Sessions++
-	h.revs.Side++
-	return true
-}
-
-// MarkSeen 手动将某条未读会话标记为已读，并触发侧栏与待办中心刷新。
-func (h *Hub) MarkSeen(s hostlink.Session) {
-	if h.seen(s) {
-		h.changed()
-	}
 }
 
 // BackgroundChat 是后台任务面板「后台对话」里的一个：会话（列表里还没有它时只有会话号和设备）和它所在设备的核心报的样子。
@@ -311,7 +279,13 @@ func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, needSessi
 	for _, id := range listed {
 		listedSet[id] = true
 	}
-	hasUnread := len(h.unread) > 0
+	hasUnread := false
+	for _, id := range listed {
+		if len(h.readState[id]) > 0 {
+			hasUnread = true
+			break
+		}
+	}
 	var seenKeys map[string]bool
 	if hasUnread {
 		seenKeys = make(map[string]bool)
@@ -354,26 +328,38 @@ func (h *Hub) forEachActiveChat(current hostlink.Session, local Local, needSessi
 			fn(ActiveChat{Session: current, Activity: a, Current: true})
 		}
 	}
-	for key, u := range h.unread {
-		if seenKeys[key] {
-			continue
+	for _, id := range listed {
+		for sid := range h.readState[id] {
+			if sid == "" {
+				continue
+			}
+			key := Key(hostlink.Session{Backend: id, ID: sid})
+			if seenKeys[key] {
+				continue
+			}
+			u, unread := h.unreadEntry(id, sid)
+			if !unread {
+				continue
+			}
+			isCurrent := current.Backend == id && ((current.ID != "" && current.ID == sid) || (current.ID == "" && h.showing(id, sid)))
+			var s hostlink.Session
+			if needSession {
+				s = h.listed(id, sid)
+				if isCurrent {
+					s = fillMissingSession(s, current)
+				}
+			} else {
+				s = hostlink.Session{Backend: id, ID: sid}
+			}
+			fn(ActiveChat{
+				Session:       s,
+				Current:       isCurrent,
+				Unread:        true,
+				UnreadOutcome: u.TurnOutcome,
+				UnreadPreview: u.TurnPreview,
+				UnreadTurnEnd: u.TurnEnd,
+			})
 		}
-		if u.Backend == "" || u.Session == "" || !listedSet[u.Backend] || h.showing(u.Backend, u.Session) {
-			continue
-		}
-		var s hostlink.Session
-		if needSession {
-			s = h.listed(u.Backend, u.Session)
-		} else {
-			s = hostlink.Session{Backend: u.Backend, ID: u.Session}
-		}
-		fn(ActiveChat{
-			Session:       s,
-			Unread:        true,
-			UnreadOutcome: u.Outcome,
-			UnreadPreview: u.Preview,
-			UnreadTurnEnd: u.TurnEnd,
-		})
 	}
 }
 

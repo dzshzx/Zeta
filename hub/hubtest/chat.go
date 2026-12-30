@@ -179,6 +179,12 @@ func (l *ChatLink) dispatch(c Call, onCall func(Call) (json.RawMessage, error)) 
 		return json.RawMessage(b), nil
 	case "system.settings_watch":
 		return json.RawMessage(`{}`), nil
+	case "readstate.mark_read":
+		entry := l.devices.applyMarkRead(l.Host, c.Str("session"), int64(c.Uint64("up_to")))
+		b, _ := json.Marshal(entry)
+		return json.RawMessage(b), nil
+	case "readstate.watch", "readstate.unwatch":
+		return json.RawMessage(`{}`), nil
 	}
 	return nil, nil
 }

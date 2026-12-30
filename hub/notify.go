@@ -26,6 +26,8 @@ const (
 	AlertWaiting
 	// AlertSettled：不再等用户回应了（在别处答了、被撤回、对话结束），界面据此撤掉等回应的通知。
 	AlertSettled
+	// AlertRead：此前未读的会话已变为已读，界面据此撤掉已完成的系统通知（不影响待审批通知）。
+	AlertRead
 )
 
 // OnAlert 设收提醒的函数（界面据此发、撤系统通知），在主线程上调用；nil 是不收。

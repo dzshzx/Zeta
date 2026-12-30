@@ -89,6 +89,8 @@ type State struct {
 	// TurnStartedAt 是核心记的本轮开始时刻（主机的 Unix 毫秒）：在忙时才有，闲着或核心不知道（接回进程）时为 0。
 	// 与执行树根节点的 StartedAt 同一台主机的时钟，用来数本轮派出的子代理（见 dispatchedThisTurn）。
 	TurnStartedAt int64 `json:"turn_started_at"`
+	// TurnEnd 是核心记的当前会话最近一次非停止完成回合的单调水位（对应 readstate 的 turn_end）。
+	TurnEnd int64 `json:"turn_end"`
 
 	hasItems bool `json:"-"`
 }

@@ -42,6 +42,15 @@ func TestCurrentSessionStaysListed(t *testing.T) {
 
 func TestStatusFollowsTheCore(t *testing.T) {
 	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" && c.Str("session") == "s2" {
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s2","busy":false,"loading_history":false,"turn_end":9}`)
+			}
+			return nil, nil
+		})
+	}
 	h, _ := newHub(t, d)
 	a, _ := h.AddHost("a", "", d.Found("a"))
 	s1, s2 := hostlink.Session{ID: "s1", Backend: a.ID}, hostlink.Session{ID: "s2", Backend: a.ID}
@@ -58,18 +67,31 @@ func TestStatusFollowsTheCore(t *testing.T) {
 	if got := h.Status(s1, Local{Waiting: true}); got.Activity != Waiting {
 		t.Errorf("waiting: %+v", got)
 	}
+	// 仅推 conv.activity 不再制造本地猜测的未读态；必须以主机权威 readstate 为准。
 	d.PushActivity(a.ID, map[string]hostlink.Activity{"s2": {State: "idle", TurnEnd: 9}})
+	if got := h.Status(s2, Local{}); got.Activity != Idle {
+		t.Errorf("activity alone should not mark unread: %+v", got)
+	}
+	d.PushReadState(a.ID, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{"s2": {TurnEnd: 9, TurnOutcome: "done", TurnPreview: "完成"}},
+	})
 	if got := h.Status(s2, Local{}); got.Activity != Unread {
 		t.Errorf("unread: %+v", got)
 	}
 	if got := h.Status(s1, Local{}); got != (Status{}) {
 		t.Errorf("s1 gone from the core: %+v", got)
 	}
-	h.OpenSession(s2)
+	fgID := h.OpenSession(s2)
 	if got := h.Status(s2, Local{}); got.Activity != Idle {
 		t.Errorf("after opening: %+v", got)
 	}
+	conv := h.Conv(fgID).Conv
+	link := d.Chat(a.ID)
+	link.Push(`{"type":"conv.state","conv":"` + conv.Name() + `","session":"s2","turn_end":12}`)
 	d.PushActivity(a.ID, map[string]hostlink.Activity{"s2": {State: "idle", TurnEnd: 12}})
+	d.PushReadState(a.ID, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{"s2": {TurnEnd: 12, TurnOutcome: "done", TurnPreview: "又完成"}},
+	})
 	if got := h.Status(s2, Local{}); got.Activity != Idle {
 		t.Errorf("current one ended a turn: %+v", got)
 	}

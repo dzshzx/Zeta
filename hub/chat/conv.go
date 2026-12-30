@@ -81,6 +81,8 @@ type Conversation struct {
 	records               map[string]CrewGroup
 	connected, opened     bool
 	openedWithSlot        bool
+	liveStateSeen         bool
+	observedTurnEnd       int64
 	stale                 bool
 	closed                bool
 	seeded                bool
@@ -167,6 +169,8 @@ type Turn struct {
 	Answer string `json:"answer,omitempty"`
 	// StopReason 是本轮结束时的原生停止原因（如 end_turn / max_tokens / refusal / cancelled）。
 	StopReason string `json:"stop_reason,omitempty"`
+	// TurnEnd 是核心在 conv.turn(finished) 透传的单调完成回合水位。
+	TurnEnd int64 `json:"turn_end,omitempty"`
 }
 
 // Said 是结局那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
@@ -589,8 +593,10 @@ func (c *Conversation) disconnected() {
 	prevConn := c.connected
 	prevBusy := c.state.Busy || c.turnRunning
 	c.connected = false
+	c.liveStateSeen = false
+	c.observedTurnEnd = 0
 	c.turnRunning = false
-	c.state.Busy, c.state.TurnStartedAt = false, 0
+	c.state.Busy, c.state.TurnStartedAt, c.state.TurnEnd = false, 0, 0
 	c.busyBeforeDisconnect = c.busyBeforeDisconnect || prevBusy
 	c.sentOptSeq = 0
 	c.drops++
@@ -665,6 +671,9 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		var answer string
 		c.mu.Lock()
 		c.turnRunning = true
+		if t.TurnEnd > c.observedTurnEnd {
+			c.observedTurnEnd = t.TurnEnd
+		}
 		if fn != nil {
 			answer = cmp.Or(t.Answer, lastAnswerText(c.items))
 		}
@@ -709,6 +718,16 @@ func (c *Conversation) applyState(line []byte) bool {
 	prev := c.state
 	msg.applyTo(&c.state)
 	state := c.state
+	c.liveStateSeen = true
+	if prev.Session != "" && state.Session != prev.Session {
+		if _, has := msg.present["turn_end"]; !has && !msg.Full {
+			c.state.TurnEnd = 0
+			state.TurnEnd = 0
+		}
+		c.observedTurnEnd = c.state.TurnEnd
+	} else if state.TurnEnd > c.observedTurnEnd {
+		c.observedTurnEnd = state.TurnEnd
+	}
 	if msg.Full {
 		c.turnRunning = state.Busy
 		c.busyBeforeDisconnect = false
@@ -777,7 +796,7 @@ func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage
 	var coreDirty, composerDirty, promptsTouched bool
 	for key := range present {
 		switch key {
-		case "type", "conv", "full", "last_activity":
+		case "type", "conv", "full", "last_activity", "turn_end":
 			continue
 		case "commands":
 			r.Commands++
@@ -990,6 +1009,20 @@ func (c *Conversation) Connected() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.connected
+}
+
+// ReadyForRead 报告本对话是否已在当前连接完成实时状态同步且不在载入历史中（排除离线或 SWR 快照态）。
+func (c *Conversation) ReadyForRead() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connected && c.liveStateSeen && !c.state.LoadingHistory
+}
+
+// ObservedTurnEnd 返回当前会话在当前连接上观测到的最大完成回合水位（取 conv.state 与 conv.turn 的最大值）。
+func (c *Conversation) ObservedTurnEnd() int64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return max(c.state.TurnEnd, c.observedTurnEnd)
 }
 
 // OpenedWithSlot 报告该对话当前打开时是否绑定了可抢占槽位（如前台 "fg"），且尚未解除绑定或无槽位重开。

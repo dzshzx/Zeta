@@ -135,6 +135,7 @@ type e2e struct {
 	posts      chan func()
 	another    func(t *testing.T) *Hub
 	anotherTee func(t *testing.T, tee func([]byte)) *Hub
+	anotherWrap func(t *testing.T, wrap func(*host.Devices) Connector) *Hub
 
 	conv      *chat.Conversation
 	itemSeq   uint64
@@ -175,7 +176,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 	run, post := func(f func()) { go f() }, func(f func()) { e.posts <- f }
 	mainHub := New(s, Ports{Conn: devices, Files: devices}, run, post)
 	e.hub = mainHub
-	e.anotherTee = func(t *testing.T, tee func([]byte)) *Hub {
+	e.anotherWrap = func(t *testing.T, wrap func(*host.Devices) Connector) *Hub {
 		s, err := settings.Load(t.TempDir())
 		if err == nil {
 			err = s.SetHosts([]sshlink.Host{x})
@@ -184,17 +185,23 @@ func newE2E(t *testing.T, scenario string) *e2e {
 			t.Fatal(err)
 		}
 		other := &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}
-		var h *Hub
-		if tee != nil {
-			wrapped := &teeDevices{Devices: other, tee: tee}
-			h = New(s, Ports{Conn: wrapped, Files: wrapped}, run, post)
-		} else {
-			h = New(s, Ports{Conn: other, Files: other}, run, post)
+		conn := Connector(other)
+		if wrap != nil {
+			conn = wrap(other)
 		}
+		h := New(s, Ports{Conn: conn, Files: other}, run, post)
 		t.Cleanup(h.Close)
 		return h
 	}
-	e.another = func(t *testing.T) *Hub { return e.anotherTee(t, nil) }
+	e.anotherTee = func(t *testing.T, tee func([]byte)) *Hub {
+		if tee == nil {
+			return e.anotherWrap(t, nil)
+		}
+		return e.anotherWrap(t, func(other *host.Devices) Connector {
+			return &teeDevices{Devices: other, tee: tee}
+		})
+	}
+	e.another = func(t *testing.T) *Hub { return e.anotherWrap(t, nil) }
 	// LIFO：先注册停核心，再注册关客户端，确保清理时先停客户端连接再停远端核心与 sshtest。
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	t.Cleanup(mainHub.Close)

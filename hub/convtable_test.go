@@ -81,14 +81,19 @@ func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 	})
 	link := d.Chat(remote.ID)
 	bgConv := h.Conv(bgID).Conv
-	link.Push(`{"type":"conv.state","conv":"` + bgConv.Name() + `","full":true,"session":"s-sched","busy":false}`)
+	link.Push(`{"type":"conv.state","conv":"` + bgConv.Name() + `","full":true,"session":"s-sched","busy":false,"loading_history":false,"turn_end":100}`)
 	link.Took()
 
-	h.unread[Key(hostlink.Session{Backend: remote.ID, ID: "s-sched"})] = UnreadInfo{}
+	d.PushReadState(remote.ID, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{"s-sched": {TurnEnd: 100, TurnOutcome: "done", TurnPreview: "完成"}},
+	})
+	if _, isUnread := h.unreadEntry(remote.ID, "s-sched"); !isUnread {
+		t.Fatal("background session should be unread before Focus")
+	}
 	if !h.Focus(bgID) {
 		t.Fatal("Focus(bgID) failed")
 	}
-	if _, stillUnread := h.unread[Key(hostlink.Session{Backend: remote.ID, ID: "s-sched"})]; stillUnread {
+	if _, stillUnread := h.unreadEntry(remote.ID, "s-sched"); stillUnread {
 		t.Fatal("Focus(bgID) should clear unread state for the focused session")
 	}
 	if h.ForegroundID() != bgID {

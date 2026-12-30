@@ -35,6 +35,7 @@ var literalExceptions = []literalcheck.Exception{
 	{"diagbundle/bundle.go", "设备", whyBundle + "（设备名为空时的目录名）"},
 	{"host/devices.go", "host: 会话列表的推送解不开：%v", literalcheck.WhyLog},
 	{"host/devices.go", "host: 会话忙闲的推送解不开：%v", literalcheck.WhyLog},
+	{"host/devices.go", "host: 会话已读水位的推送解不开：%v", literalcheck.WhyLog},
 	{"host/devices.go", "host: 核心设置的推送解不开：%v", literalcheck.WhyLog},
 }
 

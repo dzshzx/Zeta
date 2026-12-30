@@ -8,7 +8,7 @@ import (
 
 // Event 是核心向外推送的强类型实时对话事件（对应 Config.Event），即中枢的 hub.ConvEvent，
 // 只是 Prompts 换成了按当前语言说好的文字，并携带与 Core.Seq 同一条线上的单调序号 Seq。Type 取值见 hub.Event* 常量：
-// turnEnding、turnFinished、pendingChanged、phone.call、phone.reply_started、phone.cancel、phone.client_closed、conv_rekey、conv_closed、phone_cleanup。
+// turnEnding、turnFinished、pendingChanged、sessionRead、phone.call、phone.reply_started、phone.cancel、phone.client_closed、conv_rekey、conv_closed、phone_cleanup。
 type Event struct {
 	Seq uint64 `json:"-"`
 	hub.ConvEvent
@@ -39,7 +39,7 @@ func (c *Core) emitEvent(ev hub.ConvEvent) {
 		ev.Prompts = promptsSaid(ev.Prompts, i18n.Locale())
 	}
 	switch ev.Type {
-	case hub.EventTurnEnding, hub.EventTurnFinished, hub.EventPendingChanged, hub.EventConvClosed, hub.EventConvRekey:
+	case hub.EventTurnEnding, hub.EventTurnFinished, hub.EventPendingChanged, hub.EventSessionRead, hub.EventConvClosed, hub.EventConvRekey:
 		c.awayUrgent.Store(true)
 	}
 	seq := c.seq.Add(1)

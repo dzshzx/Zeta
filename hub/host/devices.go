@@ -127,20 +127,22 @@ func (d *Devices) ProbeVerified(ctx context.Context, target, expected, key strin
 }
 
 // SessionWatch 是会话列表订阅的回调，都在后台 goroutine 上调用：Update 是推来的列表，Activity 是核心报的各会话忙闲
-// （conv.activity，每次整份），Hello 是每次连上时 serve 的招呼，Problem 是连上（空）、断开或连不上（原因）。
+// （conv.activity，每次整份），ReadState 是主机权威的已读水位推送（readstate.update），Hello 是每次连上时 serve 的招呼，
+// Problem 是连上（空）、断开或连不上（原因）。
 type SessionWatch struct {
-	Hello    func(hostlink.Hello)
-	Update   func(hostlink.SessionsUpdate)
-	Activity func(map[string]hostlink.Activity)
-	Settings func(sessionproto.CoreSettings)
-	Problem  func(string)
+	Hello     func(hostlink.Hello)
+	Update    func(hostlink.SessionsUpdate)
+	Activity  func(map[string]hostlink.Activity)
+	ReadState func(hostlink.ReadStateUpdate)
+	Settings  func(sessionproto.CoreSettings)
+	Problem   func(string)
 }
 
-// WatchSessions 订阅设备 h 的会话列表、各会话的忙闲与主机核心设置（同一条连接，同 Kotlin 版的 SessionList）。
+// WatchSessions 订阅设备 h 的会话列表、各会话的忙闲、已读水位与主机核心设置（同一条连接，同 Kotlin 版的 SessionList）。
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	return d.startServe(h, d.hasConnected(h), true, hostlink.ServeOptions{
 		Name:          "sessions:" + h.ID,
-		Subscriptions: []string{"sessions.watch", "conv.activity", "system.settings_watch"},
+		Subscriptions: []string{"sessions.watch", "conv.activity", "readstate.watch", "system.settings_watch"},
 		Hello:         w.Hello,
 		Message: func(kind string, line []byte) {
 			switch kind {
@@ -158,6 +160,15 @@ func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 					return
 				}
 				w.Activity(a)
+			case "readstate.update":
+				u, err := hostlink.ParseReadState(line)
+				if err != nil {
+					log.Printf("host: 会话已读水位的推送解不开：%v", err)
+					return
+				}
+				if w.ReadState != nil {
+					w.ReadState(u)
+				}
 			case "system.settings":
 				s, err := sessionproto.ParseCoreSettings(line)
 				if err != nil {

@@ -54,6 +54,8 @@ func (k AlertKind) String() string {
 		return "waiting"
 	case AlertSettled:
 		return "settled"
+	case AlertRead:
+		return "read"
 	default:
 		return ""
 	}

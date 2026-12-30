@@ -418,6 +418,7 @@ func (h *Hub) finishOpening(att *openAttempt, conv *chat.Conversation, cwdProble
 
 	if inForeground {
 		done("foreground")
+		h.maybeAutoMarkRead()
 	} else {
 		done("background")
 	}
