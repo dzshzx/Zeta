@@ -80,9 +80,14 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 		a.withdrawWaiting(p.alertNote)
 		p.alertNote = ""
 	}
+	backend := p.src.Backend
+	sid := cmp.Or(p.src.Session.ID, p.state.Session)
 	var bodies []string
 	for _, t := range turns {
 		if t.Phase != chat.TurnFinished || t.Outcome == chat.OutcomeStopped {
+			continue
+		}
+		if sid != "" && t.TurnEnd > 0 && a.hub.IsTurnRead(backend, sid, t.TurnEnd) {
 			continue
 		}
 		fallback := t.Said(i18n.Locale())
@@ -104,7 +109,7 @@ func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	if len(bodies) == 0 || a.shell.Window().Foreground() {
 		return
 	}
-	s := hostlink.Session{Backend: p.src.Backend, ID: cmp.Or(p.src.Session.ID, p.state.Session), Cwd: p.src.Session.Cwd}
+	s := hostlink.Session{Backend: backend, ID: sid, Cwd: p.src.Session.Cwd}
 	open := func() { a.openListed(s) }
 	if s.ID == "" {
 		open = nil // 还没发过消息的新对话：只回到窗口

@@ -146,6 +146,7 @@ func (a *Page) async(work func() func()) {
 func (a *Page) openImages(from *chatview.Chat, list []items.Image, index int) {
 	a.viewer.Close()
 	a.viewer = chatview.NewViewer(from, list, index)
+	a.syncReadingAtBottom()
 }
 
 // ViewImages 按看图页的身份挂载，后台推送到达时保住手势和缩放动画。
@@ -165,6 +166,7 @@ func (a *Page) ViewImages(onChange func(bool)) {
 		}
 		if on := v != nil; on != visible {
 			visible = on
+			a.syncReadingAtBottom()
 			onChange(on)
 		}
 	})

@@ -327,7 +327,7 @@ func (a *Page) setWrapLines(on bool) {
 }
 
 func (a *Page) syncReadingAtBottom() {
-	if a.hidden || a.shell.TasksShown() || a.pane == nil || a.showSubpage(a.pane) {
+	if a.hidden || a.shell.TasksShown() || a.pane == nil || a.showSubpage(a.pane) || a.viewer.Open() {
 		a.hub.SetReadingAtBottom(false)
 		return
 	}

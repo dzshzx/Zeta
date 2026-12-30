@@ -680,9 +680,9 @@ func (ch *Chat) AtEnd() bool {
 	return atEnd
 }
 
-// ReadingAtBottom 报告列表是否已稳定处于底部（未在恢复历史阅读位置且当前视口显示着底部）。
+// ReadingAtBottom 报告列表是否已稳定处于底部（已挂载、未在恢复历史阅读位置且当前视口显示着底部）。
 func (ch *Chat) ReadingAtBottom() bool {
-	if ch.reading.resuming != nil && ch.reading.resuming.Get() {
+	if ch.list == nil || (ch.reading.resuming != nil && ch.reading.resuming.Get()) {
 		return false
 	}
 	return ch.AtEnd()
@@ -801,6 +801,9 @@ func (ch *Chat) view(empty func()) ui.Element {
 			ch.list = nil
 			clear(ch.workRunning)
 			ch.CancelThinkingTranslations()
+			if ch.OnAtEndChange != nil {
+				ch.OnAtEndChange(false)
+			}
 		}
 	})
 	list.TrackScroll(ch.scroll)

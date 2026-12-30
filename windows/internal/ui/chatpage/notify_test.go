@@ -413,6 +413,46 @@ func TestAlertReadWithdrawsOnlyFinishedNote(t *testing.T) {
 	}
 }
 
+func TestPaneAlertsSkipsAlreadyReadTurn(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.listSample()
+	f.push(`"session":"s9","title":"开着的对话","busy":true`)
+	f.devices.PushReadState(f.id, hostlink.ReadStateUpdate{
+		Full: true,
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s9": {TurnEnd: 100, SeenAt: 100},
+		},
+	})
+	f.tt.Frame()
+	f.win.front = false
+
+	// AlertRead（经 readstate 推进 SeenAt=200）先于延迟的 conv.turn(finished, turn_end=200) 到达。
+	f.devices.PushReadState(f.id, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s9": {TurnEnd: 200, SeenAt: 200, TurnOutcome: chat.OutcomeDone},
+		},
+	})
+	f.tt.Frame()
+	if !f.hub.IsTurnRead(f.id, "s9", 200) {
+		t.Fatal("前置条件：s9 turn_end=200 应已标已读")
+	}
+
+	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","code":"turnDone","text":"已完成","preview":"迟到的已完成通知","turn_end":200}`)
+	f.tt.Frame()
+	if len(f.win.notes) != 0 {
+		t.Fatalf("已读回合延迟到达的 conv.turn 不得复活完成通知：%q", f.win.notes)
+	}
+
+	// 未读新回合 turn_end=300 仍应正常弹出完成通知。
+	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","code":"turnDone","text":"已完成","preview":"新的未读完成通知","turn_end":300}`)
+	f.tt.Frame()
+	want := []string{"开着的对话：新的未读完成通知"}
+	if !reflect.DeepEqual(f.win.notes, want) {
+		t.Fatalf("未读新回合通知异常：got=%q want=%q", f.win.notes, want)
+	}
+}
+
 func (f *chatFixture) listSample() {
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
 		{ID: "s1", Harness: "agy", File: "/home/box/.gemini/antigravity-cli/conversations/s1.pb", Title: "改 README 的构建命令", Cwd: "/home/box/project", Updated: at(14)},
