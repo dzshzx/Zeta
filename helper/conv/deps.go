@@ -84,10 +84,24 @@ type SessionStore struct {
 	CompactionSummary func(file, boundaryAnchor, summaryAnchor string, maxBytes int) (summary string, available, truncated bool, err error)
 }
 
+// PathOccupant 描述一个工作目录等于或位于目标路径之下的存活进程占用项。
+type PathOccupant struct {
+	PID       int
+	Harness   string
+	Session   string
+	Cwd       string
+	Status    string
+	OwnHost   bool
+	Delegated bool
+	Shared    bool
+}
+
 // SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、手机取消及同机对等会话解析。
 type SessionCoord struct {
 	// Occupant 查 Zeta 之外有没有进程占着会话 session；可以是 nil，那时当没人占着。
 	Occupant func(session string) sessionproto.Occupancy
+	// PathOccupants 查工作目录等于或位于 path 之下的存活会话持有者（供可写委派 worktree 占用校验）；可以是 nil。
+	PathOccupants func(path string) []PathOccupant
 	// Handoff 把会话 session 从别处接过来，要等那边退出；可以是 nil，那时当已交出来。
 	Handoff func(session string) sessionproto.Handoff
 	// HandoffContext 同 Handoff，支持随 ctx 取消中断等待；未提供时回退到 Handoff。

@@ -52,11 +52,12 @@ func callTool(t *testing.T, h *Hub, host, name string, args map[string]any) (tex
 
 func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 	defs := ToolDefinitions()
-	if len(defs) != 6 {
-		t.Fatalf("zeta-peers 应暴露 6 个固定工具（2 互通 + 4 委派），got=%d", len(defs))
+	if len(defs) != 7 {
+		t.Fatalf("zeta-peers 应暴露 7 个固定工具（2 互通 + 5 委派），got=%d", len(defs))
 	}
 	names := map[string]bool{}
-	checkedDelegateEffort := false
+	checkedDelegateProps := false
+	checkedCleanupProps := false
 	for _, d := range defs {
 		var item struct {
 			Name        string `json:"name"`
@@ -69,10 +70,20 @@ func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 		}
 		names[item.Name] = true
 		if item.Name == "delegate_task" {
-			if _, ok := item.InputSchema.Properties["effort"]; !ok {
-				t.Fatalf("delegate_task schema 应暴露可选 effort 字段: %s", string(d))
+			for _, prop := range []string{"effort", "mode", "base_ref", "branch"} {
+				if _, ok := item.InputSchema.Properties[prop]; !ok {
+					t.Fatalf("delegate_task schema 应暴露 %s 字段: %s", prop, string(d))
+				}
 			}
-			checkedDelegateEffort = true
+			checkedDelegateProps = true
+		}
+		if item.Name == "cleanup_delegation" {
+			for _, prop := range []string{"task_id", "force"} {
+				if _, ok := item.InputSchema.Properties[prop]; !ok {
+					t.Fatalf("cleanup_delegation schema 应暴露 %s 字段: %s", prop, string(d))
+				}
+			}
+			checkedCleanupProps = true
 		}
 	}
 	for _, want := range []string{
@@ -82,6 +93,7 @@ func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 		"get_delegation_status",
 		"followup_delegation",
 		"cancel_delegation",
+		"cleanup_delegation",
 	} {
 		if !names[want] {
 			t.Fatalf("工具清单缺少 %s，got=%v", want, names)
@@ -90,8 +102,8 @@ func TestToolDefinitionsExposeOnlyExpectedTools(t *testing.T) {
 	if names["read_conversation_recent"] {
 		t.Fatalf("不应暴露任意历史读取工具: %v", names)
 	}
-	if !checkedDelegateEffort {
-		t.Fatalf("未校验 delegate_task schema")
+	if !checkedDelegateProps || !checkedCleanupProps {
+		t.Fatalf("未校验 delegate_task / cleanup_delegation schema")
 	}
 }
 
@@ -265,10 +277,11 @@ func TestDelegatedChildBlockedFromReDelegatingAndScopeDiscovery(t *testing.T) {
 	})
 
 	// depth=1：委派子会话调用任何跨对话或再委派工具必须被拒绝
-	for _, tool := range []string{"delegate_task", "send_to_conversation", "list_conversations"} {
+	for _, tool := range []string{"delegate_task", "send_to_conversation", "list_conversations", "cleanup_delegation"} {
 		txt, isErr := callTool(t, h, "zeta/hk-child", tool, map[string]any{
 			"target_harness": "agy",
 			"task":           "再委派",
+			"task_id":        "del-1",
 		})
 		if !isErr || !strings.Contains(txt, "depth=1") {
 			t.Fatalf("委派子会话调用 %s 应被 depth=1 拦截: isErr=%v txt=%s", tool, isErr, txt)
@@ -424,5 +437,144 @@ func TestSendToConversationBusyModeDefaultsAndValidation(t *testing.T) {
 		if len(calls) != before {
 			t.Fatalf("非法 busy_mode=%q 不应触发投递", bad)
 		}
+	}
+}
+
+func TestDelegateTaskModesAndCleanup(t *testing.T) {
+	var gotDelegate conv.DelegationRequest
+	var gotCleanup conv.DelegationCleanupRequest
+	delegateCalls := 0
+	cleanupCalls := 0
+	h := New(Options{
+		ZetaName: "zeta",
+		SenderByHostKey: func(key string) (conv.PeerConvSummary, bool) {
+			switch key {
+			case "hk-parent":
+				return conv.PeerConvSummary{
+					SessionID: "p1",
+					Harness:   sessionproto.HarnessAgy,
+					Title:     "主会话",
+					Cwd:       "/repo",
+				}, true
+			case "hk-child":
+				return conv.PeerConvSummary{
+					SessionID: "c1",
+					Harness:   sessionproto.HarnessCodex,
+					Delegated: true,
+				}, true
+			}
+			return conv.PeerConvSummary{}, false
+		},
+		Delegate: func(req conv.DelegationRequest) (conv.DelegationTask, bool, error) {
+			delegateCalls++
+			gotDelegate = req
+			task := conv.DelegationTask{
+				TaskID:         "del-wt-1",
+				ChildHarness:   req.TargetHarness,
+				CurrentRound:   1,
+				ExecStatus:     conv.DelegationExecRunning,
+				DeliveryStatus: conv.DelegationDeliveryPending,
+				AccessMode:     req.Mode,
+			}
+			if req.Mode == sessionproto.DelegatedAccessWrite {
+				task.WorktreePath = "/wt/del-wt-1"
+				task.WorktreeBranch = "zeta-del/wt-1"
+				task.WorktreeBaseCommit = "abc123"
+			}
+			return task, false, nil
+		},
+		Cleanup: func(req conv.DelegationCleanupRequest) (conv.DelegationTask, error) {
+			cleanupCalls++
+			gotCleanup = req
+			return conv.DelegationTask{
+				TaskID:         req.TaskID,
+				WorktreeStatus: sessionproto.WorktreeStatusCleaned,
+				WorktreePath:   "/wt/del-wt-1",
+				WorktreeBranch: "zeta-del/wt-1",
+			}, nil
+		},
+	})
+
+	// 1. 省略 mode 默认 read-only，不带 worktree 字段
+	roTxt, isErr := callTool(t, h, "zeta/hk-parent", "delegate_task", map[string]any{
+		"target_harness": "codex",
+		"task":           "只读审查",
+	})
+	if isErr {
+		t.Fatalf("默认只读 delegate_task 失败: %s", roTxt)
+	}
+	var roResp map[string]any
+	if err := json.Unmarshal([]byte(roTxt), &roResp); err != nil {
+		t.Fatal(err)
+	}
+	if roResp["mode"] != sessionproto.DelegatedAccessReadOnly || gotDelegate.Mode != sessionproto.DelegatedAccessReadOnly {
+		t.Fatalf("省略 mode 应默认 read-only: resp=%v req=%+v", roResp, gotDelegate)
+	}
+	if _, hasWT := roResp["worktree_path"]; hasWT {
+		t.Fatalf("只读响应不应带 worktree_path: %v", roResp)
+	}
+
+	// 2. 非法 mode 与 read-only 下传入 base_ref/branch 必须 fail-closed 拒绝
+	beforeCalls := delegateCalls
+	for _, tc := range []map[string]any{
+		{"target_harness": "codex", "task": "x", "mode": "full-access"},
+		{"target_harness": "codex", "task": "x", "mode": "read-only", "base_ref": "HEAD"},
+		{"target_harness": "codex", "task": "x", "branch": "feat/a"},
+	} {
+		if txt, isErr := callTool(t, h, "zeta/hk-parent", "delegate_task", tc); !isErr {
+			t.Fatalf("非法参数 %v 应被拒绝，实际=%s", tc, txt)
+		}
+	}
+	if delegateCalls != beforeCalls {
+		t.Fatalf("非法 delegate_task 不应调用后端 Delegate")
+	}
+
+	// 3. write 模式透传 base_ref / branch 并返回 worktree 字段
+	rwTxt, isErr := callTool(t, h, "zeta/hk-parent", "delegate_task", map[string]any{
+		"target_harness": "codex",
+		"task":           "实现功能",
+		"mode":           "write",
+		"base_ref":       " main ",
+		"branch":         " feat/wt ",
+	})
+	if isErr {
+		t.Fatalf("write delegate_task 失败: %s", rwTxt)
+	}
+	var rwResp map[string]any
+	if err := json.Unmarshal([]byte(rwTxt), &rwResp); err != nil {
+		t.Fatal(err)
+	}
+	if gotDelegate.Mode != "write" || gotDelegate.BaseRef != "main" || gotDelegate.Branch != "feat/wt" {
+		t.Fatalf("write 参数透传不符: %+v", gotDelegate)
+	}
+	if rwResp["mode"] != "write" || rwResp["worktree_path"] != "/wt/del-wt-1" ||
+		rwResp["worktree_branch"] != "zeta-del/wt-1" || rwResp["worktree_base_commit"] != "abc123" {
+		t.Fatalf("write 响应字段不符: %v", rwResp)
+	}
+
+	// 4. cleanup_delegation 正常路由（默认 force=false 与显式 force=true）
+	clTxt, isErr := callTool(t, h, "zeta/hk-parent", "cleanup_delegation", map[string]any{
+		"task_id": " del-wt-1 ",
+	})
+	if isErr || !strings.Contains(clTxt, `"cleaned"`) {
+		t.Fatalf("cleanup_delegation 失败: isErr=%v txt=%s", isErr, clTxt)
+	}
+	if gotCleanup.ParentSession != "p1" || gotCleanup.TaskID != "del-wt-1" || gotCleanup.Force {
+		t.Fatalf("cleanup 默认参数不符: %+v", gotCleanup)
+	}
+	if _, isErr := callTool(t, h, "zeta/hk-parent", "cleanup_delegation", map[string]any{
+		"task_id": "del-wt-1",
+		"force":   true,
+	}); isErr || !gotCleanup.Force {
+		t.Fatalf("cleanup force=true 应透传: isErr=%v got=%+v", isErr, gotCleanup)
+	}
+
+	// 5. depth=1 委派子会话调用 cleanup_delegation 必须被拒绝
+	beforeCleanup := cleanupCalls
+	if txt, isErr := callTool(t, h, "zeta/hk-child", "cleanup_delegation", map[string]any{"task_id": "del-wt-1"}); !isErr || !strings.Contains(txt, "depth=1") {
+		t.Fatalf("depth=1 子会话调用 cleanup_delegation 应被拒绝: isErr=%v txt=%s", isErr, txt)
+	}
+	if cleanupCalls != beforeCleanup {
+		t.Fatalf("depth=1 子会话不应触发后端 Cleanup")
 	}
 }

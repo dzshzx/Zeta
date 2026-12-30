@@ -174,7 +174,9 @@ func placeholderTitle(text string, m Message, lang string) string {
 // Antigravity 的本对话全部放行同样按发的人定：用户的照用户的开关（c.allow.user），后台运行的照这条消息的 runAllowAll。
 func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.RawMessage) *process {
 	mode, allow := c.modes.normalize(runMode), c.allow.user
-	if mode == "" {
+	// 可写委派下的 Antigravity（mode=""）保留本机 settings.json 默认权限模式，不回落发送 "default" 覆盖。
+	keepProcessMode := runMode == "" && c.delegatedProfile != nil && c.delegatedProfile.mode == ""
+	if mode == "" && !keepProcessMode {
 		mode = c.modes.forUser()
 	}
 	if c.def().Caps().AllowAll && (runMode != "" || runAllowAll || len(rules) > 0) {

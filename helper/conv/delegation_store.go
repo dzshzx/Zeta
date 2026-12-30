@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const (
@@ -58,39 +59,72 @@ type DelegationRound struct {
 	FinishedAt     int64        `json:"finished_at,omitempty"`
 }
 
-// DelegationTask 记录一条核心托管的单层只读跨工具委派任务的完整台账。
+// DelegationTask 记录一条核心托管的单层跨工具委派任务（只读或可写 worktree）的完整台账。
 // 执行结果（ExecStatus / Summary / OutputPath）与回传结果（DeliveryStatus）分开记录。
 type DelegationTask struct {
-	TaskID         string            `json:"task_id"`
-	IdempotencyKey string            `json:"idempotency_key,omitempty"`
-	ParentSession  string            `json:"parent_session"`
-	ParentHarness  string            `json:"parent_harness,omitempty"`
-	ParentTitle    string            `json:"parent_title,omitempty"`
-	ChildHarness   string            `json:"child_harness"`
-	ChildSession   string            `json:"child_session,omitempty"`
-	ChildHostKey   string            `json:"child_host_key,omitempty"`
-	Cwd            string            `json:"cwd,omitempty"`
-	Title          string            `json:"title,omitempty"`
-	Model          string            `json:"model,omitempty"`
-	Effort         string            `json:"effort,omitempty"`
-	AppliedEffort  string            `json:"applied_effort,omitempty"`
-	Depth          int               `json:"depth"`
-	CurrentRound   int               `json:"current_round"`
-	Generation     int               `json:"generation"`
-	ExecStatus     string            `json:"exec_status"`
-	DeliveryStatus string            `json:"delivery_status,omitempty"`
-	Summary        string            `json:"summary,omitempty"`
-	OutputPath     string            `json:"output_path,omitempty"`
-	BlockedReason  string            `json:"blocked_reason,omitempty"`
-	BlockedMsg     *locales.Msg      `json:"blocked_msg,omitempty"`
-	Error          string            `json:"error,omitempty"`
-	Tokens         int64             `json:"tokens,omitempty"`
-	CreatedAt      int64             `json:"created_at,omitempty"`
-	DeadlineAt     int64             `json:"deadline_at,omitempty"`
-	UpdatedAt      int64             `json:"updated_at,omitempty"`
-	FinishedAt     int64             `json:"finished_at,omitempty"`
-	Rounds         []DelegationRound `json:"rounds,omitempty"`
-	blockedSeq     uint64
+	TaskID               string            `json:"task_id"`
+	IdempotencyKey       string            `json:"idempotency_key,omitempty"`
+	ParentSession        string            `json:"parent_session"`
+	ParentHarness        string            `json:"parent_harness,omitempty"`
+	ParentTitle          string            `json:"parent_title,omitempty"`
+	ChildHarness         string            `json:"child_harness"`
+	ChildSession         string            `json:"child_session,omitempty"`
+	ChildHostKey         string            `json:"child_host_key,omitempty"`
+	Cwd                  string            `json:"cwd,omitempty"`
+	Title                string            `json:"title,omitempty"`
+	Model                string            `json:"model,omitempty"`
+	Effort               string            `json:"effort,omitempty"`
+	AppliedEffort        string            `json:"applied_effort,omitempty"`
+	AccessMode           string            `json:"access_mode,omitempty"`
+	WorktreePath         string            `json:"worktree_path,omitempty"`
+	WorktreeBranch       string            `json:"worktree_branch,omitempty"`
+	WorktreeRepoRoot     string            `json:"worktree_repo_root,omitempty"`
+	WorktreeBaseRef      string            `json:"worktree_base_ref,omitempty"`
+	WorktreeBaseCommit   string            `json:"worktree_base_commit,omitempty"`
+	WorktreeBackend      string            `json:"worktree_backend,omitempty"`
+	WorktreeStatus       string            `json:"worktree_status,omitempty"`
+	WorktreeDirty        bool              `json:"worktree_dirty,omitempty"`
+	WorktreeChangedFiles int               `json:"worktree_changed_files,omitempty"`
+	WorktreeAheadCommits int               `json:"worktree_ahead_commits,omitempty"`
+	WorktreeDiffStat     string            `json:"worktree_diff_stat,omitempty"`
+	Depth                int               `json:"depth"`
+	CurrentRound         int               `json:"current_round"`
+	Generation           int               `json:"generation"`
+	ExecStatus           string            `json:"exec_status"`
+	DeliveryStatus       string            `json:"delivery_status,omitempty"`
+	Summary              string            `json:"summary,omitempty"`
+	OutputPath           string            `json:"output_path,omitempty"`
+	BlockedReason        string            `json:"blocked_reason,omitempty"`
+	BlockedMsg           *locales.Msg      `json:"blocked_msg,omitempty"`
+	Error                string            `json:"error,omitempty"`
+	Tokens               int64             `json:"tokens,omitempty"`
+	CreatedAt            int64             `json:"created_at,omitempty"`
+	DeadlineAt           int64             `json:"deadline_at,omitempty"`
+	UpdatedAt            int64             `json:"updated_at,omitempty"`
+	FinishedAt           int64             `json:"finished_at,omitempty"`
+	Rounds               []DelegationRound `json:"rounds,omitempty"`
+	blockedSeq           uint64
+}
+
+func (t DelegationTask) effectiveAccessMode() string {
+	if t.AccessMode == sessionproto.DelegatedAccessWrite {
+		return sessionproto.DelegatedAccessWrite
+	}
+	return sessionproto.DelegatedAccessReadOnly
+}
+
+func (t DelegationTask) isWritable() bool {
+	return t.AccessMode == sessionproto.DelegatedAccessWrite
+}
+
+func (t *DelegationTask) applyWorktreeStatus(st worktreeStatus, nextStatus string) {
+	t.WorktreeDirty = st.dirty
+	t.WorktreeChangedFiles = st.changedFiles
+	t.WorktreeAheadCommits = st.aheadCommits
+	t.WorktreeDiffStat = st.diffStat
+	if nextStatus != "" {
+		t.WorktreeStatus = nextStatus
+	}
 }
 
 // IsActive 报告该任务当前轮次是否仍在执行中或等待审批。

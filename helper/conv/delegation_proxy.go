@@ -150,17 +150,30 @@ func (e *proxyApprovalEntry) matchAnswerOption(answers map[string]string) answer
 }
 
 func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, session, title string, round int) *prompt.Prompt {
+	return clonePromptForTaskProxy(src, proxyReqID, DelegationTask{
+		TaskID:       taskID,
+		ChildHarness: harness,
+		ChildSession: session,
+		Title:        title,
+	}, round)
+}
+
+func clonePromptForTaskProxy(src *prompt.Prompt, proxyReqID string, task DelegationTask, round int) *prompt.Prompt {
 	cp := src.Clone()
 	if cp == nil {
 		return nil
 	}
+	title := cmp.Or(task.Title, task.ChildHarness)
 	cp.RequestID = proxyReqID
-	cp.DelegatedTaskID = taskID
-	cp.DelegatedHarness = harness
-	cp.DelegatedSession = session
+	cp.DelegatedTaskID = task.TaskID
+	cp.DelegatedHarness = task.ChildHarness
+	cp.DelegatedSession = task.ChildSession
 	cp.DelegatedRound = round
 	cp.DelegatedTitle = title
-	// 只读委派子会话绝不暴露「总是允许」或计划模式提权建议
+	cp.DelegatedAccessMode = task.effectiveAccessMode()
+	cp.DelegatedWorktreePath = task.WorktreePath
+	cp.DelegatedWorktreeBranch = task.WorktreeBranch
+	// 委派子会话（只读或可写 worktree）绝不暴露「总是允许」或计划模式提权建议
 	cp.IsPlan = false
 	cp.Suggestions = nil
 	cp.SuggestionLines = nil
@@ -180,7 +193,7 @@ func clonePromptForProxy(src *prompt.Prompt, proxyReqID, taskID, harness, sessio
 		}
 	}
 	if cp.AgentLabel == "" {
-		cp.AgentLabel = cmp.Or(title, harness)
+		cp.AgentLabel = title
 	}
 	return cp
 }
@@ -195,10 +208,6 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 	if !ok || !t.MatchesRound(round, generation) || !t.IsActive() {
 		return
 	}
-	childTitle := cmp.Or(t.Title, t.ChildHarness)
-	childHarness := t.ChildHarness
-	childSession := t.ChildSession
-
 	prepared := make(map[string]*proxyApprovalEntry, len(childPrompts))
 	for _, p := range childPrompts {
 		if p == nil || p.Kind == prompt.KindPeerHold {
@@ -213,7 +222,7 @@ func (m *Manager) syncChildPromptsToParent(child *Conversation, taskID string, r
 			parentSession:   parentSession,
 			childConv:       child,
 			origReqID:       p.RequestID,
-			prompt:          clonePromptForProxy(p, pid, taskID, childHarness, childSession, childTitle, round),
+			prompt:          clonePromptForTaskProxy(p, pid, t, round),
 			allowAlwaysIDs:  alwaysIDs,
 			allowAlwaysOpts: alwaysOpts,
 		}

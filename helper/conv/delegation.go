@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -26,7 +27,7 @@ const (
 	maxTrackedResetSessions  = 2000
 )
 
-// DelegationRequest 描述父会话发起的一次单层只读跨工具子代理委派请求。
+// DelegationRequest 描述父会话发起的一次单层跨工具子代理委派请求（默认只读，显式 mode="write" 时在核心托管的隔离 Git worktree 中运行）。
 type DelegationRequest struct {
 	ParentSession   string
 	ParentHarness   string
@@ -35,6 +36,9 @@ type DelegationRequest struct {
 	ParentDelegated bool
 	TargetHarness   string
 	Task            string
+	Mode            string
+	BaseRef         string
+	Branch          string
 	Cwd             string
 	Materials       []string
 	Title           string
@@ -42,6 +46,14 @@ type DelegationRequest struct {
 	Effort          string
 	TimeoutSeconds  int
 	IdempotencyKey  string
+}
+
+// DelegationCleanupRequest 描述父会话显式清理已结束可写委派任务 worktree 的请求。
+type DelegationCleanupRequest struct {
+	ParentSession   string
+	ParentDelegated bool
+	TaskID          string
+	Force           bool
 }
 
 // DelegationFollowupRequest 描述对已有委派子会话发起的新一轮追问。
@@ -80,11 +92,13 @@ type delegationOutcome struct {
 }
 
 type delegatedLaunchProfile struct {
-	mode       string
-	rules      json.RawMessage
-	cliDirName string
-	sandbox    bool
-	env        map[string]string
+	accessMode   string
+	mode         string
+	rules        json.RawMessage
+	cliDirName   string
+	sandbox      bool
+	worktreeRoot string
+	env          map[string]string
 }
 
 func (m *Manager) delegationsStore() *DelegationStore {
@@ -139,6 +153,81 @@ func formatDelegatedTaskPrompt(task string, materials []string) string {
 	b.WriteString("Task:\n")
 	b.WriteString(strings.TrimSpace(task))
 	return b.String()
+}
+
+func formatWritableDelegatedTaskPrompt(task string, materials []string, wtPath, wtBranch, baseCommit string) string {
+	var b strings.Builder
+	b.WriteString("[Zeta Writable Delegated Task (depth=1)]\n")
+	b.WriteString("You are running as a writable delegated child session inside an isolated Git worktree.\n")
+	b.WriteString("Worktree path: " + wtPath + "\n")
+	b.WriteString("Worktree branch: " + wtBranch + "\n")
+	if baseCommit != "" {
+		b.WriteString("Base commit: " + baseCommit + "\n")
+	}
+	b.WriteString("ONLY modify files inside this worktree directory. Do NOT modify the main workspace or files outside the worktree, and do NOT delegate further tasks.\n\n")
+	if len(materials) > 0 {
+		b.WriteString("Allowed reference materials:\n")
+		for _, mat := range materials {
+			if s := strings.TrimSpace(mat); s != "" {
+				b.WriteString("- ")
+				b.WriteString(s)
+				b.WriteByte('\n')
+			}
+		}
+		b.WriteByte('\n')
+	}
+	b.WriteString("Task:\n")
+	b.WriteString(strings.TrimSpace(task))
+	return b.String()
+}
+
+func writableModeForHarness(targetHarness string) (string, error) {
+	switch targetHarness {
+	case sessionproto.HarnessCodex:
+		return harnessdef.CodexModeConfig, nil
+	case sessionproto.HarnessAgy:
+		return "", nil
+	default:
+		return "", fmt.Errorf("unsupported delegation harness %q", targetHarness)
+	}
+}
+
+// prepareWritableProfile 为可写委派子会话构造限定在 worktreeRoot 内的启动档：
+// Codex 沿用本机 config.toml 默认权限模式（mode="config"），Antigravity 沿用本机 settings.json 默认权限模式与 toolPermission（mode=""、cliDirName=""），
+// 两家统一禁用 mcp__zeta-peers*、注入 ZETA_DELEGATED=1 并传递 --worktree-root。
+func (m *Manager) prepareWritableProfile(targetHarness, worktreePath string) (delegatedLaunchProfile, error) {
+	if strings.TrimSpace(worktreePath) == "" {
+		return delegatedLaunchProfile{}, errors.New("writable delegation requires non-empty worktree path")
+	}
+	mode, err := writableModeForHarness(targetHarness)
+	if err != nil {
+		return delegatedLaunchProfile{}, err
+	}
+	return delegatedLaunchProfile{
+		accessMode:   sessionproto.DelegatedAccessWrite,
+		mode:         mode,
+		rules:        marshalDenyRules(),
+		cliDirName:   "",
+		sandbox:      false,
+		worktreeRoot: worktreePath,
+		env: map[string]string{
+			sessionproto.DelegatedMark: "1",
+		},
+	}, nil
+}
+
+func parseDelegationAccessMode(rawMode, baseRef, branch string) (string, error) {
+	mode := strings.TrimSpace(rawMode)
+	if mode == "" {
+		mode = sessionproto.DelegatedAccessReadOnly
+	}
+	if mode != sessionproto.DelegatedAccessReadOnly && mode != sessionproto.DelegatedAccessWrite {
+		return "", fmt.Errorf("unsupported mode %q (allowed: read-only, write)", rawMode)
+	}
+	if mode == sessionproto.DelegatedAccessReadOnly && (strings.TrimSpace(baseRef) != "" || strings.TrimSpace(branch) != "") {
+		return "", errors.New("base_ref and branch are only allowed in write mode")
+	}
+	return mode, nil
 }
 
 func marshalDenyRules(tools ...string) json.RawMessage {
@@ -202,7 +291,8 @@ func (m *Manager) ensureAgyReadOnlySettings() error {
 	return agyparse.EnsureReadOnlySettings(home, delegationAgyROCliDir)
 }
 
-// DelegateTask 由父会话派发一个单层只读跨工具委派子会话；先落盘保存任务号与去重键，再启动独立子会话并立即返回。
+// DelegateTask 由父会话派发一个单层跨工具委派子会话（默认只读；mode="write" 时在核心托管的隔离 Git worktree 内运行）；
+// 先落盘保存任务号与去重键，再启动独立子会话并立即返回。
 func (m *Manager) DelegateTask(req DelegationRequest) (DelegationTask, bool, error) {
 	if m.isReleased() {
 		return DelegationTask{}, false, errClosed
@@ -221,6 +311,10 @@ func (m *Manager) DelegateTask(req DelegationRequest) (DelegationTask, bool, err
 	if err != nil {
 		return DelegationTask{}, false, err
 	}
+	mode, err := parseDelegationAccessMode(req.Mode, req.BaseRef, req.Branch)
+	if err != nil {
+		return DelegationTask{}, false, err
+	}
 	effort := strings.ToLower(strings.TrimSpace(req.Effort))
 	if effort != "" && !sessionproto.ValidEffort(targetHarness, effort) {
 		return DelegationTask{}, false, fmt.Errorf("unsupported effort %q for harness %q", req.Effort, targetHarness)
@@ -229,8 +323,10 @@ func (m *Manager) DelegateTask(req DelegationRequest) (DelegationTask, bool, err
 	if cwd == "" {
 		return DelegationTask{}, false, errors.New("missing working directory cwd")
 	}
+	baseRef := strings.TrimSpace(req.BaseRef)
+	branch := strings.TrimSpace(req.Branch)
 
-	// 1. 先检查幂等键（断线重试时仅创建一个子会话，重连能找回原任务）
+	// 1. 先检查幂等键（断线重试时仅创建一个子会话与 worktree，重连能找回原任务）
 	store := m.delegationsStore()
 	now := m.deps.now()
 	timeout := clampDelegationTimeout(req.TimeoutSeconds)
@@ -241,24 +337,27 @@ func (m *Manager) DelegateTask(req DelegationRequest) (DelegationTask, bool, err
 		title, _ = truncatePeerPreview(taskText, 48)
 	}
 	initial := DelegationTask{
-		TaskID:         taskID,
-		IdempotencyKey: strings.TrimSpace(req.IdempotencyKey),
-		ParentSession:  req.ParentSession,
-		ParentHarness:  req.ParentHarness,
-		ParentTitle:    req.ParentTitle,
-		ChildHarness:   targetHarness,
-		Cwd:            cwd,
-		Title:          title,
-		Model:          strings.TrimSpace(req.Model),
-		Effort:         effort,
-		Depth:          1,
-		CurrentRound:   1,
-		Generation:     1,
-		ExecStatus:     DelegationExecStarting,
-		DeliveryStatus: DelegationDeliveryPending,
-		DeadlineAt:     deadlineAt,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		TaskID:          taskID,
+		IdempotencyKey:  strings.TrimSpace(req.IdempotencyKey),
+		ParentSession:   req.ParentSession,
+		ParentHarness:   req.ParentHarness,
+		ParentTitle:     req.ParentTitle,
+		ChildHarness:    targetHarness,
+		Cwd:             cwd,
+		Title:           title,
+		Model:           strings.TrimSpace(req.Model),
+		Effort:          effort,
+		AccessMode:      mode,
+		WorktreeBaseRef: baseRef,
+		WorktreeBranch:  branch,
+		Depth:           1,
+		CurrentRound:    1,
+		Generation:      1,
+		ExecStatus:      DelegationExecStarting,
+		DeliveryStatus:  DelegationDeliveryPending,
+		DeadlineAt:      deadlineAt,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 		Rounds: []DelegationRound{{
 			Round:          1,
 			Generation:     1,
@@ -278,13 +377,53 @@ func (m *Manager) DelegateTask(req DelegationRequest) (DelegationTask, bool, err
 		return saved, true, nil
 	}
 
-	// 2. 准备三家真只读隔离档（无法落实时拒绝启动并标记任务失败）
-	profile, err := m.prepareReadOnlyProfile(targetHarness)
+	// 2. 按模式准备隔离启动档（可写模式先校验 Git 仓与分支/占用并创建独立 worktree，任一步失败均 fail-closed）
+	var (
+		profile    delegatedLaunchProfile
+		promptBody string
+	)
+	if mode == sessionproto.DelegatedAccessWrite {
+		wtRes, repoRoot, baseCommit, wtErr := m.createDelegatedWorktree(saved.TaskID, cwd, baseRef, branch)
+		if wtErr != nil {
+			if m.isReleased() {
+				return DelegationTask{}, false, errClosed
+			}
+			failed := m.failDelegationRound(saved.TaskID, 1, 1, wtErr)
+			m.refreshParentAgentTree(saved.ParentSession)
+			return failed, false, wtErr
+		}
+		effBaseRef := cmp.Or(baseRef, "HEAD")
+		saved, err = store.Update(saved.TaskID, func(t *DelegationTask) error {
+			t.Cwd = wtRes.path
+			t.WorktreePath = wtRes.path
+			t.WorktreeBranch = wtRes.branch
+			t.WorktreeRepoRoot = repoRoot
+			t.WorktreeBaseRef = effBaseRef
+			t.WorktreeBaseCommit = baseCommit
+			t.WorktreeBackend = wtRes.backend
+			t.WorktreeStatus = sessionproto.WorktreeStatusActive
+			return nil
+		})
+		if err != nil {
+			if m.isReleased() {
+				return DelegationTask{}, false, errClosed
+			}
+			failed := m.failDelegationRound(saved.TaskID, 1, 1, err)
+			m.refreshParentAgentTree(saved.ParentSession)
+			return failed, false, err
+		}
+		profile, err = m.prepareWritableProfile(targetHarness, wtRes.path)
+		promptBody = formatWritableDelegatedTaskPrompt(taskText, req.Materials, wtRes.path, wtRes.branch, baseCommit)
+	} else {
+		profile, err = m.prepareReadOnlyProfile(targetHarness)
+		promptBody = formatDelegatedTaskPrompt(taskText, req.Materials)
+	}
 	if err != nil {
 		if m.isReleased() {
 			return DelegationTask{}, false, errClosed
 		}
 		failed := m.failDelegationRound(saved.TaskID, 1, 1, err)
+		m.refreshParentAgentTree(saved.ParentSession)
 		return failed, false, err
 	}
 
@@ -292,7 +431,6 @@ func (m *Manager) DelegateTask(req DelegationRequest) (DelegationTask, bool, err
 	var cur DelegationTask
 	child, err := m.spawnDelegatedConversation(saved)
 	if err == nil {
-		promptBody := formatDelegatedTaskPrompt(taskText, req.Materials)
 		cur, err = m.startDelegatedRound(saved, child, 1, 1, profile, promptBody, timeout)
 	}
 	if err != nil {
@@ -312,6 +450,15 @@ func (m *Manager) failDelegationRound(taskID string, round, generation int, err 
 	if m.isReleased() {
 		return DelegationTask{}
 	}
+	var (
+		hasWTStatus bool
+		wtStatus    worktreeStatus
+	)
+	if cur, ok := m.delegationsStore().Get(taskID); ok && cur.MatchesRound(round, generation) &&
+		cur.isWritable() && cur.WorktreePath != "" && cur.WorktreeStatus != sessionproto.WorktreeStatusCleaned {
+		wtStatus = m.worktreeDriver().Inspect(cur.WorktreePath, cur.WorktreeBaseCommit)
+		hasWTStatus = true
+	}
 	failed, _ := m.delegationsStore().Update(taskID, func(t *DelegationTask) error {
 		if !t.MatchesRound(round, generation) {
 			return nil
@@ -319,6 +466,9 @@ func (m *Manager) failDelegationRound(taskID string, round, generation int, err 
 		t.ExecStatus = DelegationExecFailed
 		t.DeliveryStatus = DelegationDeliveryFailed
 		t.Error = err.Error()
+		if hasWTStatus && t.WorktreeStatus != sessionproto.WorktreeStatusCleaned {
+			t.applyWorktreeStatus(wtStatus, sessionproto.WorktreeStatusPreserved)
+		}
 		t.FinishedAt = m.deps.now()
 		updateTaskRound(t, round, generation, func(r *DelegationRound) {
 			r.ExecStatus = DelegationExecFailed
@@ -419,7 +569,9 @@ func (m *Manager) startDelegatedRound(
 		child.delegatedWaitingDrain = false
 		child.sandbox = profile.sandbox
 		child.allow.user = false
-		child.modes.user = child.modes.normalize(profile.mode)
+		if profile.mode != "" {
+			child.modes.user = child.modes.normalize(profile.mode)
+		}
 		if task.Model != "" && child.model == nil {
 			mv := task.Model
 			child.model = &mv
@@ -430,6 +582,9 @@ func (m *Manager) startDelegatedRound(
 		child.leaseCount = max(child.leaseCount, 1)
 		p := child.authorize(profile.mode, false, profile.rules)
 		if p == nil {
+			if profile.accessMode == sessionproto.DelegatedAccessWrite {
+				return nil, errors.New("failed to start writable delegated child process")
+			}
 			return nil, errors.New("failed to start read-only delegated child process")
 		}
 		hostKey = child.currentHostKey()
@@ -486,7 +641,30 @@ func stripDelegationTaskInternal(t DelegationTask) DelegationTask {
 	return t
 }
 
+func (m *Manager) refreshTaskWorktreeStatus(t DelegationTask) DelegationTask {
+	if !t.isWritable() || t.WorktreePath == "" || t.WorktreeStatus == sessionproto.WorktreeStatusCleaned {
+		return t
+	}
+	st := m.worktreeDriver().Inspect(t.WorktreePath, t.WorktreeBaseCommit)
+	if st.dirty == t.WorktreeDirty && st.changedFiles == t.WorktreeChangedFiles &&
+		st.aheadCommits == t.WorktreeAheadCommits && st.diffStat == t.WorktreeDiffStat {
+		return t
+	}
+	updated, err := m.delegationsStore().Update(t.TaskID, func(cur *DelegationTask) error {
+		if cur.WorktreeStatus == sessionproto.WorktreeStatusCleaned {
+			return nil
+		}
+		cur.applyWorktreeStatus(st, "")
+		return nil
+	})
+	if err != nil {
+		return t
+	}
+	return updated
+}
+
 // GetDelegationStatus 查询单个任务或父会话名下的全部委派任务状态（仅暴露面向父模型的诊断字段，剥离内部界面种类码）。
+// 对尚未清理的可写委派任务，实时刷新一次 worktree 脏态与变更统计。
 func (m *Manager) GetDelegationStatus(parentSession, taskID string) (any, error) {
 	if strings.TrimSpace(parentSession) == "" {
 		return nil, errors.New("missing parent session id")
@@ -497,6 +675,7 @@ func (m *Manager) GetDelegationStatus(parentSession, taskID string) (any, error)
 		if !ok || t.ParentSession != parentSession {
 			return nil, fmt.Errorf("delegated task %s not found for current session", taskID)
 		}
+		t = m.refreshTaskWorktreeStatus(t)
 		return stripDelegationTaskInternal(t), nil
 	}
 	tasks := store.ByParent(parentSession)
@@ -504,7 +683,7 @@ func (m *Manager) GetDelegationStatus(parentSession, taskID string) (any, error)
 		tasks = []DelegationTask{}
 	}
 	for i := range tasks {
-		tasks[i] = stripDelegationTaskInternal(tasks[i])
+		tasks[i] = stripDelegationTaskInternal(m.refreshTaskWorktreeStatus(tasks[i]))
 	}
 	return map[string]any{"tasks": tasks}, nil
 }
@@ -540,7 +719,22 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		return DelegationTask{}, false, fmt.Errorf("delegated task %s round %d is still active (%s); wait or cancel first", taskID, cur.CurrentRound, cur.ExecStatus)
 	}
 
-	profile, err := m.prepareReadOnlyProfile(cur.ChildHarness)
+	var profile delegatedLaunchProfile
+	var err error
+	if cur.isWritable() {
+		if cur.WorktreeStatus == sessionproto.WorktreeStatusCleaned {
+			return DelegationTask{}, false, fmt.Errorf("cannot follow up: worktree for delegated task %s has been cleaned", taskID)
+		}
+		if cur.WorktreePath == "" {
+			return DelegationTask{}, false, fmt.Errorf("cannot follow up: delegated task %s has no managed worktree path", taskID)
+		}
+		if fi, statErr := os.Stat(cur.WorktreePath); statErr != nil || !fi.IsDir() {
+			return DelegationTask{}, false, fmt.Errorf("cannot follow up: worktree %s for delegated task %s no longer exists on disk", cur.WorktreePath, taskID)
+		}
+		profile, err = m.prepareWritableProfile(cur.ChildHarness, cur.WorktreePath)
+	} else {
+		profile, err = m.prepareReadOnlyProfile(cur.ChildHarness)
+	}
 	if err != nil {
 		return DelegationTask{}, false, err
 	}
@@ -577,6 +771,9 @@ func (m *Manager) FollowupDelegation(req DelegationFollowupRequest) (DelegationT
 		t.AppliedEffort = ""
 		t.Error = ""
 		t.FinishedAt = 0
+		if t.isWritable() && t.WorktreePath != "" {
+			t.WorktreeStatus = sessionproto.WorktreeStatusActive
+		}
 		t.Rounds = append(t.Rounds, DelegationRound{
 			Round:          nextRound,
 			Generation:     nextGen,
@@ -818,6 +1015,16 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, out
 		return
 	}
 
+	// 取消、超时、异常退出或完成均绝不自动删除 worktree；统一巡检实时脏态并置为 preserved。
+	var (
+		hasWTStatus bool
+		wtStatus    worktreeStatus
+	)
+	if cur.isWritable() && cur.WorktreePath != "" && cur.WorktreeStatus != sessionproto.WorktreeStatusCleaned {
+		wtStatus = m.worktreeDriver().Inspect(cur.WorktreePath, cur.WorktreeBaseCommit)
+		hasWTStatus = true
+	}
+
 	fullText := strings.TrimSpace(out.rawOutput)
 	if fullText == "" && errText != "" {
 		fullText = errText
@@ -858,6 +1065,9 @@ func (m *Manager) settleDelegatedRound(taskID string, round, generation int, out
 		}
 		if tokens > 0 {
 			t.Tokens = tokens
+		}
+		if hasWTStatus && t.WorktreeStatus != sessionproto.WorktreeStatusCleaned {
+			t.applyWorktreeStatus(wtStatus, sessionproto.WorktreeStatusPreserved)
 		}
 		t.FinishedAt = now
 		updateTaskRound(t, round, generation, func(r *DelegationRound) {
@@ -931,16 +1141,25 @@ func (m *Manager) deliverDelegationResultToParent(task DelegationTask, round, ge
 		return
 	}
 
-	envelope := sessionproto.FormatDelegationResultEnvelope(
-		task.TaskID,
-		round,
-		task.ChildHarness,
-		task.Title,
-		task.ExecStatus,
-		task.OutputPath,
-		task.BlockedReason,
-		cmp.Or(task.Summary, task.Error),
-	)
+	envelope := sessionproto.FormatDelegationResult(sessionproto.DelegationResultEnvelope{
+		TaskID:               task.TaskID,
+		Round:                round,
+		Harness:              task.ChildHarness,
+		Title:                task.Title,
+		Status:               task.ExecStatus,
+		OutputPath:           task.OutputPath,
+		BlockedReason:        task.BlockedReason,
+		Summary:              cmp.Or(task.Summary, task.Error),
+		AccessMode:           task.effectiveAccessMode(),
+		WorktreePath:         task.WorktreePath,
+		WorktreeBranch:       task.WorktreeBranch,
+		WorktreeBaseCommit:   task.WorktreeBaseCommit,
+		WorktreeDirty:        task.WorktreeDirty,
+		WorktreeChangedFiles: task.WorktreeChangedFiles,
+		WorktreeAheadCommits: task.WorktreeAheadCommits,
+		WorktreeStatus:       task.WorktreeStatus,
+		WorktreeDiffStat:     task.WorktreeDiffStat,
+	})
 	idemKey := fmt.Sprintf("delegation:%s:r%d:g%d", task.TaskID, round, generation)
 	res, err := m.DeliverPeer(task.ParentSession, task.ParentHarness, task.ParentTitle, PeerDeliveryRequest{
 		From: sessionproto.PeerMeta{
@@ -1087,6 +1306,25 @@ func applyDelegatedSpec(spec *Spec, task DelegationTask, busy bool, tasks int) {
 	spec.leaseCount = 1
 }
 
+func delegatedProfileFromTask(task DelegationTask) *delegatedLaunchProfile {
+	if !task.isWritable() {
+		return nil
+	}
+	mode, err := writableModeForHarness(task.ChildHarness)
+	if err != nil {
+		return nil
+	}
+	return &delegatedLaunchProfile{
+		accessMode:   sessionproto.DelegatedAccessWrite,
+		mode:         mode,
+		rules:        marshalDenyRules(),
+		worktreeRoot: task.WorktreePath,
+		env: map[string]string{
+			sessionproto.DelegatedMark: "1",
+		},
+	}
+}
+
 func (c *Conversation) restoreDelegatedFromTask(task DelegationTask, busy bool, tasks int) bool {
 	var spec Spec
 	applyDelegatedSpec(&spec, task, busy, tasks)
@@ -1097,6 +1335,10 @@ func (c *Conversation) restoreDelegatedFromTask(task DelegationTask, busy bool, 
 	c.delegatedParentSession = spec.delegatedParentSession
 	c.delegatedRound = spec.delegatedRound
 	c.delegatedGeneration = spec.delegatedGeneration
+	if p := delegatedProfileFromTask(task); p != nil {
+		c.delegatedProfile = p
+		c.sandbox = false
+	}
 	if !sameRound {
 		if busy {
 			c.delegatedTurnRound = spec.delegatedTurnRound
@@ -1223,6 +1465,7 @@ func (m *Manager) adoptDelegatedTasks(hosted []Hosted) {
 		if cur, ok := m.delegationsStore().Get(task.TaskID); ok && cur.MatchesRound(task.CurrentRound, task.Generation) && cur.IsActive() {
 			latestTask = cur
 		}
+		latestTask = m.refreshTaskWorktreeStatus(latestTask)
 		v, _ := c.Call(func() (any, error) {
 			needDrain := c.restoreDelegatedFromTask(latestTask, h.Busy, h.Tasks)
 			c.syncDelegatedPrompts()
@@ -1350,6 +1593,7 @@ func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession s
 			SessionID:      t.ChildSession,
 			Delegated:      true,
 			Round:          t.CurrentRound,
+			AccessMode:     t.effectiveAccessMode(),
 			Model:          t.Model,
 			Tokens:         t.Tokens,
 			Status:         delegationNodeStatus(t.ExecStatus),
@@ -1357,6 +1601,17 @@ func delegatedAgentTreeSnapshotFromStore(store *DelegationStore, parentSession s
 			SpawnStepIndex: idx + 1,
 			StartedAt:      t.CreatedAt,
 			UpdatedAt:      t.UpdatedAt,
+		}
+		if t.isWritable() || t.WorktreePath != "" {
+			node.Worktree = &sessionproto.AgentTreeWorktree{
+				Path:         t.WorktreePath,
+				Branch:       t.WorktreeBranch,
+				BaseCommit:   t.WorktreeBaseCommit,
+				Dirty:        t.WorktreeDirty,
+				ChangedFiles: t.WorktreeChangedFiles,
+				AheadCommits: t.WorktreeAheadCommits,
+				Status:       t.WorktreeStatus,
+			}
 		}
 		if t.ExecStatus == DelegationExecWaitingApproval {
 			node.WaitReason = "waiting_approval"

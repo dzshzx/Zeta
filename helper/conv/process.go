@@ -162,6 +162,7 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 	if c.delegatedProfile != nil {
 		l.CliDirName = c.delegatedProfile.cliDirName
 		l.Sandbox = l.Sandbox || c.delegatedProfile.sandbox
+		l.WorktreeRoot = c.delegatedProfile.worktreeRoot
 		l.AllowAll = false
 	}
 	return c.def().LaunchArgs(l)

@@ -39,6 +39,7 @@ type Options struct {
 	DelegationState func(parentSession, taskID string) (any, error)
 	Followup        func(req conv.DelegationFollowupRequest) (conv.DelegationTask, bool, error)
 	Cancel          func(req conv.DelegationCancelRequest) (conv.DelegationTask, error)
+	Cleanup         func(req conv.DelegationCleanupRequest) (conv.DelegationTask, error)
 }
 
 // Hub 挂在 core.Mux 的 "peer." 前缀上，处理 zeta-peers 发来的 peer.call。
@@ -164,6 +165,8 @@ func (h *Hub) dispatchTool(ctx context.Context, sender conv.PeerConvSummary, nam
 		return h.followupDelegation(sender, args)
 	case "cancel_delegation":
 		return h.cancelDelegation(sender, args)
+	case "cleanup_delegation":
+		return h.cleanupDelegation(sender, args)
 	default:
 		return nil, fmt.Errorf("未知跨对话工具 %q", name)
 	}

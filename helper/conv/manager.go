@@ -52,6 +52,7 @@ type Manager struct {
 	resetSessions       map[string]bool
 	resetOrder          []string
 	fallbackDelegations *DelegationStore
+	wtDriver            delegationWorktreeDriver
 
 	fenceMu         sync.Mutex
 	clientSlotFence map[int]map[string]uint64

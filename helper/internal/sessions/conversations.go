@@ -114,7 +114,27 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			},
 		},
 		Coord: conv.SessionCoord{
-			Occupant:        e.Occupancy,
+			Occupant: e.Occupancy,
+			PathOccupants: func(path string) []conv.PathOccupant {
+				holders := e.OccupancyManager().PathOccupants(path)
+				if len(holders) == 0 {
+					return nil
+				}
+				out := make([]conv.PathOccupant, 0, len(holders))
+				for _, h := range holders {
+					out = append(out, conv.PathOccupant{
+						PID:       h.PID,
+						Harness:   h.Harness,
+						Session:   h.Session,
+						Cwd:       h.Cwd,
+						Status:    h.Status,
+						OwnHost:   h.OwnHost,
+						Delegated: h.Delegated,
+						Shared:    h.Shared,
+					})
+				}
+				return out
+			},
 			HandoffContext:  e.HandOffContext,
 			ClientDevice:    h.device,
 			ClientLang:      h.lang,

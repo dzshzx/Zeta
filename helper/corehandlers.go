@@ -214,6 +214,7 @@ func newPeerHub(e *harness.Env, mgr *conv.Manager) *peerhub.Hub {
 		DelegationState: mgr.GetDelegationStatus,
 		Followup:        mgr.FollowupDelegation,
 		Cancel:          mgr.CancelDelegation,
+		Cleanup:         mgr.CleanupDelegation,
 	})
 }
 
