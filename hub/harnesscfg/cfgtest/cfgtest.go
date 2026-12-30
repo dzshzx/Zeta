@@ -1,5 +1,5 @@
-// Package cfgtest 是测试用的 coreapi.Caller：在本机的临时 HOME 里起一个真的 zeta-helper serve（从仓根的 helper/
-// 源码编，先读取 go.mod/go.sum 并经 client/testinput 读取 helper/ 与 tools/fake-agy/ 源码树让 go test 缓存感知变更），经它的标准输入输出收发 config.* 请求。
+// Package cfgtest 是测试用的 coreapi.Caller：在本机的临时 HOME 里起一个真的 zeta-helper serve（经 internal/testinput
+// 统一登记构建输入并编译仓根 ./helper 与 ./tools/fake-agy，让 go test 缓存感知变更），经它的标准输入输出收发 config.* 请求。
 // PATH 最前面放假 agy 程序（tools/fake-agy），不碰本机真的 agy。只给测试用。
 package cfgtest
 
@@ -20,7 +20,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
-	"github.com/dzshzx/Zeta/client/testinput"
+	"github.com/dzshzx/Zeta/internal/testinput"
 )
 
 var (
@@ -48,29 +48,10 @@ func helper() (string, error) {
 		return "", errors.New("用 cfgtest 的测试包要有 TestMain，在里面调 os.Exit(cfgtest.Main(m))：不然编出来的 zeta-helper 没人删")
 	}
 	buildOnce.Do(func() {
-		src, err := helperSource()
+		repoRoot, err := testinput.RepoRoot()
 		if err != nil {
 			buildErr = err
 			return
-		}
-		repoRoot := filepath.Dir(src)
-		for _, p := range []string{
-			filepath.Join(repoRoot, "go.mod"),
-			filepath.Join(repoRoot, "go.sum"),
-		} {
-			if _, err := os.ReadFile(p); err != nil {
-				buildErr = err
-				return
-			}
-		}
-		for _, tree := range []string{
-			src,
-			filepath.Join(repoRoot, "tools", "fake-agy"),
-		} {
-			if err := testinput.Tree(tree); err != nil {
-				buildErr = err
-				return
-			}
 		}
 		dir, err := os.MkdirTemp("", "cfgtest-")
 		if err != nil {
@@ -79,40 +60,19 @@ func helper() (string, error) {
 		}
 		buildDir = dir
 		helperBin, binDir = filepath.Join(dir, "zeta-helper"), filepath.Join(dir, "bin")
-		out, err := exec.Command("go", "build", "-C", src, "-o", helperBin, ".").CombinedOutput()
-		if err != nil {
-			buildErr = fmt.Errorf("编不出 zeta-helper：%v\n%s", err, out)
+		if err := testinput.BuildHelper(repoRoot, helperBin); err != nil {
+			buildErr = fmt.Errorf("编不出 zeta-helper：%w", err)
 			return
 		}
 		agyName := "agy"
 		if runtime.GOOS == "windows" {
 			agyName += ".exe"
 		}
-		out, err = exec.Command("go", "build", "-C", repoRoot, "-o", filepath.Join(binDir, agyName), "./tools/fake-agy").CombinedOutput()
-		if err != nil {
-			buildErr = fmt.Errorf("编不出冒充 agy 的程序：%v\n%s", err, out)
+		if err := testinput.BuildFakeAgy(repoRoot, filepath.Join(binDir, agyName)); err != nil {
+			buildErr = fmt.Errorf("编不出冒充 agy 的程序：%w", err)
 		}
 	})
 	return helperBin, buildErr
-}
-
-func helperSource() (string, error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for {
-		_, errMod := os.Stat(filepath.Join(dir, "go.mod"))
-		stHelper, errHelper := os.Stat(filepath.Join(dir, "helper"))
-		if errMod == nil && errHelper == nil && stHelper.IsDir() {
-			return filepath.Join(dir, "helper"), nil
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", errors.New("往上找不到仓根的 helper/ 目录")
-		}
-		dir = parent
-	}
 }
 
 // Serve 是一个跑在临时 HOME 里的 zeta-helper serve。

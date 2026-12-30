@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/client/testinput"
 	"github.com/dzshzx/Zeta/hub/appversion"
+	"github.com/dzshzx/Zeta/internal/testinput"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/style"

@@ -6,11 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -18,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
+	"github.com/dzshzx/Zeta/internal/testinput"
 )
 
 var (
@@ -37,45 +36,16 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// ensureHelperBin 在测试函数内按需编译真实 zeta-helper，并在首次编译前遍历 helper/ 目录与仓根 go.mod/go.sum，
-// 使 go test 缓存能感知子进程编译读取的本仓源码变更；-short 模式下直接跳过。
+// ensureHelperBin 在测试函数内按需经 internal/testinput 登记构建输入并编译真实 zeta-helper，
+// 使 go test 缓存能感知子进程编译读取的本仓源码与构建环境变更；-short 模式下直接跳过。
 func ensureHelperBin(t testing.TB) string {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("编译真实 zeta-helper 的端到端测试仅在全量检查执行")
 	}
 	helperOnce.Do(func() {
-		// 登记子进程 go build 会读取的构建环境变量，避免仅切环境参数时误命中旧缓存。
-		for _, k := range []string{"GOFLAGS", "GOWORK", "GOENV", "CGO_ENABLED", "GOTOOLCHAIN", "GOEXPERIMENT"} {
-			_ = os.Getenv(k)
-		}
-		// check_main_deps 禁止 helper/ 依赖 client/testinput，直接打开仓根 go.mod/go.sum 并遍历 helper/ 构建输入目录登记缓存。
-		for _, meta := range []string{filepath.Join("..", "..", "go.mod"), filepath.Join("..", "..", "go.sum")} {
-			f, err := os.Open(meta)
-			if err != nil {
-				helperBuildErr = err
-				return
-			}
-			_ = f.Close()
-		}
-		// 前提：helper/ 非测试构建不显式导入或 //go:embed testdata、隐藏目录、tests 与 hosttest。
-		if err := filepath.WalkDir(".."+string(filepath.Separator), func(path string, d fs.DirEntry, err error) error {
-			if err != nil || !d.IsDir() {
-				return err
-			}
-			rel, relErr := filepath.Rel("..", path)
-			if relErr != nil {
-				return relErr
-			}
-			if rel == "." {
-				return nil
-			}
-			name := d.Name()
-			if name == "testdata" || strings.HasPrefix(name, ".") || rel == "tests" || rel == "hosttest" {
-				return filepath.SkipDir
-			}
-			return nil
-		}); err != nil {
+		repoRoot, err := testinput.RepoRoot()
+		if err != nil {
 			helperBuildErr = err
 			return
 		}
@@ -85,10 +55,9 @@ func ensureHelperBin(t testing.TB) string {
 			return
 		}
 		bin := filepath.Join(tmp, "zeta-helper")
-		cmd := exec.Command("go", "build", "-o", bin, "..")
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if err := testinput.BuildHelper(repoRoot, bin); err != nil {
 			_ = os.RemoveAll(tmp)
-			helperBuildErr = fmt.Errorf("build zeta-helper failed: %w\n%s", err, out)
+			helperBuildErr = fmt.Errorf("build zeta-helper failed: %w", err)
 			return
 		}
 		helperBin = bin

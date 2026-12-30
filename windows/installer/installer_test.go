@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dzshzx/Zeta/client/testinput"
+	"github.com/dzshzx/Zeta/internal/testinput"
 )
 
 // variant 是 MSI 的一种身份（Zeta.wxs 开头）。正式版的各项不能改：UpgradeCode 是各个正式版共用的，装新版时靠它认出已装的旧版并卸掉；

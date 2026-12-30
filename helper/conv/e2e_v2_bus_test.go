@@ -17,36 +17,26 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/internal/testinput"
 )
 
 func buildE2EBinaries(t *testing.T) (helperBin, fakeAgyBin, fakeCodexBin string) {
 	t.Helper()
-	repoRoot, err := filepath.Abs("../..")
+	repoRoot, err := testinput.RepoRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, f := range []string{"go.mod", "go.sum"} {
-		if _, err := os.ReadFile(filepath.Join(repoRoot, f)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	walkTestInputTree(t, filepath.Join(repoRoot, "helper"))
-	walkTestInputTree(t, filepath.Join(repoRoot, "tools", "fake-agy"))
 	binDir := t.TempDir()
 	helperBin = filepath.Join(binDir, "zeta-helper")
 	fakeAgyBin = filepath.Join(binDir, "fake-agy")
 	fakeCodexBin = filepath.Join(binDir, "codex")
 
-	build := func(out, pkg string) {
-		t.Helper()
-		cmd := exec.Command("go", "build", "-o", out, pkg)
-		cmd.Dir = repoRoot
-		if res, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("go build %s failed: %v\n%s", pkg, err, res)
-		}
+	if err := testinput.BuildHelper(repoRoot, helperBin); err != nil {
+		t.Fatal(err)
 	}
-	build(helperBin, "./helper")
-	build(fakeAgyBin, "./tools/fake-agy")
+	if err := testinput.BuildFakeAgy(repoRoot, fakeAgyBin); err != nil {
+		t.Fatal(err)
+	}
 
 	// Build a minimal zero-external-dependency Go fake codex app-server for B.1 handover tests.
 	fakeCodexSrcDir := t.TempDir()

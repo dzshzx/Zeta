@@ -12,7 +12,7 @@
 ## 构建、检查与测试
 - **检查**：日常不开 `ZETA_GATE_FULL=1`；补测范围与无 PTY 前缀见 `docs/testing.md`。
 - **内嵌资源**：改 `hub/` 或 `windows/` 前先跑 `tools/assets.sh`。
-- **Go 缓存**：子进程读本仓文件时，测试内须主动读一次（如 `client/testinput`）。
+- **Go 缓存**：子进程读本仓文件时，测试内须主动读一次（如 `internal/testinput`）。
 - **设备锁**：`ZETA_PHONE_OWNER` 经 `tools/devicetest`/`phone-run`；真机应要求加 `ZETA_DEVICE=phone`。
 - **设备验收**：改设备行为跑 `tools/acceptance` 并汇报命中验项（见 `docs/testing.md`）。
 - **正式版与 R8**：测试版（`debug`）默认同正式版开启 R8 裁剪优化并关闭 `debuggable`（仅显式设 `ZETA_DEBUGGABLE=1` 时保留未裁剪可调试包）；改混淆/反射/升依赖后可跑 `tools/phone-run tools/phone-probes/smoke.sh` 验真机/模拟器冷启动。

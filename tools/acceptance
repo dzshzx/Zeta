@@ -58,7 +58,7 @@ base_rules=(
   'helper/tests/*|'
   'hub/hubtest/*|'
   'client/sshtest/*|'
-  'client/testinput/*|'
+  'internal/testinput/*|'
   # 测量、截图脚本和它们的函数库、剧本以及纯静态检查/设计同步工具影响不到；别的设备工具影响全部
   'tools/phone-probes/*|'
   'tools/todogate/*|'

@@ -255,7 +255,7 @@ go_root=$(go env GOROOT)
 if [[ -z $skip_go_static ]]; then
   staticcheck_goproxy="file://$("$go_root/bin/go" env GOMODCACHE)/cache/download,$("$go_root/bin/go" env GOPROXY)"
   main_mod=$(go list -m)
-  main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./tools/uidlint/... ./tools/designsync/... ./client/... ./hub/... ./windows/...)
+  main_pkgs=(./internal/... ./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./tools/uidlint/... ./tools/designsync/... ./client/... ./hub/... ./windows/...)
 fi
 
 go_test_flags=()
@@ -312,8 +312,22 @@ par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/ui
 par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/designsync/...
 par_wait
 
+# 共享测试输入助手 internal/testinput 只许依赖 Go 标准库，零外部模块、零本仓其他目录依赖。
+check_testinput_stdlib() {
+  local goos got
+  for goos in linux windows; do
+    got=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps \
+      -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/testinput/... |
+      sed '/^$/d' | LC_ALL=C sort -u) || return 1
+    if [[ $got != "$main_mod/internal/testinput" ]]; then
+      printf 'check: internal/testinput（GOOS=%s）只允许依赖 Go 标准库，实际发现非标准库依赖：\n%s\n' "$goos" "$got" >&2
+      return 1
+    fi
+  done
+}
+
 check_main_deps() {
-  local dir=$1 goos=$2 want got list want_deps got_deps status=0
+  local dir=$1 goos=$2 want got got_prod prod_out list want_deps got_deps status=0
   shift 2
   list="$dir/go-deps-allowlist.txt"
   want_deps=$(mktemp)
@@ -346,20 +360,41 @@ check_main_deps() {
   rm -f "$want_deps" "$got_deps"
   [ "$status" -eq 0 ] || return 1
 
+  local main_mod_re test_helper_re
+  main_mod_re=$(printf '%s' "$main_mod" | sed 's/[][\.|$(){}?+*^]/\\&/g')
+  # 仅测试辅助包（非生产构建）允许在非 *_test.go 中直接或间接依赖纯标准库测试包 internal/testinput。
+  test_helper_re="^${main_mod_re}/(hub/hubtest|hub/harnesscfg/cfgtest|windows/internal/ui/uitest)(/|$)"
+
   want=$(printf '%s\n' "$@" | LC_ALL=C sort -u)
+  prod_out=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list \
+    -f '{{$p := .ImportPath}}{{$p}} {{$p}}{{"\n"}}{{range .Deps}}{{$p}} {{.}}{{"\n"}}{{end}}' "./$dir/...") || return 1
+  got_prod=$(TEST_HELPER_RE="$test_helper_re" awk -v prefix="$main_mod/" '
+    $1 !~ ENVIRON["TEST_HELPER_RE"] && index($2, prefix) == 1 {
+      rest = substr($2, length(prefix) + 1)
+      n = split(rest, p, "/")
+      if ((p[1] == "tools" || p[1] == "internal") && n >= 2) print p[1] "/" p[2]
+      else if (n >= 1) print p[1]
+    }
+  ' <<<"$prod_out" | LC_ALL=C sort -u)
+  if [[ $got_prod != "$want" ]]; then
+    printf 'check: %s（非测试生产包，GOOS=%s）链接的本仓目录与预期不符：\n期望：\n%s\n实际：\n%s\n' "$dir" "$goos" "$want" "$got_prod" >&2
+    return 1
+  fi
+
   got=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps -test \
     -f '{{with .Module}}{{if .Main}}{{$.ImportPath}}{{end}}{{end}}' "./$dir/..." |
     sed -e 's/ \[.*\]$//' -e 's/\.test$//' -e 's/_test$//' |
     awk -v prefix="$main_mod/" '
       index($0, prefix) == 1 {
         rest = substr($0, length(prefix) + 1)
+        if (rest == "internal/testinput") next
         n = split(rest, p, "/")
-        if (p[1] == "tools" && n >= 2) print p[1] "/" p[2]
+        if ((p[1] == "tools" || p[1] == "internal") && n >= 2) print p[1] "/" p[2]
         else if (n >= 1) print p[1]
       }
     ' | LC_ALL=C sort -u)
   if [[ $got != "$want" ]]; then
-    printf 'check: %s（GOOS=%s）链接的本仓目录与预期不符：\n期望：\n%s\n实际：\n%s\n' "$dir" "$goos" "$want" "$got" >&2
+    printf 'check: %s（含测试，GOOS=%s）链接的本仓目录与预期不符：\n期望：\n%s\n实际：\n%s\n' "$dir" "$goos" "$want" "$got" >&2
     return 1
   fi
 }
@@ -413,15 +448,16 @@ check_desktop_no_cli_protocol() {
 }
 
 # 重任务先入队以尽快占满并发槽，其余依赖资产与生成文件的检查合并到同一批并行完成。
-par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./helper/... ./client/... ./hub/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./internal/... ./helper/... ./client/... ./hub/...
 par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start scripts/harness-count.sh --check
 if [[ -z $skip_go_static ]]; then
   par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
-  par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./client/... ./hub/... ./windows/...
+  par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run -exec "env GOOS=windows GOARCH=amd64" "$STATICCHECK" ./internal/... ./client/... ./hub/... ./windows/...
   par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
-  par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./client/... ./hub/... ./windows/...
+  par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./internal/... ./client/... ./hub/... ./windows/...
   par_start check_gofmt "$go_root/bin/gofmt"
+  par_start check_testinput_stdlib
   par_start check_main_deps helper linux helper
   par_start check_main_deps tools/release linux tools/release
   par_start check_main_deps tools/vdisplay linux tools/vdisplay

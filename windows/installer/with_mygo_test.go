@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dzshzx/Zeta/client/testinput"
+	"github.com/dzshzx/Zeta/internal/testinput"
 )
 
 // with-mygo.sh 的补丁（Exiting 释放 WebView2 环境、DirectManipulation COM 回调互斥与判空保护）须零偏移打上并通过 Windows 双架构编译与静态检查；

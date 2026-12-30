@@ -3,7 +3,6 @@ package conv
 import (
 	"go/parser"
 	"go/token"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,17 +13,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/internal/testinput"
 )
-
-func walkTestInputTree(t *testing.T, dir string) {
-	t.Helper()
-	err := filepath.WalkDir(dir+string(filepath.Separator), func(_ string, _ fs.DirEntry, err error) error {
-		return err
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
 
 var _ Link = (*host.Link)(nil)
 
@@ -67,12 +57,13 @@ func TestConvDoesNotImportEngineStores(t *testing.T) {
 }
 
 func TestArchitectureDependencyBoundaries(t *testing.T) {
-	repoRoot, err := filepath.Abs("../..")
+	repoRoot, err := testinput.RepoRoot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	walkTestInputTree(t, filepath.Join(repoRoot, "helper"))
-	walkTestInputTree(t, filepath.Join(repoRoot, "client"))
+	if err := testinput.GoInputs(repoRoot, "helper", "client"); err != nil {
+		t.Fatal(err)
+	}
 	protected := []string{
 		"./helper/conv",
 		"./helper/host",

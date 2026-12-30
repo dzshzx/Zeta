@@ -2,12 +2,11 @@ package hubtest
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sync"
 
-	"github.com/dzshzx/Zeta/client/testinput"
+	"github.com/dzshzx/Zeta/internal/testinput"
 )
 
 var (
@@ -24,25 +23,6 @@ func InstallFakeAgy(t interface {
 }, repoRoot, home, scenario string) {
 	t.Helper()
 	fakeAgyOnce.Do(func() {
-		for _, p := range []string{
-			filepath.Join(repoRoot, "go.mod"),
-			filepath.Join(repoRoot, "go.sum"),
-		} {
-			if _, err := os.ReadFile(p); err != nil {
-				fakeAgyErr = err
-				return
-			}
-		}
-		for _, dir := range []string{
-			filepath.Join(repoRoot, "tools", "fake-agy"),
-			filepath.Join(repoRoot, "helper", "tests", "contract", "fakeagy"),
-			filepath.Join(repoRoot, "helper", "atomicfile"),
-		} {
-			if err := testinput.Tree(dir); err != nil {
-				fakeAgyErr = err
-				return
-			}
-		}
 		dir, err := os.MkdirTemp("", "zeta-hubtest-fakeagy-*")
 		if err != nil {
 			fakeAgyErr = err
@@ -53,10 +33,8 @@ func InstallFakeAgy(t interface {
 			name += ".exe"
 		}
 		out := filepath.Join(dir, name)
-		cmd := exec.Command("go", "build", "-o", out, "./tools/fake-agy")
-		cmd.Dir = repoRoot
-		if raw, err := cmd.CombinedOutput(); err != nil {
-			fakeAgyErr = &fakeAgyBuildError{err: err, out: string(raw)}
+		if err := testinput.BuildFakeAgy(repoRoot, out); err != nil {
+			fakeAgyErr = err
 			return
 		}
 		fakeAgyBin = out
@@ -88,13 +66,4 @@ func InstallFakeAgy(t interface {
 			t.Fatal(err)
 		}
 	}
-}
-
-type fakeAgyBuildError struct {
-	err error
-	out string
-}
-
-func (e *fakeAgyBuildError) Error() string {
-	return e.err.Error() + "\n" + e.out
 }
