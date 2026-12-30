@@ -152,7 +152,7 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 		if b.LocalCommand == "effort" {
 			c.querySettings(p)
 		}
-		return c.handleTurnResult(b, lf)
+		return c.handleTurnResult(f, b, lf)
 	case bridgeproto.PermissionRequestBody:
 		if pr := prompt.ParseBusFrame(f, b); pr != nil {
 			c.enqueuePrompt(pr)
@@ -393,6 +393,8 @@ func (c *Conversation) handleConversationReset(p *process, b bridgeproto.Convers
 	c.userRenamed = false
 	c.autoName = nil
 	c.beginTurnSuggestState(false)
+	c.lastTurnID = ""
+	c.turnSuppressSuggest = true
 	c.queryUsage(p)
 	c.r.AddNoticeMsg(locales.M("noticeContextCleared"), false)
 	return true
@@ -747,7 +749,7 @@ func (c *Conversation) finishShell() {
 }
 
 // handleTurnResult：一轮结束，保留原生 stop_reason，收尾这一轮的列表。
-func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.LifecycleFrame) bool {
+func (c *Conversation) handleTurnResult(f bridgeproto.Frame, b bridgeproto.TurnResultBody, lf host.LifecycleFrame) bool {
 	notes := c.onlyContextNotes(lf.UserMessageUUIDs)
 	for _, id := range lf.UserMessageUUIDs {
 		delete(c.contextNotes, id)
@@ -755,9 +757,15 @@ func (c *Conversation) handleTurnResult(b bridgeproto.TurnResultBody, lf host.Li
 	if b.ContextNote || !lf.EndsTurn(notes) {
 		return false
 	}
+	if f.TurnID != "" {
+		c.lastTurnID = f.TurnID
+	}
 	c.lastStopReason = b.StopReason
 	if b.LocalCommand == "compact" {
 		c.turnIsCompact = true
+	}
+	if b.Outcome == bridgeproto.OutcomeCancelled && c.usesBridgeSampleNextSuggestion() {
+		c.turnSuppressSuggest = true
 	}
 	c.usage.FinishLiveTurn()
 	if m := c.pendingStart(); m != nil {
@@ -976,6 +984,7 @@ func (c *Conversation) bindTurn(uuid, turnID string) {
 	if turnID == "" {
 		return
 	}
+	c.lastTurnID = turnID
 	var target *transcript.Item
 	for _, it := range c.r.Items {
 		if uuid != "" && isUser(it) && it.UUID == uuid {

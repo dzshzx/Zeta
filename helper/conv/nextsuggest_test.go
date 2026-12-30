@@ -34,13 +34,16 @@ func TestNextSuggestionPromptInjectionBothEngines(t *testing.T) {
 			on := true
 			h := newSuggestHarness(t, &on)
 			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": tool})
-			// 起会话瞬间处于 Plan 模式仍应注入系统提示词，由指令与核心门控共同抑制
 			h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "plan"})
 			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "帮我规划一下"})
 			h.settle(h.conv(1, "a"))
 			sp := argAfter(h.starts[0].Args, "--append-system-prompt")
-			if !strings.Contains(sp, nextsuggest.SystemPrompt()) {
+			hasPrompt := strings.Contains(sp, nextsuggest.SystemPrompt())
+			if tool == sessionproto.HarnessAgy && !hasPrompt {
 				t.Fatalf("%s 开会话未注入下一句建议提示词：%q", tool, sp)
+			}
+			if tool == sessionproto.HarnessCodex && hasPrompt {
+				t.Fatalf("%s 不应注入下一句建议提示词：%q", tool, sp)
 			}
 		})
 
@@ -149,6 +152,13 @@ func TestNextSuggestionDualChannelStrippingAndAppendPreservation(t *testing.T) {
 
 			if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:修好这个 bug", "answer:已修复核心问题。"}) {
 				t.Fatalf("%s 展示条目含残留标记：%v", tool, got)
+			}
+			if tool == sessionproto.HarnessCodex {
+				if got := h.state(1, "next_suggestion"); got != "" {
+					t.Fatalf("codex 不应从内联注释设置 next_suggestion，实得 %q", got)
+				}
+				_, reqID := lastRequest(t, l, "generate_next_suggestion")
+				h.respond(c, l, reqID, `{"suggestion":"运行完整单测"}`, "")
 			}
 			if got := h.state(1, "next_suggestion"); got != "运行完整单测" {
 				t.Fatalf("%s next_suggestion = %q，期望 %q", tool, got, "运行完整单测")
@@ -273,6 +283,16 @@ func TestNextSuggestionEndTurnFlushesBeforeRequestTitleAndSilentAnswer(t *testin
 	if lastTurn["preview"] != "已补充空数组与逆序测试。" || lastTurn["answer"] != "已补充空数组与逆序测试。" {
 		t.Fatalf("preview/answer 不应含隐藏注释：%v", lastTurn)
 	}
+	if got := h.state(1, "next_suggestion"); got != "" {
+		t.Fatalf("codex 不应从内联注释设置 next_suggestion，实得 %q", got)
+	}
+	_, sugReqID := lastRequest(t, l, "generate_next_suggestion")
+	l.emit(host.Line{Data: []byte(busOut(sessionproto.HarnessCodex, bridgeproto.ControlResponseBody{
+		RequestID: sugReqID,
+		OK:        true,
+		Result:    json.RawMessage(`{"suggestion":"运行基准测试"}`),
+	}))})
+	_, _ = c.Call(func() (any, error) { return nil, nil })
 	// 退出 silent 后收到完整条目与 next_suggestion
 	h.call(1, "conv.options", map[string]any{"conv": "a", "options": map[string]any{"silent": false}})
 	h.settle(c)
@@ -817,4 +837,338 @@ func TestNextSuggestionContentDeltaSwitchMessageIDFlushesAndStrips(t *testing.T)
 	if got := h.state(1, "next_suggestion"); got != "新消息建议" {
 		t.Fatalf("切换 MessageID 后应提取新消息建议，实得 %q", got)
 	}
+}
+
+func TestCodexBridgeNextSuggestionLifecycleAndCancellation(t *testing.T) {
+	t.Run("turn_id_from_bind_or_result_and_async_update", func(t *testing.T) {
+		on := true
+		h := newSuggestHarness(t, &on)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "检查构建"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l,
+			initLineFor(sessionproto.HarnessCodex, "s1"),
+			busOut(sessionproto.HarnessCodex, bridgeproto.TurnBoundBody{TurnID: "turn-codex-1"}),
+			busOut(sessionproto.HarnessCodex, bridgeproto.AssistantMessageBody{
+				MessageID: "m1",
+				Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: "构建正常\n<!--zeta-next: 忽略内联-->"}},
+			}),
+			busOutHdr(bridgeproto.Header{Harness: sessionproto.HarnessCodex, TurnID: "turn-codex-1"}, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted}),
+		)
+		if got := h.texts(1); got[len(got)-1] != "answer:构建正常" {
+			t.Fatalf("codex 残留内联注释：%v", got)
+		}
+		if got := h.state(1, "next_suggestion"); got != "" {
+			t.Fatalf("响应到达前 next_suggestion 应为空，实得 %q", got)
+		}
+		req, reqID := lastRequest(t, l, "generate_next_suggestion")
+		if req["turn_id"] != "turn-codex-1" {
+			t.Fatalf("turn_id = %#v, want turn-codex-1", req["turn_id"])
+		}
+		h.respond(c, l, reqID, `{"suggestion":"  \"运行 -race 单测\"  "}`, "")
+		if got := h.state(1, "next_suggestion"); got != "运行 -race 单测" {
+			t.Fatalf("异步回包未更新 next_suggestion：%q", got)
+		}
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "运行 -race 单测"})
+		h.settle(c)
+		if got := h.state(1, "next_suggestion"); got != "" {
+			t.Fatalf("发新消息未清空 next_suggestion：%q", got)
+		}
+	})
+
+	cancels := []struct {
+		name    string
+		trigger func(t *testing.T, h *harness, c *Conversation, l *fakeLink)
+	}{
+		{"new_message_send", func(_ *testing.T, h *harness, _ *Conversation, _ *fakeLink) {
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "下一句"})
+		}},
+		{"hot_toggle_off", func(_ *testing.T, h *harness, _ *Conversation, _ *fakeLink) {
+			h.m.ClearNextSuggestions()
+		}},
+		{"prompt_arrival", func(_ *testing.T, h *harness, c *Conversation, l *fakeLink) {
+			h.feed(c, l, busOut(sessionproto.HarnessCodex, bridgeproto.PermissionRequestBody{
+				RequestID:  "p-1",
+				ToolName:   "exec_command",
+				ToolCallID: "tc-1",
+				Input:      json.RawMessage(`{"command":"ls"}`),
+			}))
+		}},
+		{"delegated_prompt_arrival", func(_ *testing.T, h *harness, _ *Conversation, _ *fakeLink) {
+			h.m.proxyMu.Lock()
+			h.m.proxyByReqID = map[string]*proxyApprovalEntry{
+				"del:t1:r1:p1": {
+					taskID:        "t1",
+					round:         1,
+					parentSession: "s1",
+					prompt:        &prompt.Prompt{RequestID: "del:t1:r1:p1", Kind: prompt.KindPermission, ToolName: "read_file"},
+				},
+			}
+			h.m.proxyMu.Unlock()
+			h.m.refreshParentDelegatedPrompts("s1")
+		}},
+		{"conversation_reset", func(_ *testing.T, h *harness, c *Conversation, l *fakeLink) {
+			h.feed(c, l, busOut(sessionproto.HarnessCodex, bridgeproto.ConversationResetBody{NewSessionID: "s2"}))
+		}},
+	}
+
+	for _, tc := range cancels {
+		t.Run("cancel_and_ignore_stale_"+tc.name, func(t *testing.T) {
+			on := true
+			h := newSuggestHarness(t, &on)
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l,
+				initLineFor(sessionproto.HarnessCodex, "s1"),
+				busOut(sessionproto.HarnessCodex, bridgeproto.TurnBoundBody{TurnID: "t-1"}),
+				resultOKFor(sessionproto.HarnessCodex),
+			)
+			_, reqID := lastRequest(t, l, "generate_next_suggestion")
+			beforeCancel := len(l.lines("control_request/cancel_next_suggestion"))
+
+			tc.trigger(t, h, c, l)
+			h.settle(c)
+
+			if got := len(l.lines("control_request/cancel_next_suggestion")); got <= beforeCancel {
+				t.Fatalf("%s 未发送 cancel_next_suggestion", tc.name)
+			}
+			h.respond(c, l, reqID, `{"suggestion":"过期建议"}`, "")
+			if got := h.state(1, "next_suggestion"); got != "" {
+				t.Fatalf("%s 未丢弃过期建议：%q", tc.name, got)
+			}
+		})
+	}
+
+	t.Run("process_exit_ignores_late_and_resets_pending", func(t *testing.T) {
+		on := true
+		h := newSuggestHarness(t, &on)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一轮"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l,
+			initLineFor(sessionproto.HarnessCodex, "s1"),
+			busOut(sessionproto.HarnessCodex, bridgeproto.TurnBoundBody{TurnID: "t-1"}),
+			resultOKFor(sessionproto.HarnessCodex),
+		)
+		_, _ = lastRequest(t, l, "generate_next_suggestion")
+		l.emit(host.Exit{Code: 1})
+		h.settle(c)
+		_, _ = c.Call(func() (any, error) {
+			if c.suggestPending {
+				t.Fatal("进程退出后 suggestPending 应已复位")
+			}
+			return nil, nil
+		})
+	})
+}
+
+func TestCodexBridgeNextSuggestionGatesAndHotToggle(t *testing.T) {
+	gates := []struct {
+		name string
+		run  func(t *testing.T, h *harness, setEnabled func(bool)) *fakeLink
+	}{
+		{"disabled", func(t *testing.T, h *harness, setEnabled func(bool)) *fakeLink {
+			setEnabled(false)
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l, initLineFor(sessionproto.HarnessCodex, "s1"), resultOKFor(sessionproto.HarnessCodex))
+			return l
+		}},
+		{"delegated_child", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			child := New("child", Spec{
+				Cwd:                    "/w",
+				Harness:                sessionproto.HarnessCodex,
+				delegatedTaskID:        "task-1",
+				delegatedParentSession: "parent-s1",
+				mgr:                    h.m,
+			}, h.m.deps, h.m.send)
+			defer child.close()
+			if err := child.Hold(1, "child", Options{}); err != nil {
+				t.Fatal(err)
+			}
+			_, _ = child.Call(func() (any, error) { return child.startSend(1, Message{Text: "hi"}) })
+			h.settle(child)
+			l := h.link(0)
+			h.feed(child, l, initLineFor(sessionproto.HarnessCodex, "cs1"), resultOKFor(sessionproto.HarnessCodex))
+			return l
+		}},
+		{"compact_turn", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "先建上下文"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l, initLineFor(sessionproto.HarnessCodex, "s1"), resultOKFor(sessionproto.HarnessCodex))
+			_, sugID := lastRequest(t, l, "generate_next_suggestion")
+			h.respond(c, l, sugID, `{"suggestion":""}`, "")
+			before := len(l.lines("control_request/generate_next_suggestion"))
+			h.call(1, "conv.compact", map[string]any{"conv": "a"})
+			h.feed(c, l,
+				busOut(sessionproto.HarnessCodex, bridgeproto.CompactBoundaryBody{Trigger: "manual", PreTokens: 5000}),
+				resultOKFor(sessionproto.HarnessCodex),
+			)
+			if got := len(l.lines("control_request/generate_next_suggestion")); got != before {
+				t.Fatalf("compact turn should not send extra generate_next_suggestion: before=%d after=%d", before, got)
+			}
+			return nil
+		}},
+		{"non_done_failed", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "fail"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l,
+				initLineFor(sessionproto.HarnessCodex, "s1"),
+				busOut(sessionproto.HarnessCodex, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true, ErrorMessage: "boom"}),
+			)
+			return l
+		}},
+		{"non_done_stopped", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "stop"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l, initLineFor(sessionproto.HarnessCodex, "s1"))
+			h.call(1, "conv.interrupt", map[string]any{"conv": "a"})
+			h.feed(c, l, resultOKFor(sessionproto.HarnessCodex))
+			return l
+		}},
+		{"engine_cancelled_without_local_interrupt", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "stop"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l,
+				initLineFor(sessionproto.HarnessCodex, "s1"),
+				busOut(sessionproto.HarnessCodex, bridgeproto.TurnBoundBody{TurnID: "t-ext-cancel"}),
+				busOutHdr(bridgeproto.Header{Harness: sessionproto.HarnessCodex, TurnID: "t-ext-cancel"}, bridgeproto.TurnResultBody{
+					Outcome:    bridgeproto.OutcomeCancelled,
+					StopReason: bridgeproto.StopReasonCancelled,
+				}),
+			)
+			return l
+		}},
+		{"pending_prompts", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l,
+				initLineFor(sessionproto.HarnessCodex, "s1"),
+				busOut(sessionproto.HarnessCodex, bridgeproto.PermissionRequestBody{
+					RequestID:  "sub-p1",
+					ToolName:   "exec_command",
+					ToolCallID: "tc1",
+					AgentID:    "bg-1",
+					Input:      json.RawMessage(`{"command":"ls"}`),
+				}),
+				resultOKFor(sessionproto.HarnessCodex),
+			)
+			return l
+		}},
+		{"delegated_prompts", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l, initLineFor(sessionproto.HarnessCodex, "s1"))
+			h.m.proxyMu.Lock()
+			h.m.proxyByReqID = map[string]*proxyApprovalEntry{
+				"del:t1:r1:p1": {
+					taskID:        "t1",
+					round:         1,
+					parentSession: "s1",
+					prompt:        &prompt.Prompt{RequestID: "del:t1:r1:p1", Kind: prompt.KindPermission, ToolName: "read_file"},
+				},
+			}
+			h.m.proxyMu.Unlock()
+			h.m.refreshParentDelegatedPrompts("s1")
+			h.settle(c)
+			h.feed(c, l, resultOKFor(sessionproto.HarnessCodex))
+			return l
+		}},
+		{"queued_turns", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "first"})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "second", "busy_mode": sessionproto.BusySendAfterTurn})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l, initLineFor(sessionproto.HarnessCodex, "s1"), resultOKFor(sessionproto.HarnessCodex))
+			return l
+		}},
+		{"clear_reset_turn", func(t *testing.T, h *harness, _ func(bool)) *fakeLink {
+			h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+			h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/clear"})
+			c, l := h.conv(1, "a"), h.link(0)
+			h.feed(c, l,
+				busOut(sessionproto.HarnessCodex, bridgeproto.ConversationResetBody{NewSessionID: "s2"}),
+				initLineFor(sessionproto.HarnessCodex, "s2"),
+				resultOKFor(sessionproto.HarnessCodex),
+			)
+			return l
+		}},
+	}
+
+	for _, tc := range gates {
+		t.Run("suppresses_"+tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			enabled := true
+			h := newHarness(t)
+			h.m.deps.Settings = func() sessionproto.CoreSettings {
+				mu.Lock()
+				defer mu.Unlock()
+				cs := sessionproto.DefaultCoreSettings(sessionproto.HarnessCodex)
+				cs.NextSuggestion = enabled
+				return cs
+			}
+			setEnabled := func(v bool) {
+				mu.Lock()
+				enabled = v
+				mu.Unlock()
+			}
+			l := tc.run(t, h, setEnabled)
+			if l != nil {
+				if got := len(l.lines("control_request/generate_next_suggestion")); got != 0 {
+					t.Fatalf("gate %s should suppress generate_next_suggestion, got %d", tc.name, got)
+				}
+			}
+		})
+	}
+
+	t.Run("hot_toggle_off_then_on_same_live_process", func(t *testing.T) {
+		var mu sync.Mutex
+		enabled := false
+		h := newHarness(t)
+		h.m.deps.Settings = func() sessionproto.CoreSettings {
+			mu.Lock()
+			defer mu.Unlock()
+			cs := sessionproto.DefaultCoreSettings(sessionproto.HarnessCodex)
+			cs.NextSuggestion = enabled
+			return cs
+		}
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "关闭期间"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l, initLineFor(sessionproto.HarnessCodex, "s1"), resultOKFor(sessionproto.HarnessCodex))
+		if got := len(l.lines("control_request/generate_next_suggestion")); got != 0 {
+			t.Fatalf("开关关闭时不应发采样请求：%d", got)
+		}
+
+		mu.Lock()
+		enabled = true
+		mu.Unlock()
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开启后"})
+		h.feed(c, l,
+			busOut(sessionproto.HarnessCodex, bridgeproto.TurnBoundBody{TurnID: "t-2"}),
+			resultOKFor(sessionproto.HarnessCodex),
+		)
+		if got := len(l.lines("control_request/generate_next_suggestion")); got != 1 {
+			t.Fatalf("热切换开启后下一轮应立即发起采样请求，实得 %d", got)
+		}
+		req, reqID := lastRequest(t, l, "generate_next_suggestion")
+		if req["turn_id"] != "t-2" {
+			t.Fatalf("turn_id = %#v, want t-2", req["turn_id"])
+		}
+		h.respond(c, l, reqID, `{"suggestion":"继续测试"}`, "")
+		if got := h.state(1, "next_suggestion"); got != "继续测试" {
+			t.Fatalf("next_suggestion = %q, want 继续测试", got)
+		}
+		if len(h.starts) != 1 || l.stopped || l.left {
+			t.Fatalf("热切换不得重启或关闭活进程：starts=%d stopped=%v left=%v", len(h.starts), l.stopped, l.left)
+		}
+	})
 }

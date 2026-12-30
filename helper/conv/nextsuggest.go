@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/nextsuggest"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -28,6 +29,14 @@ func (c *Conversation) nextSuggestionEnabled() bool {
 	return c.deps.coreSettings().NextSuggestion
 }
 
+func (c *Conversation) usesInlineNextSuggestion() bool {
+	return c.def().Caps().NextSuggestion == harnessdef.NextSuggestionInlinePrompt
+}
+
+func (c *Conversation) usesBridgeSampleNextSuggestion() bool {
+	return c.def().Caps().NextSuggestion == harnessdef.NextSuggestionBridgeSample
+}
+
 func (c *Conversation) inPlanMode() bool {
 	v := c.modes.view()
 	if v.Process == "plan" || v.User == "plan" || v.Shown == "plan" {
@@ -36,8 +45,9 @@ func (c *Conversation) inPlanMode() bool {
 	return v.Process == "" && v.User == "" && strings.EqualFold(v.Native, "plan")
 }
 
-// clearNextSuggestion 立即清空当前已下发的下一句建议；若值实际发生变化则返回 true 并标记脏状态。
 func (c *Conversation) clearNextSuggestion() bool {
+	c.suggestGen++
+	c.cancelPendingNextSuggestion()
 	if c.nextSuggestion == "" {
 		return false
 	}
@@ -58,6 +68,8 @@ func (c *Conversation) resetTurnSuggestState(isCompact bool) {
 	c.suggestMsgID = ""
 	c.turnSuggestion = ""
 	c.turnIsCompact = isCompact
+	c.turnSuppressSuggest = false
+	c.lastTurnID = ""
 }
 
 func (c *Conversation) finishReducerTurn(now int64) {
@@ -198,22 +210,87 @@ func (c *Conversation) stripAssistantBody(b bridgeproto.AssistantMessageBody) br
 	return b
 }
 
+func (c *Conversation) canPublishNextSuggestion(outcome string, isCompact, suppressed bool) bool {
+	return outcome == outcomeDone &&
+		c.isMainSession() &&
+		c.nextSuggestionEnabled() &&
+		!c.inPlanMode() &&
+		!isCompact &&
+		!suppressed &&
+		len(c.prompts) == 0 &&
+		len(c.delegatedPrompts) == 0 &&
+		len(c.queued) == 0
+}
+
 func (c *Conversation) settleNextSuggestion(outcome string) {
 	cand := c.turnSuggestion
 	isCompact := c.turnIsCompact
+	suppressed := c.turnSuppressSuggest
+	turnID := c.lastTurnID
 	c.resetTurnSuggestState(false)
-	if outcome != outcomeDone ||
-		!c.isMainSession() ||
-		!c.nextSuggestionEnabled() ||
-		c.inPlanMode() ||
-		isCompact ||
-		len(c.prompts) > 0 ||
-		len(c.delegatedPrompts) > 0 ||
-		len(c.queued) > 0 {
+	if !c.canPublishNextSuggestion(outcome, isCompact, suppressed) {
+		c.suggestGen++
+		c.cancelPendingNextSuggestion()
 		c.nextSuggestion = ""
 		return
 	}
+	if c.usesBridgeSampleNextSuggestion() {
+		c.nextSuggestion = ""
+		c.requestBridgeNextSuggestion(turnID)
+		return
+	}
 	c.nextSuggestion = cand
+}
+
+func (c *Conversation) requestBridgeNextSuggestion(turnID string) {
+	p := c.proc
+	if p == nil {
+		return
+	}
+	c.suggestGen++
+	gen := c.suggestGen
+	c.suggestPending = true
+	p.requestOr(bridgeproto.ControlRequestBody{
+		Action: bridgeproto.ControlGenerateNextSuggestion,
+		TurnID: turnID,
+	}, func(r bridgeproto.ControlResponseBody) {
+		if gen != c.suggestGen {
+			return
+		}
+		c.suggestPending = false
+		if !r.OK || len(r.Result) == 0 {
+			return
+		}
+		if c.busy || c.turnActive || !c.canPublishNextSuggestion(outcomeDone, false, false) {
+			return
+		}
+		var res bridgeproto.NextSuggestionResult
+		if bridgeproto.DecodeControlResult(r, &res) != nil {
+			return
+		}
+		sug := nextsuggest.Sanitize(res.Suggestion)
+		if sug == "" || sug == c.nextSuggestion {
+			return
+		}
+		c.nextSuggestion = sug
+		c.changed()
+	}, func() {
+		if gen == c.suggestGen {
+			c.suggestPending = false
+		}
+	})
+}
+
+func (c *Conversation) cancelPendingNextSuggestion() {
+	if !c.suggestPending {
+		return
+	}
+	c.suggestPending = false
+	if c.proc != nil && c.usesBridgeSampleNextSuggestion() {
+		c.proc.request(bridgeproto.ControlRequestBody{
+			Action: bridgeproto.ControlCancelNextSuggestion,
+		}, nil)
+	}
 }
 
 // StripHistoryAssistantMessage 剥离单条历史助手消息中的隐藏下一句建议注释，

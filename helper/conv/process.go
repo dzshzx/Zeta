@@ -146,7 +146,7 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 		effort = cmp.Or(effort, c.fork.effort)
 	}
 	sysPrompt := strings.TrimSpace(o.SystemPrompt + " " + c.launchHint)
-	if c.isMainSession() && c.nextSuggestionEnabled() {
+	if c.isMainSession() && c.nextSuggestionEnabled() && c.usesInlineNextSuggestion() {
 		if sp := strings.TrimSpace(nextsuggest.SystemPrompt()); sp != "" {
 			if sysPrompt != "" {
 				sysPrompt += "\n\n" + sp
@@ -516,6 +516,8 @@ func (c *Conversation) endTurnState() {
 	now := c.deps.now()
 	c.finishReducerTurn(now)
 	c.resetTurnSuggestState(false)
+	c.suggestGen++
+	c.suggestPending = false
 	c.usage.FinishLiveTurn()
 	c.subagents.processEnded()
 	c.taskOutputsProcessEnded()
