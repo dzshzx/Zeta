@@ -408,15 +408,6 @@ func (c *Conversation) initObservers() {
 		lookupSwarm:     c.swarm.lookupMember,
 		lookupAgentTree: c.agentTree.lookupNode,
 		lookupDelegated: c.lookupDelegatedSubagent,
-		onForkedCommand: func(taskID, name string, at int64) {
-			c.r.ApplyAssistantAt(transcript.ForkedCommandCall(taskID, name), false, at)
-		},
-		onForkedFinished: func(taskID string, failed bool, at int64) {
-			m, opts := transcript.ForkedCommandResult(taskID, failed)
-			opts.At = at
-			c.r.ApplyUser(m, false, opts)
-			c.changed()
-		},
 		onMarkSubagent: func(toolUse, taskID string) {
 			if c.r.MarkSubagent(toolUse, taskID) {
 				c.changed()

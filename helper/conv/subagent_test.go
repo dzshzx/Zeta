@@ -804,63 +804,6 @@ func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 	}
 }
 
-// 用户直接输入、在子代理里跑的斜杠命令（/code-review）：CLI 不发 Skill 调用，task_started 不带 tool_use_id，
-// 子代理的消息挂在「forked-command-<命令名>」下，结果是一段 local_command 输出。核心补出技能那一步，标成起了子代理、点得进查看页，
-// 结局到了收尾。
-func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
-	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
-		res := foundSubagent(50, 1, false, 0, promptEvent)
-		res.Meta = SubagentMeta{}
-		return res, nil
-	}}
-	h, c, l := subagentHarness(t, fake)
-	id := transcript.ForkedCommandID("ae97b81ce0b0e991b")
-	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{
-		TaskID:      "ae97b81ce0b0e991b",
-		Description: "/code-review",
-		TaskType:    bridgeproto.TaskTypeLocalAgent,
-	}))
-	if s := stepOf(c, id); !s.Subagent || s.Status != transcript.ToolRunning || s.Name != "Skill" {
-		t.Fatalf("task_started 报了以后该有在跑、起了子代理的技能那一步：%+v", s)
-	}
-	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": id, "watch": true})
-	waitFor(t, "读到记录", func() bool {
-		_, last := h.subagentView(1, id)
-		return last["loaded"] == true
-	})
-	if got := fake.call(0).AgentID; got != "ae97b81ce0b0e991b" {
-		t.Fatalf("交给 zeta-helper 的子代理 id：%q", got)
-	}
-	h.feed(c, l,
-		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "forked-command-code-review"}, bridgeproto.AssistantMessageBody{
-			MessageID: "s1",
-			Blocks:    []bridgeproto.ContentBlock{{Type: "tool_use", ToolID: "t1", ToolName: "Read", Input: json.RawMessage(`{}`)}},
-		}),
-		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, ParentAgentID: "forked-command-code-review"}, bridgeproto.ToolResultBody{
-			ToolCallID: "t1",
-			Status:     bridgeproto.ToolCompleted,
-			Text:       "内容",
-		}),
-	)
-	if items, _ := h.subagentView(1, id); !reflect.DeepEqual(kinds(items), []string{"work Read/success"}) {
-		t.Fatalf("输出流补上的：%v", kinds(items))
-	}
-	if _, last := h.subagentView(1, id); last["state"] != sessionproto.SubagentRunning {
-		t.Fatalf("还在跑时查看页的状态：%v", last["state"])
-	}
-	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{
-		TaskID: "ae97b81ce0b0e991b",
-		Status: "completed",
-	}))
-	if s := stepOf(c, id); s.Status != transcript.ToolSuccess || !s.Subagent {
-		t.Fatalf("结局到了那一步该做完：%+v", s)
-	}
-	waitFor(t, "查看页显示已完成", func() bool {
-		_, last := h.subagentView(1, id)
-		return last["state"] == sessionproto.SubagentCompleted
-	})
-}
-
 func stepOf(c *Conversation, id string) transcript.Step {
 	v, _ := c.Call(func() (any, error) {
 		for _, it := range c.r.Items {
@@ -873,18 +816,6 @@ func stepOf(c *Conversation, id string) transcript.Step {
 		return transcript.Step{}, nil
 	})
 	return v.(transcript.Step)
-}
-
-func TestStoppedForkedCommandIsNotMarkedFailed(t *testing.T) {
-	h, c, l := subagentHarness(t, &fakeSubagent{})
-	id := transcript.ForkedCommandID("a2")
-	h.feed(c, l,
-		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskStartedBody{TaskID: "a2", Description: "/code-review", TaskType: bridgeproto.TaskTypeLocalAgent}),
-		busOut(bridgeproto.HarnessAgy, bridgeproto.TaskCompletedBody{TaskID: "a2", Status: "stopped"}),
-	)
-	if s := stepOf(c, id); s.Status != transcript.ToolRunning {
-		t.Fatalf("停下以后还没到一轮结束，那一步该留着：%+v", s)
-	}
 }
 
 func TestTaskStartedWithoutCallOrCommandAddsNoStep(t *testing.T) {

@@ -11,26 +11,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// subagentSystem 是输出流里子代理开始（task_started）、结局（task_completed）用到的几项。
-type subagentSystem struct {
-	TaskType    string `json:"task_type"`
-	ToolUseID   string `json:"tool_use_id"`
-	TaskID      string `json:"task_id"`
-	Status      string `json:"status"`
-	Description string `json:"description"`
-	Summary     string `json:"summary"`
-}
-
 func (s *subagentObserver) observeBus(f bridgeproto.Frame, body bridgeproto.Body) {
 	switch b := body.(type) {
 	case bridgeproto.TaskStartedBody:
 		if b.TaskID != "" {
-			s.observeTask("task_started", subagentSystem{
-				TaskType:    string(b.TaskType),
-				ToolUseID:   b.ToolUseID,
-				TaskID:      b.TaskID,
-				Description: b.Description,
-			})
+			s.observeTaskStarted(b.TaskType, b.ToolUseID, b.TaskID)
 		}
 	case bridgeproto.TaskCompletedBody:
 		if b.TaskID != "" {
@@ -38,11 +23,7 @@ func (s *subagentObserver) observeBus(f bridgeproto.Frame, body bridgeproto.Body
 			if status == "killed" {
 				status = "stopped"
 			}
-			s.observeTask("task_notification", subagentSystem{
-				TaskID:  b.TaskID,
-				Status:  status,
-				Summary: b.Summary,
-			})
+			s.observeTaskCompleted(b.TaskID, status, b.Summary)
 		}
 	case bridgeproto.ToolUpdateBody:
 		if b.SubagentID != "" && b.ToolCallID != "" {
@@ -56,7 +37,7 @@ func (s *subagentObserver) observeBus(f bridgeproto.Frame, body bridgeproto.Body
 			s.bindCallToAgent(b.ToolCallID, b.SubagentID)
 		}
 		if f.ParentAgentID != "" {
-			l := s.resolveLog(cmp.Or(s.parents.get(f.ParentAgentID), f.ParentAgentID))
+			l := s.resolveLog(f.ParentAgentID)
 			if l != nil && len(l.watchers) > 0 {
 				var content transcript.Content
 				if len(b.Content) > 0 {
@@ -96,7 +77,7 @@ func (s *subagentObserver) observeBus(f bridgeproto.Frame, body bridgeproto.Body
 		}
 	case bridgeproto.AssistantMessageBody:
 		if f.ParentAgentID != "" {
-			l := s.resolveLog(cmp.Or(s.parents.get(f.ParentAgentID), f.ParentAgentID))
+			l := s.resolveLog(f.ParentAgentID)
 			if l != nil && len(l.watchers) > 0 {
 				blocks := make([]transcript.Block, 0, len(b.Blocks))
 				for _, cb := range b.Blocks {
@@ -124,7 +105,7 @@ func (s *subagentObserver) observeBusSubagentToolUpdate(parentID, callID, name s
 	if callID == "" {
 		return
 	}
-	l := s.resolveLog(cmp.Or(s.parents.get(parentID), parentID))
+	l := s.resolveLog(parentID)
 	if l == nil || len(l.watchers) == 0 {
 		return
 	}
@@ -142,7 +123,7 @@ func (s *subagentObserver) observeBusSubagentTool(parentID, callID, name string,
 	if callID == "" {
 		return
 	}
-	l := s.resolveLog(cmp.Or(s.parents.get(parentID), parentID))
+	l := s.resolveLog(parentID)
 	if l == nil || len(l.watchers) == 0 {
 		return
 	}
@@ -167,51 +148,31 @@ func (s *subagentObserver) now() int64 {
 	return 0
 }
 
-// observeTask：子代理开始时记下 Agent 调用对应的子代理 id；报了结局时记下，有人看着的那个跟着更新。
-func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
-	if subtype == "task_started" {
-		if sys.TaskType != "local_agent" {
-			return
-		}
-		toolUse := sys.ToolUseID
-		if toolUse == "" {
-			// 用户直接输入的、在子代理里跑的斜杠命令：没有调用，补一个（见 transcript.ForkedCommandCall）
-			name, ok := transcript.ForkedCommandName(sys.Description)
-			if !ok {
-				return
-			}
-			toolUse = transcript.ForkedCommandID(sys.TaskID)
-			if s.host.onForkedCommand != nil {
-				s.host.onForkedCommand(sys.TaskID, name, s.now())
-			}
-			// 键只有命令名：这种命令在前台跑、占着这一轮，同名的下一次要等它结束，不会同时有两个
-			s.parents.put(transcript.ForkedCommandParent(name), toolUse)
-		}
-		s.bindCallToAgent(toolUse, sys.TaskID)
-		// 做完的子代理被 SendMessage 续派时，CLI 对同一个任务再发一次 task_started：
-		// 清掉上次结局、失败摘要并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
-		s.clearEnded(sys.TaskID)
-		s.active.put(sys.TaskID, "1")
-		s.refreshByAgentID(sys.TaskID)
-		// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
-		if s.host.onMarkSubagent != nil {
-			s.host.onMarkSubagent(toolUse, sys.TaskID)
-		}
+// observeTaskStarted 在子代理启动时记下发起调用与子代理 id 的映射并刷新查看页。
+func (s *subagentObserver) observeTaskStarted(taskType bridgeproto.TaskType, toolUseID, taskID string) {
+	if taskType != bridgeproto.TaskTypeLocalAgent || toolUseID == "" {
 		return
 	}
-	if sys.Status != "completed" && sys.Status != "failed" && sys.Status != "stopped" {
+	s.bindCallToAgent(toolUseID, taskID)
+	// 做完的子代理被 SendMessage 续派时，CLI 对同一个任务再发一次 task_started：
+	// 清掉上次结局、失败摘要并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
+	s.clearEnded(taskID)
+	s.active.put(taskID, "1")
+	s.refreshByAgentID(taskID)
+	// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
+	if s.host.onMarkSubagent != nil {
+		s.host.onMarkSubagent(toolUseID, taskID)
+	}
+}
+
+// observeTaskCompleted 在子代理报出终态时记录结局并刷新查看页。
+func (s *subagentObserver) observeTaskCompleted(taskID, status, summary string) {
+	if status != "completed" && status != "failed" && status != "stopped" {
 		return
 	}
-	s.active.drop(sys.TaskID)
-	s.recordEnded(sys.TaskID, sys.Status, sys.Summary)
-	if sys.Status != "stopped" && transcript.IsForkedCommand(s.ids.keyOf(sys.TaskID)) {
-		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id。
-		// 用户停下的不补，这一轮结束时和别的调用一样标成已中断
-		if s.host.onForkedFinished != nil {
-			s.host.onForkedFinished(sys.TaskID, sys.Status == "failed", s.now())
-		}
-	}
-	s.refreshByAgentID(sys.TaskID)
+	s.active.drop(taskID)
+	s.recordEnded(taskID, status, summary)
+	s.refreshByAgentID(taskID)
 }
 
 func (s *subagentObserver) bindCallToAgent(callID, agentID string) {
@@ -402,9 +363,8 @@ func decodeAgentCall(raw json.RawMessage) *agentCall {
 	return &call
 }
 
-// skillOutcome 是技能那一步 toolUseID 起的子代理的结局：completed、failed，还没有结果、中断了时为空。在子代理里跑的技能（模型调的
-// Skill，和核心给直接输入的命令补的那一步）占着那一步直到子代理答完才有结果，CLI 又不往这种子代理的 meta.json
-// 写 finished：载入历史后没有输出流的 task_notification，结局只看得出那一步的结果。
+// skillOutcome 是技能那一步 toolUseID 起的子代理的结局：completed、failed，还没有结果、中断了时为空。在子代理里跑的技能占着那一步直到子代理答完才有结果，
+// 载入历史后没有输出流的 task_completed，结局只看得出那一步的结果。
 func skillOutcome(items []*transcript.Item, toolUseID string) string {
 	for _, it := range slices.Backward(items) {
 		for _, s := range it.Steps {

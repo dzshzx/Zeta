@@ -46,29 +46,27 @@ func (p subagentPace) delay(running bool, idle int) time.Duration {
 }
 
 type subagentHost struct {
-	do               func(func())
-	bgAdd            func(int)
-	bgDone           func()
-	now              func() int64
-	send             Send
-	cwd              func() string
-	home             string
-	fileVersion      func(path string) string
-	sessionFile      func(session string) string
-	reader           func() func(SubagentRequest) (SubagentResult, error)
-	sessions         func() []string
-	holderName       func(client int) (string, bool)
-	holderOpts       func(client int) Options
-	mainItems        func() []*transcript.Item
-	subagentID       func(toolUseID string) string
-	hasTask          func(id string) bool
-	runState         func() (hasProc, busy bool, backgroundTasks int)
-	lookupSwarm      func(convID string) (*sessionproto.SwarmSnapshot, sessionproto.SwarmMemberDetail, bool)
-	lookupAgentTree  func(nodeID string) (sessionproto.AgentTreeNode, bool)
-	lookupDelegated  func(nodeID string) (delegatedSubagentTarget, bool)
-	onForkedCommand  func(taskID, name string, at int64)
-	onForkedFinished func(taskID string, failed bool, at int64)
-	onMarkSubagent   func(toolUse, taskID string)
+	do              func(func())
+	bgAdd           func(int)
+	bgDone          func()
+	now             func() int64
+	send            Send
+	cwd             func() string
+	home            string
+	fileVersion     func(path string) string
+	sessionFile     func(session string) string
+	reader          func() func(SubagentRequest) (SubagentResult, error)
+	sessions        func() []string
+	holderName      func(client int) (string, bool)
+	holderOpts      func(client int) Options
+	mainItems       func() []*transcript.Item
+	subagentID      func(toolUseID string) string
+	hasTask         func(id string) bool
+	runState        func() (hasProc, busy bool, backgroundTasks int)
+	lookupSwarm     func(convID string) (*sessionproto.SwarmSnapshot, sessionproto.SwarmMemberDetail, bool)
+	lookupAgentTree func(nodeID string) (sessionproto.AgentTreeNode, bool)
+	lookupDelegated func(nodeID string) (delegatedSubagentTarget, bool)
+	onMarkSubagent  func(toolUse, taskID string)
 }
 
 // subagentObserver 是一个对话里的子代理观察器：看过的子代理、Agent 调用和子代理 id 的对应、输出流里报了结局的子代理，
@@ -84,7 +82,6 @@ type subagentObserver struct {
 	eventSeq     uint64            // 实时结局与磁盘快照共享的单调逻辑序号，防止滞后快照抹除刚到的 task_notification
 	endedSeq     map[string]uint64 // 子代理 id → 最近一次写入 ended 的逻辑序号
 	endedSteps   map[string]int    // 子代理 id → 写入 ended 时观测到的步数基线
-	parents      recent
 	pastSessions []string
 	pace         subagentPace
 }
