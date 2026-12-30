@@ -3,22 +3,15 @@ package transcript
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestServerToolUseAndResult(t *testing.T) {
 	r := New("st-")
-	idx0, idx1 := 0, 1
-	r.ApplyStream(StreamEvent{Type: "message_start", Message: &Message{ID: "m1"}}, 100)
-	r.ApplyStream(StreamEvent{
-		Type:         "content_block_start",
-		Index:        &idx0,
-		ContentBlock: &Block{Type: "server_tool_use", ID: "srv_1", Name: "advisor"},
-	}, 100)
-	r.ApplyStream(StreamEvent{
-		Type:         "content_block_start",
-		Index:        &idx1,
-		ContentBlock: &Block{Type: "server_tool_use", ID: "srv_2", Name: "web_search"},
-	}, 110)
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "m1"}, 100)
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ToolCallBody{ToolCallID: "srv_1", Name: "advisor"}, 100)
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ToolCallBody{ToolCallID: "srv_2", Name: "web_search"}, 110)
 
 	var msg Message
 	raw := `{

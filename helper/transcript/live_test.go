@@ -11,17 +11,16 @@ import (
 func TestThinkingStepLiveFlag(t *testing.T) {
 	t.Run("streamed live thinking keeps Live=true and measured Seconds", func(t *testing.T) {
 		r := New("p-")
-		idx := 0
-		r.ApplyStream(StreamEvent{Type: "message_start", Message: &Message{ID: "m1"}}, 1000)
-		r.ApplyStream(StreamEvent{
-			Type:         "content_block_start",
-			Index:        &idx,
-			ContentBlock: &Block{Type: "thinking", Thinking: "step 1"},
+		r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "m1"}, 1000)
+		r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+			MessageID: "m1", BlockIndex: 0, BlockKind: "thinking", Delta: "step 1",
 		}, 1000)
 		if !r.Items[0].Steps[0].Live || !r.Items[0].Steps[0].Running {
 			t.Fatalf("running streamed thinking = %+v, want Live=true Running=true", r.Items[0].Steps[0])
 		}
-		r.ApplyStream(StreamEvent{Type: "content_block_stop", Index: &idx}, 3500)
+		r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentBlockStopBody{
+			MessageID: "m1", BlockIndex: 0, BlockKind: "thinking",
+		}, 3500)
 		r.ApplyAssistantAt(Message{
 			ID:      "m1",
 			Content: Content{Blocks: []Block{{Type: "thinking", Thinking: "step 1 complete"}}},
@@ -59,12 +58,9 @@ func TestThinkingStepLiveFlag(t *testing.T) {
 
 	t.Run("interrupted live thinking keeps Live=true and does not forge Seconds", func(t *testing.T) {
 		r := New("p-")
-		idx := 0
-		r.ApplyStream(StreamEvent{Type: "message_start", Message: &Message{ID: "m3"}}, 1000)
-		r.ApplyStream(StreamEvent{
-			Type:         "content_block_start",
-			Index:        &idx,
-			ContentBlock: &Block{Type: "thinking", Thinking: "interrupted thinking"},
+		r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "m3"}, 1000)
+		r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+			MessageID: "m3", BlockIndex: 0, BlockKind: "thinking", Delta: "interrupted thinking",
 		}, 1000)
 		r.FinishTurnAt(false, 4000)
 

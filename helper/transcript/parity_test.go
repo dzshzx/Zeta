@@ -8,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 // 对照用例（../testdata/transcript）：每个 <名字>.ops.jsonl 一行一次调用，<名字>.items.json 是跑完得出的条目。改了归约器或加了
@@ -15,21 +17,82 @@ import (
 // 期望结果里有的写出了全部字段，Go 版省掉零值，所以比之前两边都去掉 null、false、空字符串和空数组。
 //
 // 一行的写法见 op：prefix（只能在第一行，换编号前缀）、stream、assistant、user、addUser、notice、shell、finish。
+type fixtureStreamEvent struct {
+	Type         string   `json:"type"`
+	Message      *Message `json:"message"`
+	Index        *int     `json:"index"`
+	ContentBlock *Block   `json:"content_block"`
+	Delta        *struct {
+		Type     string `json:"type"`
+		Text     string `json:"text"`
+		Thinking string `json:"thinking"`
+	} `json:"delta"`
+}
+
+func applyFixtureStream(r *Reducer, e fixtureStreamEvent, now int64) {
+	switch e.Type {
+	case "message_start":
+		id := ""
+		if e.Message != nil {
+			id = e.Message.ID
+		}
+		r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: id}, now)
+	case "content_block_start":
+		if e.Index == nil || e.ContentBlock == nil {
+			return
+		}
+		b := e.ContentBlock
+		switch b.Type {
+		case "text":
+			r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+				BlockIndex: *e.Index, BlockKind: "text", Delta: b.Text,
+			}, now)
+		case "thinking":
+			r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+				BlockIndex: *e.Index, BlockKind: "thinking", Delta: b.Thinking, Fold: b.Fold,
+			}, now)
+		case "tool_use", "server_tool_use":
+			r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ToolCallBody{
+				ToolCallID: b.ID, Name: b.Name,
+			}, now)
+		}
+	case "content_block_delta":
+		if e.Index == nil || e.Delta == nil {
+			return
+		}
+		switch e.Delta.Type {
+		case "text_delta":
+			r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+				BlockIndex: *e.Index, BlockKind: "text", Delta: e.Delta.Text,
+			}, now)
+		case "thinking_delta":
+			r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+				BlockIndex: *e.Index, BlockKind: "thinking", Delta: e.Delta.Thinking,
+			}, now)
+		}
+	case "content_block_stop":
+		if e.Index == nil {
+			return
+		}
+		r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentBlockStopBody{BlockIndex: *e.Index}, now)
+	}
+}
+
 type op struct {
-	Op               string         `json:"op"`
-	Value            string         `json:"value"`
-	Event            StreamEvent    `json:"event"`
-	Now              int64          `json:"now"`
-	Message          Message        `json:"message"`
-	History          bool           `json:"history"`
-	Replay           bool           `json:"replay"`
-	SessionFile      string         `json:"sessionFile"`
-	UUID             string         `json:"uuid"`
-	ToolUseResult    *ToolUseResult `json:"toolUseResult"`
-	Text             string         `json:"text"`
-	Files            []string       `json:"files"`
-	Error            bool           `json:"error"`
-	KeepRunningTools bool           `json:"keepRunningTools"`
+	Op               string             `json:"op"`
+	Value            string             `json:"value"`
+	Event            fixtureStreamEvent `json:"event"`
+	Now              int64              `json:"now"`
+	Message          Message            `json:"message"`
+	History          bool               `json:"history"`
+	Replay           bool               `json:"replay"`
+	SessionFile      string             `json:"sessionFile"`
+	UUID             string             `json:"uuid"`
+	ToolUseResult    *ToolUseResult     `json:"toolUseResult"`
+	Text             string             `json:"text"`
+	Files            []string           `json:"files"`
+	Error            bool               `json:"error"`
+	KeepRunningTools bool               `json:"keepRunningTools"`
 }
 
 const casesDir = "../testdata/transcript"
@@ -56,7 +119,7 @@ func run(t *testing.T, path string) *Reducer {
 			}
 			r = New(o.Value)
 		case "stream":
-			r.ApplyStream(o.Event, o.Now)
+			applyFixtureStream(r, o.Event, o.Now)
 		case "assistant":
 			r.ApplyAssistant(o.Message, o.History)
 		case "user":

@@ -232,9 +232,8 @@ func TestStepPatchCoalescedWindowAndToThoughtFallback(t *testing.T) {
 	mu.Unlock()
 
 	_, _ = c.Call(func() (any, error) {
-		idx := 0
-		c.r.ApplyStream(transcript.StreamEvent{Type: "message_start", Message: &transcript.Message{ID: "m3"}}, 2000)
-		c.r.ApplyStream(transcript.StreamEvent{Type: "content_block_start", Index: &idx, ContentBlock: &transcript.Block{Type: "thinking"}}, 2000)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "m3"}, 2000)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{MessageID: "m3", BlockIndex: 0, BlockKind: "thinking"}, 2000)
 		return nil, nil
 	})
 	mu.Lock()
@@ -242,15 +241,8 @@ func TestStepPatchCoalescedWindowAndToThoughtFallback(t *testing.T) {
 	mu.Unlock()
 
 	_, _ = c.Call(func() (any, error) {
-		idx := 0
-		c.r.ApplyStream(transcript.StreamEvent{
-			Type:  "content_block_delta",
-			Index: &idx,
-			Delta: &struct {
-				Type     string `json:"type"`
-				Text     string `json:"text"`
-				Thinking string `json:"thinking"`
-			}{Type: "thinking_delta", Thinking: "let me check"},
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+			MessageID: "m3", BlockIndex: 0, BlockKind: "thinking", Delta: "let me check",
 		}, 2100)
 		return nil, nil
 	})

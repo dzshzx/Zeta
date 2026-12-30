@@ -9,10 +9,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// Reducer 把 stream-json 事件归并成 Items。
+// Reducer 把 bridgeproto v2 总线帧与会话记录消息归并成 Items。
 //
-// 实时会话同时收到两种东西：stream_event（逐字增量）和 assistant（一个内容块的完整终稿）。增量用来即时显示，
-// 终稿到达后覆盖同一位置的内容。会话记录里只有终稿。条目都是指针，归约器原地改，改一次 Rev 加一。
+// 实时会话同时收到逐字增量（MessageStartBody / ContentDeltaBody / ContentBlockStopBody）和完整终稿（AssistantMessageBody）。
+// 增量用来即时显示，终稿到达后覆盖同一位置的内容。会话记录里只有终稿。条目都是指针，归约器原地改，改一次 Rev 加一。
 type Reducer struct {
 	Items []*Item
 
@@ -30,7 +30,7 @@ type Reducer struct {
 }
 
 type liveBlock struct {
-	kind    string // text、thinking、tool_use
+	kind    string // text、thinking
 	item    *Item
 	step    *Step
 	started int64
@@ -115,84 +115,35 @@ func (r *Reducer) appendStep(s *Step) *Item {
 	return it
 }
 
-// ApplyStream 处理 stream_event 里的一个事件；now 是收到它的时刻（毫秒），思考用了几秒按它算。
-func (r *Reducer) ApplyStream(e StreamEvent, now int64) {
-	switch e.Type {
-	case "message_start":
-		r.message = ""
-		if e.Message != nil {
-			r.message = e.Message.ID
-		}
-		clear(r.live)
-	case "content_block_start":
-		r.startBlock(e, now)
-	case "content_block_delta":
-		r.deltaBlock(e)
-	case "content_block_stop":
-		r.stopBlock(e, now)
-	}
+func (r *Reducer) startMessage(id string) {
+	r.message = id
+	clear(r.live)
 }
 
-func (r *Reducer) startBlock(e StreamEvent, now int64) {
-	if r.message == "" || e.Index == nil || e.ContentBlock == nil {
-		return
-	}
-	b := e.ContentBlock
-	at := r.message + ":" + strconv.Itoa(*e.Index)
-	var lb *liveBlock
-	switch b.Type {
-	case "text":
-		it := &Item{Kind: KindAnswer, ID: at, Text: b.Text, Streaming: true}
-		r.Items = append(r.Items, it)
-		lb = &liveBlock{kind: b.Type, item: it}
-	case "thinking":
-		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true, Live: true, StartedAt: now}
-		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now}
-	case "tool_use", "server_tool_use":
-		id := b.ID
-		if id == "" {
-			id = at
-		}
-		if _, known := r.tools[id]; known {
-			return
-		}
-		s := &Step{Kind: StepTool, ID: id, Name: b.Name, Status: ToolRunning, Subagent: launchesSubagent(b.Name), StartedAt: now}
-		s.derive()
-		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s}
-		r.tools[id] = stepRef{lb.item, s}
-	default:
-		return
-	}
-	r.live[*e.Index] = lb
-	r.order[r.message] = append(r.order[r.message], lb)
-}
-
-func (r *Reducer) liveAt(e StreamEvent) *liveBlock {
-	if e.Index == nil {
+func (r *Reducer) startLiveBlock(idx int, kind string, now int64) *liveBlock {
+	if r.message == "" {
 		return nil
 	}
-	return r.live[*e.Index]
-}
-
-func (r *Reducer) deltaBlock(e StreamEvent) {
-	lb := r.liveAt(e)
-	if lb == nil || e.Delta == nil {
-		return
-	}
-	switch {
-	case e.Delta.Type == "text_delta" && lb.kind == "text":
-		lb.item.Text += e.Delta.Text
-	case e.Delta.Type == "thinking_delta" && lb.kind == "thinking":
-		lb.step.Text += e.Delta.Thinking
-		lb.step.rev++
+	at := r.message + ":" + strconv.Itoa(idx)
+	var lb *liveBlock
+	switch kind {
+	case "text":
+		it := &Item{Kind: KindAnswer, ID: at, Streaming: true}
+		r.Items = append(r.Items, it)
+		lb = &liveBlock{kind: kind, item: it}
+	case "thinking":
+		s := &Step{Kind: StepThinking, ID: at, Running: true, Live: true, StartedAt: now}
+		lb = &liveBlock{kind: kind, item: r.appendStep(s), step: s, started: now}
 	default:
-		return
+		return nil
 	}
-	touchAppend(lb.item)
+	r.live[idx] = lb
+	r.order[r.message] = append(r.order[r.message], lb)
+	return lb
 }
 
-func (r *Reducer) stopBlock(e StreamEvent, now int64) {
-	lb := r.liveAt(e)
+func (r *Reducer) stopLiveBlock(idx int, now int64) {
+	lb := r.live[idx]
 	switch {
 	case lb == nil:
 		return
@@ -203,8 +154,6 @@ func (r *Reducer) stopBlock(e StreamEvent, now int64) {
 		lb.step.Running = false
 		lb.step.Seconds = max(int((now-lb.started)/1000), 1)
 		touchStep(lb.item, lb.step)
-	default:
-		return
 	}
 }
 

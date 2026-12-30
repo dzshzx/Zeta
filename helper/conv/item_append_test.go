@@ -9,22 +9,11 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
-
-func streamDelta(kind, text, thinking string) *struct {
-	Type     string `json:"type"`
-	Text     string `json:"text"`
-	Thinking string `json:"thinking"`
-} {
-	return &struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		Thinking string `json:"thinking"`
-	}{Type: kind, Text: text, Thinking: thinking}
-}
 
 func TestItemAppendProtocol(t *testing.T) {
 	var mu sync.Mutex
@@ -53,9 +42,8 @@ func TestItemAppendProtocol(t *testing.T) {
 
 	chunk := strings.Repeat("a", 100)
 	_, _ = c.Call(func() (any, error) {
-		c.r.ApplyStream(transcript.StreamEvent{Type: "message_start", Message: &transcript.Message{ID: "m1"}}, 1000)
-		idx := 0
-		c.r.ApplyStream(transcript.StreamEvent{Type: "content_block_start", Index: &idx, ContentBlock: &transcript.Block{Type: "text"}}, 1000)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "m1"}, 1000)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text"}, 1000)
 		return nil, nil
 	})
 	mu.Lock()
@@ -64,11 +52,8 @@ func TestItemAppendProtocol(t *testing.T) {
 
 	for range 40 {
 		_, _ = c.Call(func() (any, error) {
-			idx := 0
-			c.r.ApplyStream(transcript.StreamEvent{
-				Type:  "content_block_delta",
-				Index: &idx,
-				Delta: streamDelta("text_delta", chunk, ""),
+			c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+				MessageID: "m1", BlockIndex: 0, BlockKind: "text", Delta: chunk,
 			}, 1100)
 			return nil, nil
 		})
@@ -94,8 +79,7 @@ func TestItemAppendProtocol(t *testing.T) {
 	rawNew = nil
 	mu.Unlock()
 	_, _ = c.Call(func() (any, error) {
-		idx := 0
-		c.r.ApplyStream(transcript.StreamEvent{Type: "content_block_stop", Index: &idx}, 1200)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentBlockStopBody{MessageID: "m1", BlockIndex: 0, BlockKind: "text"}, 1200)
 		return nil, nil
 	})
 	mu.Lock()
@@ -105,21 +89,17 @@ func TestItemAppendProtocol(t *testing.T) {
 	mu.Unlock()
 
 	_, _ = c.Call(func() (any, error) {
-		c.r.ApplyStream(transcript.StreamEvent{Type: "message_start", Message: &transcript.Message{ID: "m2"}}, 2000)
-		i0, i1 := 0, 1
-		c.r.ApplyStream(transcript.StreamEvent{Type: "content_block_start", Index: &i0, ContentBlock: &transcript.Block{Type: "tool_use", ID: "t1", Name: "Bash"}}, 2000)
-		c.r.ApplyStream(transcript.StreamEvent{Type: "content_block_start", Index: &i1, ContentBlock: &transcript.Block{Type: "thinking", Fold: true}}, 2000)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "m2"}, 2000)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ToolCallBody{ToolCallID: "t1", Name: "Bash"}, 2000)
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{MessageID: "m2", BlockIndex: 1, BlockKind: "thinking", Fold: true}, 2000)
 		return nil, nil
 	})
 	mu.Lock()
 	rawNew = nil
 	mu.Unlock()
 	_, _ = c.Call(func() (any, error) {
-		i1 := 1
-		c.r.ApplyStream(transcript.StreamEvent{
-			Type:  "content_block_delta",
-			Index: &i1,
-			Delta: streamDelta("thinking_delta", "", "分析中"),
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+			MessageID: "m2", BlockIndex: 1, BlockKind: "thinking", Fold: true, Delta: "分析中",
 		}, 2100)
 		return nil, nil
 	})
@@ -134,11 +114,8 @@ func TestItemAppendProtocol(t *testing.T) {
 		c.r.ApplyUser(transcript.Message{
 			Content: transcript.Content{Blocks: []transcript.Block{{Type: "tool_result", ToolUseID: "t1", Content: transcript.Content{Text: "DONE"}}}},
 		}, false, transcript.UserOptions{At: 2200})
-		i1 := 1
-		c.r.ApplyStream(transcript.StreamEvent{
-			Type:  "content_block_delta",
-			Index: &i1,
-			Delta: streamDelta("thinking_delta", "", "继续"),
+		c.r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+			MessageID: "m2", BlockIndex: 1, BlockKind: "thinking", Fold: true, Delta: "继续",
 		}, 2200)
 		return nil, nil
 	})

@@ -3,17 +3,14 @@ package transcript
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
 func TestToolStepTimestamps(t *testing.T) {
 	r := New("p-")
-	idx := 0
-	r.ApplyStream(StreamEvent{Type: "message_start", Message: &Message{ID: "m1"}}, 1000)
-	r.ApplyStream(StreamEvent{
-		Type:         "content_block_start",
-		Index:        &idx,
-		ContentBlock: &Block{Type: "tool_use", ID: "t1", Name: "Bash"},
-	}, 10_000)
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "m1"}, 1000)
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ToolCallBody{ToolCallID: "t1", Name: "Bash"}, 10_000)
 	r.ApplyAssistantAt(Message{
 		ID: "m1",
 		Content: Content{Blocks: []Block{

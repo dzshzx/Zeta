@@ -25,55 +25,39 @@ func (r *Reducer) ApplyBusFrameForSession(f bridgeproto.Frame, body bridgeproto.
 	}
 	switch b := body.(type) {
 	case bridgeproto.MessageStartBody:
-		r.ApplyStream(StreamEvent{
-			Type:    "message_start",
-			Message: &Message{ID: b.MessageID, Model: b.Model},
-		}, now)
+		r.startMessage(b.MessageID)
 		return true
 	case bridgeproto.ContentDeltaBody:
 		idx := b.BlockIndex
 		if r.message == "" {
-			r.ApplyStream(StreamEvent{
-				Type:    "message_start",
-				Message: &Message{ID: cmp.Or(b.MessageID, r.nextID("m"))},
-			}, now)
+			r.startMessage(cmp.Or(b.MessageID, r.nextID("m")))
 		}
-		if _, ok := r.live[idx]; !ok {
-			if b.BlockKind == "thinking" {
-				r.ApplyStream(StreamEvent{
-					Type:         "content_block_start",
-					Index:        &idx,
-					ContentBlock: &Block{Type: "thinking", Fold: b.Fold},
-				}, now)
-			} else {
-				r.ApplyStream(StreamEvent{
-					Type:         "content_block_start",
-					Index:        &idx,
-					ContentBlock: &Block{Type: "text"},
-				}, now)
+		kind := "text"
+		if b.BlockKind == "thinking" {
+			kind = "thinking"
+		}
+		lb := r.live[idx]
+		if lb == nil {
+			lb = r.startLiveBlock(idx, kind, now)
+			if lb == nil {
+				return true
 			}
 		}
-		ev := StreamEvent{
-			Type:  "content_block_delta",
-			Index: &idx,
-			Delta: &struct {
-				Type     string `json:"type"`
-				Text     string `json:"text"`
-				Thinking string `json:"thinking"`
-			}{},
+		if lb.kind != kind {
+			return true
 		}
-		if b.BlockKind == "thinking" {
-			ev.Delta.Type = "thinking_delta"
-			ev.Delta.Thinking = b.Delta
-		} else {
-			ev.Delta.Type = "text_delta"
-			ev.Delta.Text = b.Delta
+		if b.Delta != "" {
+			if kind == "thinking" {
+				lb.step.Text += b.Delta
+				lb.step.rev++
+			} else {
+				lb.item.Text += b.Delta
+			}
+			touchAppend(lb.item)
 		}
-		r.ApplyStream(ev, now)
 		return true
 	case bridgeproto.ContentBlockStopBody:
-		idx := b.BlockIndex
-		r.ApplyStream(StreamEvent{Type: "content_block_stop", Index: &idx}, now)
+		r.stopLiveBlock(b.BlockIndex, now)
 		return true
 	case bridgeproto.AssistantMessageBody:
 		blocks := make([]Block, 0, len(b.Blocks))

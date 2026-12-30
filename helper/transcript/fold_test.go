@@ -1,32 +1,22 @@
 package transcript
 
-import "testing"
+import (
+	"testing"
 
-func intPtr(n int) *int { return &n }
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
+)
 
 func TestFoldThinkingStream(t *testing.T) {
 	r := New("s-")
-	r.ApplyStream(StreamEvent{
-		Type:    "message_start",
-		Message: &Message{ID: "agy-turn-1"},
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.MessageStartBody{MessageID: "agy-turn-1"}, 1000)
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+		MessageID: "agy-turn-1", BlockIndex: 0, BlockKind: "thinking", Fold: true, Delta: "",
 	}, 1000)
-	r.ApplyStream(StreamEvent{
-		Type:         "content_block_start",
-		Index:        intPtr(0),
-		ContentBlock: &Block{Type: "thinking", Fold: true},
-	}, 1000)
-	r.ApplyStream(StreamEvent{
-		Type:  "content_block_delta",
-		Index: intPtr(0),
-		Delta: &struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Thinking string `json:"thinking"`
-		}{Type: "thinking_delta", Thinking: "Analyzing test failures..."},
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+		MessageID: "agy-turn-1", BlockIndex: 0, BlockKind: "thinking", Fold: true, Delta: "Analyzing test failures...",
 	}, 2000)
-	r.ApplyStream(StreamEvent{
-		Type:  "content_block_stop",
-		Index: intPtr(0),
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentBlockStopBody{
+		MessageID: "agy-turn-1", BlockIndex: 0, BlockKind: "thinking", Fold: true,
 	}, 4000)
 	r.ApplyAssistant(Message{
 		ID: "agy-turn-1",
@@ -34,23 +24,14 @@ func TestFoldThinkingStream(t *testing.T) {
 			{Type: "thinking", Thinking: "Analyzing test failures...", Fold: true},
 		}},
 	}, false)
-	r.ApplyStream(StreamEvent{
-		Type:         "content_block_start",
-		Index:        intPtr(1),
-		ContentBlock: &Block{Type: "text"},
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+		MessageID: "agy-turn-1", BlockIndex: 1, BlockKind: "text", Delta: "",
 	}, 4100)
-	r.ApplyStream(StreamEvent{
-		Type:  "content_block_delta",
-		Index: intPtr(1),
-		Delta: &struct {
-			Type     string `json:"type"`
-			Text     string `json:"text"`
-			Thinking string `json:"thinking"`
-		}{Type: "text_delta", Text: "正在修复测试。"},
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentDeltaBody{
+		MessageID: "agy-turn-1", BlockIndex: 1, BlockKind: "text", Delta: "正在修复测试。",
 	}, 4200)
-	r.ApplyStream(StreamEvent{
-		Type:  "content_block_stop",
-		Index: intPtr(1),
+	r.ApplyBusFrame(bridgeproto.Frame{}, bridgeproto.ContentBlockStopBody{
+		MessageID: "agy-turn-1", BlockIndex: 1, BlockKind: "text",
 	}, 4300)
 	r.ApplyAssistant(Message{
 		ID: "agy-turn-1",

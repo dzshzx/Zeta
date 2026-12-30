@@ -114,19 +114,6 @@ func (b Block) input() json.RawMessage {
 	return nil
 }
 
-// StreamEvent 是 stream_event 里的那个事件（Messages API 的流式事件）。
-type StreamEvent struct {
-	Type         string   `json:"type"`
-	Message      *Message `json:"message"`       // message_start
-	Index        *int     `json:"index"`         // content_block_*
-	ContentBlock *Block   `json:"content_block"` // content_block_start
-	Delta        *struct {
-		Type     string `json:"type"`
-		Text     string `json:"text"`
-		Thinking string `json:"thinking"`
-	} `json:"delta"` // content_block_delta
-}
-
 // ToolUseResultFile 是文件读取工具在 tool_use_result.file 里给的文件行号统计（截断前提取）。
 type ToolUseResultFile struct {
 	FilePath   string `json:"filePath,omitempty"`
