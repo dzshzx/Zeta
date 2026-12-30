@@ -49,6 +49,7 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 	})
 
 	var dials atomic.Int32
+	var sawConnected atomic.Bool
 	fourthTried := make(chan struct{})
 	reasonChanged := make(chan struct{})
 	allowConnect := make(chan struct{})
@@ -75,12 +76,8 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 			n := dials.Add(1)
 			switch {
 			case n <= 4:
-				if n == 4 {
-					signal(fourthTried)
-				}
 				return nil, errors.New("connection refused")
 			case n == 5:
-				signal(reasonChanged)
 				return nil, errors.New("network unreachable")
 			}
 			select {
@@ -89,7 +86,6 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 				return nil, errors.New("network unreachable")
 			}
 			if !connectedOnce.CompareAndSwap(false, true) {
-				signal(afterDropFailed)
 				return nil, errors.New("network unreachable")
 			}
 			inR, inW := io.Pipe()
@@ -115,10 +111,28 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 			}), nil
 		},
 		Hello: func(Hello) {
+			sawConnected.Store(true)
 			signal(connectedReady)
 		},
+		Problem: func(why string) {
+			if why == "" {
+				return
+			}
+			n := dials.Load()
+			switch {
+			case n >= 4 && why == "connection refused":
+				signal(fourthTried)
+			case !sawConnected.Load() && n >= 5 && why == "network unreachable":
+				signal(reasonChanged)
+			case sawConnected.Load() && why == "network unreachable":
+				signal(afterDropFailed)
+			}
+		},
 	})
-	defer func() { _ = srv.Close() }()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		<-srv.loopDone
+	})
 
 	waitConnected(t, fourthTried, 3*time.Second, "timed out waiting for repeated offline dials")
 	waitConnected(t, reasonChanged, 3*time.Second, "timed out waiting for reason-change dial")
@@ -129,6 +143,7 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 	close(dropRemote)
 	waitConnected(t, afterDropFailed, 3*time.Second, "timed out waiting for post-drop dial")
 	_ = srv.Close()
+	<-srv.loopDone
 
 	lines := logs.Lines()
 	countPrefix := func(sub string) int {

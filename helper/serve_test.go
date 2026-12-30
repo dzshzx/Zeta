@@ -33,12 +33,13 @@ const testIdle = time.Minute
 var fastWatch = sessions.WatchOptions{Debounce: 20 * time.Millisecond, Poll: time.Hour}
 
 type serveClient struct {
-	t     *testing.T
-	in    *io.PipeWriter
-	got   chan obj
-	done  chan error
-	stash []obj
-	seq   int
+	t      *testing.T
+	in     *io.PipeWriter
+	got    chan obj
+	done   chan error
+	closed chan struct{}
+	stash  []obj
+	seq    int
 }
 
 func startServe(t *testing.T, e *env, idle time.Duration) *serveClient {
@@ -56,11 +57,12 @@ func startServeWith(t *testing.T, serve func(io.ReadCloser, io.WriteCloser) erro
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	c := &serveClient{t: t, in: inW, got: make(chan obj, 100), done: make(chan error, 1)}
+	c := &serveClient{t: t, in: inW, got: make(chan obj, 100), done: make(chan error, 1), closed: make(chan struct{})}
 	go func() {
 		err := serve(inR, outW)
 		_ = outW.Close()
 		c.done <- err
+		close(c.closed)
 	}()
 	go func() {
 		dec := json.NewDecoder(outR)
@@ -74,7 +76,11 @@ func startServeWith(t *testing.T, serve func(io.ReadCloser, io.WriteCloser) erro
 			c.got <- m
 		}
 	}()
-	t.Cleanup(func() { _ = inW.Close() })
+	t.Cleanup(func() {
+		_ = inW.Close()
+		<-c.closed
+		_ = outR.Close()
+	})
 	hostname, _ := os.Hostname()
 	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number(strconv.Itoa(serveProtocol)) || hello["build"] == nil || hello["version"] == nil ||
 		hello["hostname"] != hostname {

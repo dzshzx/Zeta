@@ -67,9 +67,15 @@ func TestKickRemoteWakesActiveServes(t *testing.T) {
 	}
 
 	sR1, r1Backoff := mk("r-1", &remote1Opens)
-	defer sR1.Close()
+	t.Cleanup(func() {
+		_ = sR1.Close()
+		<-sR1.loopDone
+	})
 	sR2, r2Backoff := mk("r-2", &remote2Opens)
-	defer sR2.Close()
+	t.Cleanup(func() {
+		_ = sR2.Close()
+		<-sR2.loopDone
+	})
 
 	<-r1Backoff
 	<-r2Backoff

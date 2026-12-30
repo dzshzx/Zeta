@@ -18,7 +18,7 @@ import (
 
 const (
 	convDBCacheMaxEntries    = 1024
-	convDBQueryTimeout       = 120 * time.Millisecond
+	convDBQueryTimeout       = 500 * time.Millisecond
 	convDBMaxPayloadBytes    = 4 * 1024 * 1024
 	convDBThinkingStallAfter = 20 * time.Second
 
