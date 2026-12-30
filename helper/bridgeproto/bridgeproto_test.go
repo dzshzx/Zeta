@@ -1264,6 +1264,62 @@ func TestControlResponsePendingPromptsEmptySlicePreserved(t *testing.T) {
 	}
 }
 
+func TestNextSuggestionControlRoundTrip(t *testing.T) {
+	req := ControlRequestBody{
+		RequestID: "ns-1",
+		Action:    ControlGenerateNextSuggestion,
+		TurnID:    "turn-42",
+	}
+	rawReq, err := EncodeFrame(Header{Harness: HarnessCodex, SessionID: "th-1", Seq: 1}, req)
+	if err != nil {
+		t.Fatalf("EncodeFrame generate request: %v", err)
+	}
+	_, decReq, err := Decode(rawReq)
+	if err != nil {
+		t.Fatalf("Decode generate request: %v", err)
+	}
+	if !reflect.DeepEqual(decReq, req) {
+		t.Fatalf("generate request mismatch:\ngot:  %+v\nwant: %+v", decReq, req)
+	}
+
+	cancelReq := ControlRequestBody{
+		RequestID: "ns-2",
+		Action:    ControlCancelNextSuggestion,
+	}
+	rawCancel, err := EncodeFrame(Header{Harness: HarnessCodex, SessionID: "th-1", Seq: 2}, cancelReq)
+	if err != nil {
+		t.Fatalf("EncodeFrame cancel request: %v", err)
+	}
+	_, decCancel, err := Decode(rawCancel)
+	if err != nil {
+		t.Fatalf("Decode cancel request: %v", err)
+	}
+	if !reflect.DeepEqual(decCancel, cancelReq) {
+		t.Fatalf("cancel request mismatch:\ngot:  %+v\nwant: %+v", decCancel, cancelReq)
+	}
+
+	resPayload, err := MarshalControlResult(NextSuggestionResult{Suggestion: "Run go test"})
+	if err != nil {
+		t.Fatalf("MarshalControlResult: %v", err)
+	}
+	resp := ControlResponseBody{RequestID: "ns-1", OK: true, Result: resPayload}
+	rawResp, err := EncodeFrame(Header{Harness: HarnessCodex, SessionID: "th-1", Seq: 3}, resp)
+	if err != nil {
+		t.Fatalf("EncodeFrame response: %v", err)
+	}
+	_, decResp, err := Decode(rawResp)
+	if err != nil {
+		t.Fatalf("Decode response: %v", err)
+	}
+	var gotRes NextSuggestionResult
+	if err := DecodeControlResult(decResp.(ControlResponseBody), &gotRes); err != nil {
+		t.Fatalf("DecodeControlResult: %v", err)
+	}
+	if gotRes.Suggestion != "Run go test" {
+		t.Fatalf("got suggestion %q, want %q", gotRes.Suggestion, "Run go test")
+	}
+}
+
 func BenchmarkEncodeFrame(b *testing.B) {
 	hdr := Header{Harness: HarnessAgy, SessionID: "s-bench", Seq: 100}
 	body := ContentDeltaBody{MessageID: "msg-1", BlockIndex: 0, BlockKind: "text", Delta: "streaming delta payload chunk <ok>"}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -314,6 +315,82 @@ func (c *Client) CallWithTimeout(method string, params any, timeout time.Duratio
 	return c.call(method, params, timeout, onLate, nil)
 }
 
+// CallContext 以受 ctx 控制的生命周期发起 JSON-RPC 请求。
+// 若 ctx 在发送前已取消，则直接返回 ctx.Err()，不发送请求也不调用 onCancel。
+// 若等待应答期间 ctx 取消或超时（timeout > 0），仅当请求仍在 pending 表中时调用一次 onCancel(requestID)；
+// 若应答已先到达则直接返回应答且不调用 onCancel。
+func (c *Client) CallContext(ctx context.Context, method string, params any, timeout time.Duration, onCancel func(requestID int64)) (json.RawMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	id := c.seq.Add(1)
+	rawID := json.RawMessage(strconv.FormatInt(id, 10))
+	key := strconv.FormatInt(id, 10)
+	ch := make(chan RPCMessage, 1)
+
+	var pBytes json.RawMessage
+	if params != nil {
+		var err error
+		if pBytes, err = json.Marshal(params); err != nil {
+			return nil, err
+		}
+	}
+
+	c.pendM.Lock()
+	select {
+	case <-c.done:
+		c.pendM.Unlock()
+		return nil, errors.New(c.exitedMessage())
+	default:
+	}
+	if err := ctx.Err(); err != nil {
+		c.pendM.Unlock()
+		return nil, err
+	}
+	c.pending[key] = pendingCall{ch: ch}
+	c.pendM.Unlock()
+
+	if err := c.sendRawContext(ctx, RPCMessage{JSONRPC: c.jsonrpcField(), ID: rawID, Method: method, Params: pBytes}); err != nil {
+		c.pendM.Lock()
+		_, stillPending := c.pending[key]
+		delete(c.pending, key)
+		c.pendM.Unlock()
+		if !stillPending {
+			return replyOf(<-ch)
+		}
+		return nil, err
+	}
+
+	var timeoutCh <-chan time.Time
+	if timeout > 0 {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		timeoutCh = timer.C
+	}
+	select {
+	case resp := <-ch:
+		return replyOf(resp)
+	case <-ctx.Done():
+		return c.cancelPendingCall(key, id, ch, onCancel, ctx.Err())
+	case <-timeoutCh:
+		return c.cancelPendingCall(key, id, ch, onCancel, fmt.Errorf("%s %s timed out after %s", c.name, method, timeout))
+	}
+}
+
+func (c *Client) cancelPendingCall(key string, id int64, ch chan RPCMessage, onCancel func(requestID int64), cancelErr error) (json.RawMessage, error) {
+	c.pendM.Lock()
+	_, stillPending := c.pending[key]
+	delete(c.pending, key)
+	c.pendM.Unlock()
+	if !stillPending {
+		return replyOf(<-ch)
+	}
+	if onCancel != nil {
+		onCancel(id)
+	}
+	return nil, cancelErr
+}
+
 func (c *Client) call(method string, params any, timeout time.Duration, onLate func(RPCMessage), onReply func(json.RawMessage, error)) (json.RawMessage, error) {
 	fail := func(err error) (json.RawMessage, error) {
 		if onReply != nil {
@@ -411,6 +488,10 @@ func (c *Client) ReplyError(id json.RawMessage, code int, message string) error 
 }
 
 func (c *Client) sendRaw(msg RPCMessage) error {
+	return c.sendRawContext(context.Background(), msg)
+}
+
+func (c *Client) sendRawContext(ctx context.Context, msg RPCMessage) error {
 	b, err := json.Marshal(msg)
 	if err != nil {
 		return err
@@ -418,6 +499,9 @@ func (c *Client) sendRaw(msg RPCMessage) error {
 	b = append(b, '\n')
 	c.writeM.Lock()
 	defer c.writeM.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	_, err = c.stdin.Write(b)
 	return err
 }

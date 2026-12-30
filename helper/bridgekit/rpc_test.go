@@ -2,13 +2,17 @@ package bridgekit
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -455,3 +459,249 @@ func testRPCClientCallOrderedFailurePathsCallOnReplyOnce(t *testing.T) {
 	got, err = callOnce("session/prompt")
 	check("退出后再调用", err, got, "ordered exited")
 }
+
+func TestRPCClientCallContext(t *testing.T) {
+	t.Run("success", func(t *testing.T) {
+		srvR, cliW := io.Pipe()
+		cliR, srvW := io.Pipe()
+		t.Cleanup(func() {
+			_ = cliW.Close()
+			_ = srvW.Close()
+			_ = srvR.Close()
+			_ = cliR.Close()
+		})
+		c := NewClient(cliW, cliR, ClientConfig{Name: "ctx-rpc"})
+		defer c.Close()
+
+		go func() {
+			line, err := bufio.NewReader(srvR).ReadString('\n')
+			if err != nil {
+				return
+			}
+			var m RPCMessage
+			if json.Unmarshal([]byte(line), &m) == nil {
+				_, _ = io.WriteString(srvW, `{"id":`+string(m.ID)+`,"result":{"text":"hi"}}`+"\n")
+			}
+		}()
+
+		var canceled atomic.Bool
+		raw, err := c.CallContext(context.Background(), "thread/sample", map[string]any{"x": 1}, time.Second, func(int64) {
+			canceled.Store(true)
+		})
+		if err != nil || string(raw) != `{"text":"hi"}` {
+			t.Fatalf("CallContext = (%s, %v)", raw, err)
+		}
+		if canceled.Load() {
+			t.Fatal("onCancel must not be called on success")
+		}
+	})
+
+	t.Run("pre_cancelled_does_not_send", func(t *testing.T) {
+		srvR, cliW := io.Pipe()
+		cliR, srvW := io.Pipe()
+		t.Cleanup(func() {
+			_ = cliW.Close()
+			_ = srvW.Close()
+			_ = srvR.Close()
+			_ = cliR.Close()
+		})
+		c := NewClient(cliW, cliR, ClientConfig{Name: "ctx-rpc"})
+		defer c.Close()
+
+		sent := make(chan string, 1)
+		go func() {
+			line, err := bufio.NewReader(srvR).ReadString('\n')
+			if err == nil {
+				sent <- line
+			}
+		}()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		var canceled atomic.Bool
+		_, err := c.CallContext(ctx, "thread/sample", nil, 0, func(int64) {
+			canceled.Store(true)
+		})
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if canceled.Load() {
+			t.Fatal("onCancel must not be called when ctx already canceled")
+		}
+		select {
+		case line := <-sent:
+			t.Fatalf("pre-cancelled call must not send request, got %q", line)
+		case <-time.After(30 * time.Millisecond):
+		}
+	})
+
+	t.Run("cancel_invokes_onCancel_with_exact_id_and_ignores_late_reply", func(t *testing.T) {
+		srvR, cliW := io.Pipe()
+		cliR, srvW := io.Pipe()
+		t.Cleanup(func() {
+			_ = cliW.Close()
+			_ = srvW.Close()
+			_ = srvR.Close()
+			_ = cliR.Close()
+		})
+		c := NewClient(cliW, cliR, ClientConfig{Name: "ctx-rpc"})
+		defer c.Close()
+
+		reqIDCh := make(chan int64, 1)
+		go func() {
+			line, err := bufio.NewReader(srvR).ReadString('\n')
+			if err != nil {
+				return
+			}
+			var m RPCMessage
+			if json.Unmarshal([]byte(line), &m) == nil {
+				id, _ := strconv.ParseInt(strings.TrimSpace(string(m.ID)), 10, 64)
+				reqIDCh <- id
+			}
+		}()
+
+		ctx, cancel := context.WithCancel(context.Background())
+		canceledIDCh := make(chan int64, 1)
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := c.CallContext(ctx, "thread/sample", nil, 0, func(id int64) {
+				canceledIDCh <- id
+			})
+			errCh <- err
+		}()
+
+		sentID := <-reqIDCh
+		cancel()
+
+		if err := <-errCh; !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if gotID := <-canceledIDCh; gotID != sentID {
+			t.Fatalf("onCancel id = %d, want %d", gotID, sentID)
+		}
+		_, _ = io.WriteString(srvW, `{"id":`+strconv.FormatInt(sentID, 10)+`,"result":{"text":"late"}}`+"\n")
+		go func() {
+			line, err := bufio.NewReader(srvR).ReadString('\n')
+			if err != nil {
+				return
+			}
+			var m RPCMessage
+			if json.Unmarshal([]byte(line), &m) == nil {
+				_, _ = io.WriteString(srvW, `{"id":`+string(m.ID)+`,"result":{"ok":true}}`+"\n")
+			}
+		}()
+		raw, err := c.CallContext(context.Background(), "ping", nil, time.Second, nil)
+		if err != nil || string(raw) != `{"ok":true}` {
+			t.Fatalf("subsequent call = (%s, %v)", raw, err)
+		}
+	})
+
+	t.Run("reply_beats_cancel_skips_onCancel", func(t *testing.T) {
+		c := NewClient(nil, nil, ClientConfig{Name: "ctx-rpc"})
+		key := "99"
+		ch := make(chan RPCMessage, 1)
+		ch <- RPCMessage{ID: json.RawMessage(key), Result: json.RawMessage(`{"text":"won"}`)}
+		var canceled atomic.Bool
+		raw, err := c.cancelPendingCall(key, 99, ch, func(int64) {
+			canceled.Store(true)
+		}, context.Canceled)
+		if err != nil || string(raw) != `{"text":"won"}` {
+			t.Fatalf("cancelPendingCall = (%s, %v)", raw, err)
+		}
+		if canceled.Load() {
+			t.Fatal("onCancel must not run when reply already beat cancel")
+		}
+	})
+
+	t.Run("timeout_invokes_onCancel", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			srvR, cliW := io.Pipe()
+			cliR, srvW := io.Pipe()
+			t.Cleanup(func() {
+				_ = cliW.Close()
+				_ = srvW.Close()
+				_ = srvR.Close()
+				_ = cliR.Close()
+			})
+			c := NewClient(cliW, cliR, ClientConfig{Name: "ctx-rpc"})
+			defer c.Close()
+
+			reqIDCh := make(chan int64, 1)
+			go func() {
+				line, err := bufio.NewReader(srvR).ReadString('\n')
+				if err != nil {
+					return
+				}
+				var m RPCMessage
+				if json.Unmarshal([]byte(line), &m) == nil {
+					id, _ := strconv.ParseInt(strings.TrimSpace(string(m.ID)), 10, 64)
+					reqIDCh <- id
+				}
+			}()
+
+			var canceledID atomic.Int64
+			_, err := c.CallContext(context.Background(), "thread/sample", nil, 30*time.Millisecond, func(id int64) {
+				canceledID.Store(id)
+			})
+			if err == nil || !strings.Contains(err.Error(), "timed out") {
+				t.Fatalf("err = %v, want timeout", err)
+			}
+			sentID := <-reqIDCh
+			if got := canceledID.Load(); got != sentID {
+				t.Fatalf("timeout onCancel id = %d, want %d", got, sentID)
+			}
+		})
+	})
+
+	t.Run("canceled_while_waiting_write_lock_skips_send", func(t *testing.T) {
+		var buf bytes.Buffer
+		cliR, srvW := io.Pipe()
+		t.Cleanup(func() {
+			_ = srvW.Close()
+			_ = cliR.Close()
+		})
+		c := NewClient(nopWriteCloser{&buf}, cliR, ClientConfig{Name: "ctx-rpc"})
+		defer c.Close()
+
+		c.writeM.Lock()
+		ctx, cancel := context.WithCancel(context.Background())
+		var canceled atomic.Bool
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := c.CallContext(ctx, "thread/sample", map[string]any{"x": 1}, time.Second, func(int64) {
+				canceled.Store(true)
+			})
+			errCh <- err
+		}()
+
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			c.pendM.Lock()
+			n := len(c.pending)
+			c.pendM.Unlock()
+			if n == 1 {
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+		c.writeM.Unlock()
+
+		err := <-errCh
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if buf.Len() != 0 {
+			t.Fatalf("canceled call must not write bytes, got %q", buf.String())
+		}
+		if canceled.Load() {
+			t.Fatal("onCancel must not run when send was aborted before writing")
+		}
+	})
+}
+
+type nopWriteCloser struct {
+	io.Writer
+}
+
+func (nopWriteCloser) Close() error { return nil }

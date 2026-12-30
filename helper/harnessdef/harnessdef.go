@@ -31,6 +31,16 @@ type Harness interface {
 	Tools() []Tool
 }
 
+// NextSuggestionMode 描述工具生成「下一句建议」的方式。
+type NextSuggestionMode uint8
+
+const (
+	// NextSuggestionInlinePrompt 通过追加系统提示词让模型在回复末尾输出单行隐藏注释。
+	NextSuggestionInlinePrompt NextSuggestionMode = iota
+	// NextSuggestionBridgeSample 通过桥接控制请求在轮次结束后调用独立采样接口（如 Codex thread/sample）。
+	NextSuggestionBridgeSample
+)
+
 // Caps 是一种工具能做的事。为假的，核心里对应的入口（对话的方法、配置的方法）答「这个工具没有」，推送里不带。
 // 各端也要知道的那些就是工具描述里的能力（sessionproto.HarnessCaps，原样下发），这里另加只有核心用的几项。
 type Caps struct {
@@ -45,6 +55,8 @@ type Caps struct {
 	RenameViaProcess bool
 	// ExternalTiming：步级首字延迟与解码耗时由桥接进程显式上报
 	ExternalTiming bool
+	// NextSuggestion：「下一句建议」的生成模式
+	NextSuggestion NextSuggestionMode
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -143,7 +155,7 @@ type agy struct{}
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
-	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, ExternalTiming: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, ExternalTiming: true, NextSuggestion: NextSuggestionInlinePrompt, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		SubagentTools: true, SubagentRawModel: true,
 		Effort:     sessionproto.EffortPerModel,
@@ -195,7 +207,7 @@ func (codex) Name() string        { return sessionproto.HarnessCodex }
 func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
-	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, ExternalTiming: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, ExternalTiming: true, NextSuggestion: NextSuggestionBridgeSample, HarnessCaps: sessionproto.HarnessCaps{
 		AutoTitle: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
 		InProcessQuota: true, CatalogModels: true, Speed: true, SubagentDeviceModels: true,
 		Effort:           sessionproto.EffortPerModel,

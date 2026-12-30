@@ -27,6 +27,43 @@ func TestSystemPrompt(t *testing.T) {
 	}
 }
 
+func TestSamplePrompt(t *testing.T) {
+	p := SamplePrompt()
+	if p == "" {
+		t.Fatal("SamplePrompt() returned empty string")
+	}
+	for _, want := range []string{
+		"same language as the conversation",
+		"user's perspective",
+		"120 characters",
+		"Do not call any tools",
+		"NONE",
+		"question",
+	} {
+		if !strings.Contains(p, want) {
+			t.Errorf("SamplePrompt() missing %q:\n%s", want, p)
+		}
+	}
+	for _, forbid := range []string{MarkerPrefix, MarkerSuffix, "<!--", "-->"} {
+		if strings.Contains(p, forbid) {
+			t.Errorf("SamplePrompt() must not contain inline marker %q:\n%s", forbid, p)
+		}
+	}
+	for _, echo := range []string{
+		"Predict the user's single most likely next message in this conversation.",
+		"Output only one concise, actionable line (ideally under 120 characters)",
+		"Do not include quotes, labels, prefixes, HTML comments, markdown wrappers",
+		"Output NONE only if the assistant just asked the user a question",
+	} {
+		if got := Sanitize(echo); got != "" {
+			t.Errorf("Sanitize(%q) = %q, want empty", echo, got)
+		}
+	}
+	if got := Sanitize("继续运行全量测试并准备提交"); got != "继续运行全量测试并准备提交" {
+		t.Errorf("Sanitize valid suggestion = %q", got)
+	}
+}
+
 func TestSanitize(t *testing.T) {
 	longCJK := strings.Repeat("测", 300)
 	wantLongCJK := strings.Repeat("测", MaxSuggestionRunes)

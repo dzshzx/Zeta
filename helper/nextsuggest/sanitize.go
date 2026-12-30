@@ -95,6 +95,10 @@ var promptEchoSubstrings = []string{
 	"at the very end of your final reply",
 	"write message from the user's perspective",
 	"place the comment on its own final line",
+	"predict the user's single most likely next message",
+	"output only one concise, actionable line",
+	"do not include quotes, labels, prefixes, html comments",
+	"output none only if the assistant just asked",
 }
 
 // Sanitize 对原始建议文本执行标准化清洗：

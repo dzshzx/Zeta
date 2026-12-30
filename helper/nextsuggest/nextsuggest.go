@@ -26,6 +26,20 @@ func SystemPrompt() string {
 	return systemPrompt
 }
 
+const samplePrompt = `Predict the user's single most likely next message in this conversation.
+
+Rules:
+- Write from the user's perspective in the same language as the conversation.
+- Output only one concise, actionable line (ideally under 120 characters) that is natural to send as-is.
+- Do not include quotes, labels, prefixes, HTML comments, markdown wrappers, or any explanation.
+- Do not call any tools.
+- Output NONE only if the assistant just asked the user a question, is waiting for a decision or confirmation, or there is no clear useful next step.`
+
+// SamplePrompt 返回用于独立采样接口（如 Codex thread/sample）的提示词，不依赖隐藏注释标记。
+func SamplePrompt() string {
+	return samplePrompt
+}
+
 // Strip 从完整 Markdown 文本中剥离代码块之外的合法单行建议注释及其紧邻前置换行，
 // 返回清洗后的可见正文与经 Sanitize 处理的最后一条建议（无有效建议时为空串）。
 // 其输出与经 Stream.Write + Stream.Flush 任意分片流式处理的结果逐字节严格等价。

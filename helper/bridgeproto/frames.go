@@ -77,6 +77,7 @@ type ControlRequestBody struct {
 	Title           string                  `json:"title,omitempty"`
 	TargetSessionID string                  `json:"target_session_id,omitempty"`
 	Description     string                  `json:"description,omitempty"`
+	TurnID          string                  `json:"turn_id,omitempty"`
 	Persist         bool                    `json:"persist,omitempty"`
 	TaskID          string                  `json:"task_id,omitempty"`
 	Subagent        *SubagentControlRequest `json:"subagent,omitempty"`
@@ -458,6 +459,11 @@ type TaskOutputResult struct {
 // SessionTitleResult 是 generate_session_title 控制请求的响应载荷。
 type SessionTitleResult struct {
 	Title string `json:"title"`
+}
+
+// NextSuggestionResult 是 generate_next_suggestion 控制请求的响应载荷。
+type NextSuggestionResult struct {
+	Suggestion string `json:"suggestion"`
 }
 
 // TaskStartedBody 报告子代理或后台任务启动（能力 7）。

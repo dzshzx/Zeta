@@ -95,6 +95,10 @@ func TestLaunchArgs(t *testing.T) {
 		t.Errorf("DollarSkillTrigger 仅应由 Codex 启用：agy=%v codex=%v",
 			Agy.Caps().DollarSkillTrigger, Codex.Caps().DollarSkillTrigger)
 	}
+	if Agy.Caps().NextSuggestion != NextSuggestionInlinePrompt || Codex.Caps().NextSuggestion != NextSuggestionBridgeSample {
+		t.Errorf("NextSuggestion 能力位异常：agy=%v codex=%v",
+			Agy.Caps().NextSuggestion, Codex.Caps().NextSuggestion)
+	}
 }
 
 func TestInfo(t *testing.T) {
