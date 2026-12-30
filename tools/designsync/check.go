@@ -54,19 +54,31 @@ func VerifyManagedBlocks(fileLabel, md string, want map[string]string) []Drift {
 			wLines := strings.Split(want[k], "\n")
 			maxLen := max(len(gLines), len(wLines))
 			for i := 0; i < maxLen; i++ {
-				var gl, wl string
-				if i < len(gLines) {
-					gl = gLines[i]
-				}
-				if i < len(wLines) {
-					wl = wLines[i]
-				}
-				if gl != wl {
+				hasG := i < len(gLines)
+				hasW := i < len(wLines)
+				if !hasG || !hasW {
+					wl := "<missing>"
+					if hasW {
+						wl = fmt.Sprintf("%q", wLines[i])
+					}
+					gl := "<missing>"
+					if hasG {
+						gl = fmt.Sprintf("%q", gLines[i])
+					}
 					drifts = append(drifts, Drift{
 						File:    fileLabel,
 						Rule:    "token-drift",
 						Line:    startIdx + 2 + i,
-						Message: fmt.Sprintf("block=%s 代码=%q 文档=%q", k, wl, gl),
+						Message: fmt.Sprintf("block=%s 代码=%s 文档=%s", k, wl, gl),
+					})
+					continue
+				}
+				if gLines[i] != wLines[i] {
+					drifts = append(drifts, Drift{
+						File:    fileLabel,
+						Rule:    "token-drift",
+						Line:    startIdx + 2 + i,
+						Message: fmt.Sprintf("block=%s 代码=%q 文档=%q", k, wLines[i], gLines[i]),
 					})
 				}
 			}
@@ -115,35 +127,85 @@ func UpdateManagedBlocks(md string, want map[string]string) (string, error) {
 }
 
 var (
-	reBlurFunc      = regexp.MustCompile(`(?i)backdrop-filter\s*:\s*blur`)
-	reBackdropProp  = regexp.MustCompile(`(?i)\bbackdrop-filter\b`)
-	reAndroidBlurID = regexp.MustCompile(`(?i)\b(miuix-glass|miuix-blur|ClearGlass|rememberLayerBackdrop|layerBackdrop|drawBackdrop)\b`)
-	reFractionalSp  = regexp.MustCompile(`[0-9]+\.[0-9]+\.sp\b`)
-	reFracTypePx    = regexp.MustCompile(`(?i)\b(fontSize|lineHeight)\s*:\s*[0-9]+\.[0-9]+px\b`)
-	reWindowsBleed  = regexp.MustCompile(`\b(NestedBlockSurface|widget\.Frost|ChatGPT|Cascadia Mono|RadiusComposer|StatusDotSM|TableHeaderAttrs|RowFeedback)\b`)
-	reSingleCanvas  = regexp.MustCompile(`(?i)(Single Canvas Project|one Zeta Android Stitch Canvas project)`)
-	reSpacingClaim  = regexp.MustCompile(`(?i)([0-9]+)-tier\s+(?:` + "`4dp`" + `\s+)?(?:baseline|spacing|ZetaSpacing)`)
-	reControlClaim  = regexp.MustCompile(`(?i)([0-9]+)-tier\s+(?:` + "`?ZetaControlSize`?" + `|control)`)
-	reAndroidBleed  = regexp.MustCompile(`\b(MiuixTheme|ZetaCorner|SolidSurface|miuix-glass|miuix-blur|ClearGlass)\b`)
-	reSurfaceBlur   = regexp.MustCompile(`\bSurface\.Blur\b`)
-	reBanCtx        = regexp.MustCompile(`(?i)(ban|bans|banned|forbid|forbids|forbidden|never|prohibit|prohibits|prohibited|zero-blur|without|removed|deleted|禁|严禁|禁止|废除|移除|删除)`)
+	reBlurFunc        = regexp.MustCompile(`(?i)backdrop-filter\s*:[^;\n]*\bblur\s*\(`)
+	reBackdropProp    = regexp.MustCompile(`(?i)\bbackdrop-filter\b`)
+	reAndroidBlurID   = regexp.MustCompile(`(?i)\b(miuix-glass|miuix-blur|ClearGlass|clearGlass|clearPanelGlass|ClearGlassButton|rememberLayerBackdrop|layerBackdrop|drawBackdrop|PageLayerBackdrop|pageBlurSource|rememberPageBackdrop)\b`)
+	reFractionalSp    = regexp.MustCompile(`[0-9]+\.[0-9]+\.sp\b`)
+	reLetterSpacingSp = regexp.MustCompile(`letterSpacing\s*=\s*\(?-?[0-9]+\.[0-9]+\)?\.sp\b`)
+	reFracTypePx      = regexp.MustCompile(`(?i)\b(fontSize|lineHeight)\s*:\s*[0-9]+\.[0-9]+px\b`)
+	reWindowsBleed    = regexp.MustCompile(`\b(NestedBlockSurface|widget\.Frost|ChatGPT|Cascadia Mono|RadiusComposer|StatusDotSM|TableHeaderAttrs|RowFeedback)\b`)
+	reSingleCanvas    = regexp.MustCompile(`(?i)(Single Canvas Project|one Zeta Android Stitch Canvas project)`)
+	reSpacingClaim    = regexp.MustCompile(`(?i)([0-9]+)-tier\s+(?:` + "`?4dp`?" + `\s+)?(?:baseline|spacing|ZetaSpacing)`)
+	reSpacingParens   = regexp.MustCompile(`(?i)` + "`?" + `\bZetaSpacing\b` + "`?" + `\s*\(([0-9]+)\s+tiers?\)`)
+	reControlClaim    = regexp.MustCompile(`(?i)([0-9]+)-tier\s+(?:` + "`?ZetaControlSize`?" + `|control)`)
+	reControlParens   = regexp.MustCompile(`(?i)` + "`?" + `\bZetaControlSize\b` + "`?" + `\s*\(([0-9]+)\s+tiers?\)`)
+	reCornerClaim     = regexp.MustCompile(`(?i)([0-9]+)-tier\s+(?:` + "`?ZetaCorner`?" + `|corner)`)
+	reCornerParens    = regexp.MustCompile(`(?i)` + "`?" + `\bZetaCorner\b` + "`?" + `\s*\(([0-9]+)\s+tiers?\)`)
+	reAndroidBleed    = regexp.MustCompile(`\b(MiuixTheme|ZetaCorner|SolidSurface|miuix-glass|miuix-blur|ClearGlass)\b`)
+	reSurfaceBlur     = regexp.MustCompile(`\bSurface\.Blur\b`)
+	reBanCtx          = regexp.MustCompile(`(?i)(?:\b(?:ban|bans|banned|forbid|forbids|forbidden|never|prohibit|prohibits|prohibited|removed|deleted)\b|禁|严禁|禁止|废除|移除|删除)`)
 )
+
+func parseFence(ln string) (ch byte, count int, rest string, ok bool) {
+	i := 0
+	for i < len(ln) && ln[i] == ' ' && i < 3 {
+		i++
+	}
+	if i >= len(ln) || (ln[i] != '`' && ln[i] != '~') {
+		return 0, 0, "", false
+	}
+	ch = ln[i]
+	j := i
+	for j < len(ln) && ln[j] == ch {
+		j++
+	}
+	count = j - i
+	if count < 3 {
+		return 0, 0, "", false
+	}
+	rest = ln[j:]
+	return ch, count, rest, true
+}
+
+func checkTierClaim(drifts *[]Drift, fileLabel string, lineNo int, ln string, re *regexp.Regexp, label string, want int) {
+	for _, m := range re.FindAllStringSubmatch(ln, -1) {
+		if n, err := strconv.Atoi(m[1]); err == nil && n != want {
+			*drifts = append(*drifts, Drift{
+				File:    fileLabel,
+				Rule:    "prose-tier-mismatch",
+				Line:    lineNo,
+				Message: fmt.Sprintf("散文宣称 %d 档 %s，但实为 %d 档", n, label, want),
+			})
+		}
+	}
+}
 
 // ValidateRedlines 执行零外部依赖的平台红线预检（Gate 2）。
 func ValidateRedlines(fileLabel, md, platform string, androidTokens *AndroidTokens) []Drift {
 	var drifts []Drift
 	lines := strings.Split(md, "\n")
 	inFence := false
+	var fenceChar byte
+	fenceLen := 0
 	inTypographyYAML := false
 	for i, ln := range lines {
 		lineNo := i + 1
 		trim := strings.TrimSpace(ln)
-		if strings.HasPrefix(trim, "```") {
-			inFence = !inFence
+		if ch, count, rest, ok := parseFence(ln); ok {
 			if !inFence {
+				if ch != '`' || !strings.ContainsRune(rest, '`') {
+					inFence = true
+					fenceChar = ch
+					fenceLen = count
+					continue
+				}
+			} else if ch == fenceChar && count >= fenceLen && strings.Trim(rest, " \t\r") == "" {
+				inFence = false
+				fenceChar = 0
+				fenceLen = 0
 				inTypographyYAML = false
+				continue
 			}
-			continue
 		}
 		if inFence {
 			if trim == "typography:" {
@@ -156,15 +218,18 @@ func ValidateRedlines(fileLabel, md, platform string, androidTokens *AndroidToke
 
 		switch platform {
 		case "android":
-			// 零模糊：全文禁止出现字面量 backdrop-filter: blur；代码块内禁止出现 backdrop-filter。
+			// 零模糊：全文禁止出现 backdrop-filter: ... blur(...)；代码块内禁止出现 backdrop-filter。
 			if reBlurFunc.MatchString(ln) || (inFence && reBackdropProp.MatchString(ln)) {
 				drifts = append(drifts, Drift{File: fileLabel, Rule: "zero-blur", Line: lineNo, Message: "Android 规范严禁出现 backdrop-filter blur 声明（120Hz 零实时模糊红线）"})
 			}
 			if m := reAndroidBlurID.FindString(ln); m != "" && (inFence || !isBanProse) {
 				drifts = append(drifts, Drift{File: fileLabel, Rule: "zero-blur", Line: lineNo, Message: fmt.Sprintf("Android 规范严禁非禁用语境提及 %s", m)})
 			}
-			if m := reFractionalSp.FindString(ln); m != "" && !strings.Contains(ln, "letterSpacing") && !isBanProse {
-				drifts = append(drifts, Drift{File: fileLabel, Rule: "fractional-sp", Line: lineNo, Message: fmt.Sprintf("禁止小数 .sp 字号或行高：%s", m)})
+			if !isBanProse {
+				noLetterSpacing := reLetterSpacingSp.ReplaceAllString(ln, "")
+				if m := reFractionalSp.FindString(noLetterSpacing); m != "" {
+					drifts = append(drifts, Drift{File: fileLabel, Rule: "fractional-sp", Line: lineNo, Message: fmt.Sprintf("禁止小数 .sp 字号或行高：%s", m)})
+				}
 			}
 			if inTypographyYAML {
 				if m := reFracTypePx.FindString(ln); m != "" {
@@ -178,16 +243,12 @@ func ValidateRedlines(fileLabel, md, platform string, androidTokens *AndroidToke
 				drifts = append(drifts, Drift{File: fileLabel, Rule: "single-canvas-regression", Line: lineNo, Message: fmt.Sprintf("检测到已废弃的单 Canvas 限制表述：%q", m)})
 			}
 			if androidTokens != nil {
-				if m := reSpacingClaim.FindStringSubmatch(ln); m != nil {
-					if n, err := strconv.Atoi(m[1]); err == nil && n != len(androidTokens.Spacing) {
-						drifts = append(drifts, Drift{File: fileLabel, Rule: "prose-tier-mismatch", Line: lineNo, Message: fmt.Sprintf("散文宣称 %d-tier 间距，但 ZetaSpacing 实为 %d 档", n, len(androidTokens.Spacing))})
-					}
-				}
-				if m := reControlClaim.FindStringSubmatch(ln); m != nil {
-					if n, err := strconv.Atoi(m[1]); err == nil && n != len(androidTokens.ControlSize) {
-						drifts = append(drifts, Drift{File: fileLabel, Rule: "prose-tier-mismatch", Line: lineNo, Message: fmt.Sprintf("散文宣称 %d-tier 控件高度，但 ZetaControlSize 实为 %d 档", n, len(androidTokens.ControlSize))})
-					}
-				}
+				checkTierClaim(&drifts, fileLabel, lineNo, ln, reSpacingClaim, "ZetaSpacing", len(androidTokens.Spacing))
+				checkTierClaim(&drifts, fileLabel, lineNo, ln, reSpacingParens, "ZetaSpacing", len(androidTokens.Spacing))
+				checkTierClaim(&drifts, fileLabel, lineNo, ln, reControlClaim, "ZetaControlSize", len(androidTokens.ControlSize))
+				checkTierClaim(&drifts, fileLabel, lineNo, ln, reControlParens, "ZetaControlSize", len(androidTokens.ControlSize))
+				checkTierClaim(&drifts, fileLabel, lineNo, ln, reCornerClaim, "ZetaCorner", len(androidTokens.Corner))
+				checkTierClaim(&drifts, fileLabel, lineNo, ln, reCornerParens, "ZetaCorner", len(androidTokens.Corner))
 			}
 		case "windows":
 			if m := reAndroidBleed.FindString(ln); m != "" {
@@ -201,38 +262,46 @@ func ValidateRedlines(fileLabel, md, platform string, androidTokens *AndroidToke
 	return drifts
 }
 
-// CheckPlatform 对单个平台执行 Gate 1 + Gate 2。
-func CheckPlatform(repoRoot, platform string) ([]Drift, error) {
+// checkPlatformBytes 使用内存中的规范文本快照执行 Gate 1 + Gate 2，避免二次读盘 TOCTOU。
+func checkPlatformBytes(repoRoot, platform, docContent string) ([]Drift, error) {
 	switch platform {
 	case "android":
 		tok, err := ExtractAndroid(repoRoot)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(AndroidSpecPath)))
-		if err != nil {
-			return nil, err
-		}
-		md := string(raw)
-		drifts := VerifyManagedBlocks(AndroidSpecPath, md, RenderAndroidBlocks(tok))
-		drifts = append(drifts, ValidateRedlines(AndroidSpecPath, md, "android", &tok)...)
+		drifts := VerifyManagedBlocks(AndroidSpecPath, docContent, RenderAndroidBlocks(tok))
+		drifts = append(drifts, ValidateRedlines(AndroidSpecPath, docContent, "android", &tok)...)
 		return drifts, nil
 	case "windows":
 		tok, err := ExtractWindows(repoRoot)
 		if err != nil {
 			return nil, err
 		}
-		raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(WindowsSpecPath)))
-		if err != nil {
-			return nil, err
-		}
-		md := string(raw)
-		drifts := VerifyManagedBlocks(WindowsSpecPath, md, RenderWindowsBlocks(tok))
-		drifts = append(drifts, ValidateRedlines(WindowsSpecPath, md, "windows", nil)...)
+		drifts := VerifyManagedBlocks(WindowsSpecPath, docContent, RenderWindowsBlocks(tok))
+		drifts = append(drifts, ValidateRedlines(WindowsSpecPath, docContent, "windows", nil)...)
 		return drifts, nil
 	default:
 		return nil, fmt.Errorf("未知平台 %q（仅支持 android 或 windows）", platform)
 	}
+}
+
+// CheckPlatform 对单个平台执行 Gate 1 + Gate 2。
+func CheckPlatform(repoRoot, platform string) ([]Drift, error) {
+	var relDoc string
+	switch platform {
+	case "android":
+		relDoc = AndroidSpecPath
+	case "windows":
+		relDoc = WindowsSpecPath
+	default:
+		return nil, fmt.Errorf("未知平台 %q（仅支持 android 或 windows）", platform)
+	}
+	raw, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(relDoc)))
+	if err != nil {
+		return nil, err
+	}
+	return checkPlatformBytes(repoRoot, platform, string(raw))
 }
 
 // CheckRepo 对 Android 与 Windows 两份规范执行纯 Go 门禁（Gate 1 + Gate 2）。

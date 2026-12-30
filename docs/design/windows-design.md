@@ -224,7 +224,6 @@ typography:
 | `widget.WeightMarkdownHeading` | `600` (SemiBold) |
 | `widget.WeightMarkdownLink` | `500` (Medium) |
 | `widget.WeightStrong` | `700` (Bold) |
-
 <!-- designsync:end windows-typography -->
 
 ## Layout & Spacing

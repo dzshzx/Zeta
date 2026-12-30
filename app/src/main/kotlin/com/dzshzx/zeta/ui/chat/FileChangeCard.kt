@@ -64,7 +64,6 @@ import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
-import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
@@ -72,6 +71,7 @@ import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.applyHangingIndent
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
+import com.dzshzx.zeta.ui.components.diffRemoved
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
@@ -95,7 +95,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.components.rememberWrapLines
-import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
 import com.dzshzx.zeta.ui.components.zetaHorizontalScrollbar
 import com.dzshzx.zeta.ui.markdown.LocalOpenFileLink
@@ -1178,7 +1177,7 @@ internal class DiffPalette(
 internal fun rememberDiffPalette(): DiffPalette {
     val dark = MiuixTheme.colorScheme.isDark
     val ink = MiuixTheme.colorScheme.onBackground
-    val error = statusTextColor(StatusTone.Error)
+    val error = MiuixTheme.colorScheme.diffRemoved
     val success = MiuixTheme.colorScheme.success
     val added = MiuixTheme.colorScheme.diffAdded
     return remember(dark, ink, error, success, added) {
@@ -1186,7 +1185,7 @@ internal fun rememberDiffPalette(): DiffPalette {
     }
 }
 
-private fun diffPalette(
+internal fun diffPalette(
     dark: Boolean,
     ink: Color,
     error: Color,
@@ -1195,11 +1194,11 @@ private fun diffPalette(
 ): DiffPalette =
     DiffPalette(
         added = added,
-        removed = if (dark) error.copy(alpha = 0.95f) else error,
-        addedBackground = success.copy(alpha = if (dark) 0.17f else 0.12f),
-        removedBackground = error.copy(alpha = if (dark) 0.18f else 0.10f),
-        addedWordBackground = success.copy(alpha = if (dark) 0.38f else 0.28f),
-        removedWordBackground = error.copy(alpha = if (dark) 0.40f else 0.26f),
+        removed = error,
+        addedBackground = success.copy(alpha = if (dark) 0.09f else 0.08f),
+        removedBackground = error.copy(alpha = if (dark) 0.10f else 0.08f),
+        addedWordBackground = success.copy(alpha = 0.16f),
+        removedWordBackground = error.copy(alpha = if (dark) 0.18f else 0.16f),
         number = ink.copy(alpha = if (dark) 0.38f else 0.36f),
         text = ink.copy(alpha = if (dark) 0.88f else 0.84f),
         gap = ink.copy(alpha = if (dark) 0.028f else 0.022f),

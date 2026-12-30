@@ -116,11 +116,11 @@ func RenderAndroidBlocks(t AndroidTokens) map[string]string {
 	}
 
 	return map[string]string{
-		"android-colors":     cb.String(),
-		"android-typography": tb.String(),
-		"android-spacing":    sb.String(),
-		"android-rounded":    rb.String(),
-		"android-motion":     mb.String(),
+		"android-colors":     strings.TrimRight(cb.String(), "\n"),
+		"android-typography": strings.TrimRight(tb.String(), "\n"),
+		"android-spacing":    strings.TrimRight(sb.String(), "\n"),
+		"android-rounded":    strings.TrimRight(rb.String(), "\n"),
+		"android-motion":     strings.TrimRight(mb.String(), "\n"),
 	}
 }
 
@@ -141,11 +141,12 @@ func RenderWindowsBlocks(t WindowsTokens) map[string]string {
 	}
 	cb.WriteString("```")
 
+	fontFamily := firstFontFamily(t.Sans)
 	var tb strings.Builder
 	tb.WriteString("```yaml\ntypography:\n")
 	for _, sz := range t.FontSizes {
 		name := strings.TrimPrefix(sz.Name, "Size")
-		fmt.Fprintf(&tb, "  %s:\n    fontFamily: %q\n    fontSize: %dpx\n    fontWeight: 400\n    lineHeight: 1.5\n", kebab(name), "MiSans VF", sz.Value)
+		fmt.Fprintf(&tb, "  %s:\n    fontFamily: %q\n    fontSize: %dpx\n    fontWeight: 400\n    lineHeight: 1.5\n", kebab(name), fontFamily, sz.Value)
 	}
 	tb.WriteString("```\n\n")
 	fmt.Fprintf(&tb, "- **Sans**: `%s`\n- **Mono**: `%s`\n\n", t.Sans, t.Mono)
@@ -170,11 +171,16 @@ func RenderWindowsBlocks(t WindowsTokens) map[string]string {
 	sb.WriteString("```")
 
 	return map[string]string{
-		"windows-colors":     cb.String(),
-		"windows-typography": tb.String(),
-		"windows-rounded":    rb.String(),
-		"windows-sizing":     sb.String(),
+		"windows-colors":     strings.TrimRight(cb.String(), "\n"),
+		"windows-typography": strings.TrimRight(tb.String(), "\n"),
+		"windows-rounded":    strings.TrimRight(rb.String(), "\n"),
+		"windows-sizing":     strings.TrimRight(sb.String(), "\n"),
 	}
+}
+
+func firstFontFamily(stack string) string {
+	first, _, _ := strings.Cut(stack, ",")
+	return strings.Trim(strings.TrimSpace(first), "\"'")
 }
 
 func weightLabel(w int) string {

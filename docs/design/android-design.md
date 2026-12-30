@@ -16,7 +16,7 @@ Built for **120Hz scrolling**, the system strictly bans real-time CSS backdrop b
 
 ## Colors
 
-Upstream Miuix `0.9.5-rc06` base tokens (`primary` `#3482FF` Light / `#277AF7` Dark, `surface` `#F7F7F7` Light / `#000000` True OLED Dark) are pinned in `tools/designsync/android.go` and verified against `gradle/libs.versions.toml` on every check. Zeta-owned semantic colors (`success`, `warning`, `accentPurple`, `userBubble`, `diffAdded`, 7 `syntax-*`, 6 `solid-*`, specular rims, ceramic sheen, and media scrims) are extracted live from `ZetaColors.kt` and `StatusTone.kt` and calibrated for WCAG AA contrast (verified by `ZetaColorsContrastTest` — graphic tones `>= 3.0:1`, text and syntax tones on `fill8` / tinted surfaces `>= 4.5:1`).
+Upstream Miuix `0.9.5-rc06` base tokens (`primary` `#3482FF` Light / `#277AF7` Dark, `surface` `#F7F7F7` Light / `#000000` True OLED Dark) are pinned in `tools/designsync/android.go` and verified against `gradle/libs.versions.toml` on every check. Zeta-owned semantic colors (`success`, `warning`, `accentPurple`, `userBubble`, `diffAdded`, `diffRemoved`, 7 `syntax-*`, 6 `solid-*`, specular rims, ceramic sheen, and media scrims) are extracted live from `ZetaColors.kt` and `StatusTone.kt` and calibrated for WCAG AA contrast (verified by `ZetaColorsContrastTest` — graphic tones `>= 3.0:1`, text and syntax tones on `fill8` / tinted / Diff line & word-highlight surfaces `>= 4.5:1`).
 
 - **Dark True OLED Surface Ladder**: `#000000` (`surface`) < `solidPanelFill` (`#1C1C1EF5`) < `solidCapsuleFill` / `solidFloatPanelFill` (`#242426F0`) < `solidPanelCardFill` (`#2C2C2E`) < `solidSearchCapsuleFill` (`#363638F0`).
 - **Secondary Stacked Popups** (`solidSecondaryPopupFill`): `#FFFFFF` Light / `#2C2C2E` Dark (`100%` opaque).
@@ -58,13 +58,14 @@ colors:
     accent-purple: "#6B38D4"
     user-bubble: "#EEF2FA"
     diff-added: "#137333"
-    syntax-keyword: "#8E24AA"
-    syntax-string: "#257029"
-    syntax-comment: "#59606C"
-    syntax-number: "#9A4A00"
-    syntax-type: "#0B58B8"
-    syntax-function: "#00695C"
-    syntax-annotation: "#7A5200"
+    diff-removed: "#C5221F"
+    syntax-keyword: "#821E9E"
+    syntax-string: "#1E6322"
+    syntax-comment: "#4F5662"
+    syntax-number: "#8C4200"
+    syntax-type: "#094FA8"
+    syntax-function: "#005E52"
+    syntax-annotation: "#6E4900"
     solid-capsule-fill: "#FFFFFFF5"
     solid-search-capsule-fill: "#ECEEEFF5"
     solid-float-panel-fill: "#FFFFFFF5"
@@ -109,12 +110,13 @@ colors:
     accent-purple: "#B49CFC"
     user-bubble: "#202634"
     diff-added: "#5BC27A"
-    syntax-keyword: "#C792EA"
-    syntax-string: "#98C379"
-    syntax-comment: "#96A0B0"
-    syntax-number: "#E5A164"
-    syntax-type: "#61AFEF"
-    syntax-function: "#56B6C2"
+    diff-removed: "#F27B72"
+    syntax-keyword: "#D4A8F0"
+    syntax-string: "#A3CE84"
+    syntax-comment: "#ABB5C4"
+    syntax-number: "#EEB078"
+    syntax-type: "#7CC0F5"
+    syntax-function: "#6EC7D2"
     syntax-annotation: "#E5C07B"
     solid-capsule-fill: "#242426F0"
     solid-search-capsule-fill: "#363638F0"
@@ -201,7 +203,6 @@ typography:
 | `ZetaFontWeight.MarkdownHeading` | SemiBold | `600` |
 | `ZetaFontWeight.MarkdownLink` | Medium | `500` |
 | `ZetaFontWeight.Strong` | Bold | `700` |
-
 <!-- designsync:end android-typography -->
 
 ## Layout & Spacing
@@ -262,7 +263,6 @@ spacing:
 | `ZetaAlpha.SubtleDark` | `0.06` |
 | `ZetaAlpha.Disabled` | `0.40` |
 | `ZetaAlpha.Backing` | `0.48` |
-
 <!-- designsync:end android-spacing -->
 
 ## Elevation & Depth
@@ -366,7 +366,6 @@ motion:
 | `press-exit` | `folmeSpring` | `0.99` | `0.30s` | `439` | — |
 | `window-land` | `FloatSpringSpec` | `0.84` | `—` | `460` | — |
 | `window-ime` | `FloatSpringSpec` | `0.92` | `—` | `1200` | — |
-
 <!-- designsync:end android-motion -->
 
 ## Stitch ↔ Miuix / Zeta Component Mapping

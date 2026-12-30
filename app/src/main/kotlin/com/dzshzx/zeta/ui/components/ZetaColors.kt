@@ -85,27 +85,36 @@ val Colors.userBubble: Color
 val Colors.diffAdded: Color
     get() = if (isDark) SuccessGreenDark else statusTextColor(StatusTone.Success, this)
 
-/** 代码语法高亮色板（随深浅色主题切换，全槽在 fill8 上满足 WCAG AA ≥ 4.5:1）：关键词、字符串、注释、数字、类型、函数、注解与代码行跳转标亮底色。 */
+/** 文件改动里删除行的字与淡底主色：Miuix 默认 error 在浅色白底/深色卡片及删除淡底上不足 4.5:1，此处单设高对比度红。 */
+val Colors.diffRemoved: Color
+    get() = if (isDark) DiffRemovedDark else DiffRemovedLight
+
+private val DiffRemovedLight = Color(0xFFC5221F)
+private val DiffRemovedDark = Color(0xFFF27B72)
+
+/**
+ * 代码语法高亮色板（随深浅色主题切换，全槽在 fill8 及 Diff 增删行/词级淡底上满足 WCAG AA ≥ 4.5:1）：关键词、字符串、注释、数字、类型、函数、注解与代码行跳转标亮底色。
+ */
 val Colors.syntaxKeyword: Color
-    get() = if (isDark) Color(0xFFC792EA) else Color(0xFF8E24AA)
+    get() = if (isDark) Color(0xFFD4A8F0) else Color(0xFF821E9E)
 
 val Colors.syntaxString: Color
-    get() = if (isDark) Color(0xFF98C379) else Color(0xFF257029)
+    get() = if (isDark) Color(0xFFA3CE84) else Color(0xFF1E6322)
 
 val Colors.syntaxComment: Color
-    get() = if (isDark) Color(0xFF96A0B0) else Color(0xFF59606C)
+    get() = if (isDark) Color(0xFFABB5C4) else Color(0xFF4F5662)
 
 val Colors.syntaxNumber: Color
-    get() = if (isDark) Color(0xFFE5A164) else Color(0xFF9A4A00)
+    get() = if (isDark) Color(0xFFEEB078) else Color(0xFF8C4200)
 
 val Colors.syntaxType: Color
-    get() = if (isDark) Color(0xFF61AFEF) else Color(0xFF0B58B8)
+    get() = if (isDark) Color(0xFF7CC0F5) else Color(0xFF094FA8)
 
 val Colors.syntaxFunction: Color
-    get() = if (isDark) Color(0xFF56B6C2) else Color(0xFF00695C)
+    get() = if (isDark) Color(0xFF6EC7D2) else Color(0xFF005E52)
 
 val Colors.syntaxAnnotation: Color
-    get() = if (isDark) Color(0xFFE5C07B) else Color(0xFF7A5200)
+    get() = if (isDark) Color(0xFFE5C07B) else Color(0xFF6E4900)
 
 val Colors.codeLineHighlight: Color
     get() = tintFill(primary, if (isDark) 0.22f else 0.14f)

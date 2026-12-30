@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -61,13 +60,26 @@ type SyncOptions struct {
 }
 
 type stitchFileResp struct {
-	Success bool `json:"success"`
+	Success bool   `json:"success"`
+	Error   string `json:"error"`
+	Message string `json:"message"`
 	Data    struct {
 		Path    string `json:"path"`
 		Etag    string `json:"etag"`
 		Missing bool   `json:"missing"`
 		Content string `json:"content"`
 	} `json:"data"`
+}
+
+func (r stitchFileResp) errDetail() string {
+	switch {
+	case strings.TrimSpace(r.Error) != "":
+		return strings.TrimSpace(r.Error)
+	case strings.TrimSpace(r.Message) != "":
+		return strings.TrimSpace(r.Message)
+	default:
+		return "success=false"
+	}
 }
 
 type designMDLintReport struct {
@@ -111,6 +123,14 @@ func ResolveProjects(ctx context.Context, root, platform, flagProjects string, g
 	if ids := splitProjectIDs(flagProjects); len(ids) > 0 {
 		return ids, nil
 	}
+	absRoot := root
+	if absRoot != "" {
+		var err error
+		absRoot, err = filepath.Abs(absRoot)
+		if err != nil {
+			return nil, fmt.Errorf("解析仓库绝对路径失败: %w", err)
+		}
+	}
 	var envKey, gitKey, localKey string
 	switch platform {
 	case "android":
@@ -131,21 +151,21 @@ func ResolveProjects(ctx context.Context, root, platform, flagProjects string, g
 		}
 	}
 	if runner != nil {
-		if out, _, err := runner.Run(ctx, "git", "-C", root, "config", "--get", gitKey); err == nil {
+		if out, _, err := runner.Run(ctx, "git", "-C", absRoot, "config", "--get", gitKey); err == nil {
 			if ids := splitProjectIDs(string(out)); len(ids) > 0 {
 				return ids, nil
 			}
 		}
 	}
-	if ids := readLocalAgentsProjects(filepath.Join(root, "AGENTS.local.md"), localKey); len(ids) > 0 {
+	if ids := readLocalAgentsProjects(filepath.Join(absRoot, "AGENTS.local.md"), localKey); len(ids) > 0 {
 		return ids, nil
 	}
 	if runner != nil {
-		if out, _, err := runner.Run(ctx, "git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
+		if out, _, err := runner.Run(ctx, "git", "-C", absRoot, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil {
 			commonDir := strings.TrimSpace(string(out))
 			if commonDir != "" {
 				mainRoot := filepath.Dir(commonDir)
-				if mainRoot != root {
+				if mainRoot != absRoot {
 					if ids := readLocalAgentsProjects(filepath.Join(mainRoot, "AGENTS.local.md"), localKey); len(ids) > 0 {
 						return ids, nil
 					}
@@ -164,11 +184,56 @@ func readLocalAgentsProjects(path, localKey string) []string {
 	if err != nil {
 		return nil
 	}
-	re := regexp.MustCompile(`(?im)^\s*(?:-\s*)?` + regexp.QuoteMeta(localKey) + `\s*:\s*(.+)$`)
-	if m := re.FindSubmatch(raw); m != nil {
-		return splitProjectIDs(string(m[1]))
+	lowerKey := strings.ToLower(localKey)
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimRight(line, "\r")
+		s := strings.TrimLeft(line, " \t")
+		if strings.HasPrefix(s, "- ") || strings.HasPrefix(s, "-\t") ||
+			strings.HasPrefix(s, "* ") || strings.HasPrefix(s, "*\t") {
+			s = strings.TrimLeft(s[1:], " \t")
+		}
+		colon := strings.IndexByte(s, ':')
+		if colon < 0 {
+			continue
+		}
+		key := strings.TrimRight(s[:colon], " \t")
+		switch {
+		case strings.HasPrefix(key, "`") && strings.HasSuffix(key, "`") && len(key) >= 2:
+			key = key[1 : len(key)-1]
+		case strings.HasPrefix(key, "**") && strings.HasSuffix(key, "**") && len(key) >= 4:
+			key = key[2 : len(key)-2]
+		}
+		if strings.ToLower(key) != lowerKey {
+			continue
+		}
+		val := strings.TrimLeft(s[colon+1:], " \t")
+		val = stripInlineComment(val)
+		if ids := splitProjectIDs(val); len(ids) > 0 {
+			return ids
+		}
+		return nil
 	}
 	return nil
+}
+
+func stripInlineComment(val string) string {
+	var inQuote byte
+	for i := 0; i < len(val); i++ {
+		ch := val[i]
+		if inQuote != 0 {
+			if ch == inQuote {
+				inQuote = 0
+			}
+			continue
+		}
+		switch ch {
+		case '`', '"', '\'':
+			inQuote = ch
+		case '#':
+			return strings.TrimRight(val[:i], " \t")
+		}
+	}
+	return strings.TrimRight(val, " \t")
 }
 
 func loadState(path string) (map[string]StateEntry, error) {
@@ -180,8 +245,14 @@ func loadState(path string) (map[string]StateEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	if len(bytes.TrimSpace(raw)) == 0 {
+		return nil, fmt.Errorf("解析状态缓存 %s 失败: 文件为空", path)
+	}
 	if err := json.Unmarshal(raw, &state); err != nil {
 		return nil, fmt.Errorf("解析状态缓存 %s 失败: %w", path, err)
+	}
+	if state == nil {
+		return nil, fmt.Errorf("解析状态缓存 %s 失败: 内容必须为 JSON 对象（不能为 null）", path)
 	}
 	return state, nil
 }
@@ -200,8 +271,16 @@ func saveState(path string, state map[string]StateEntry) error {
 
 // Sync 执行四重门禁：Gate 1（代码-文档零漂移）→ Gate 2（平台红线）→ Gate 3（@google/design.md lint）→ Gate 4（多项目 ETag 与反向漂移守卫）。
 func Sync(ctx context.Context, opts SyncOptions) error {
+	absRoot := opts.Root
+	if absRoot != "" {
+		var err error
+		absRoot, err = filepath.Abs(absRoot)
+		if err != nil {
+			return fmt.Errorf("解析仓库绝对路径失败: %w", err)
+		}
+	}
 	if opts.Runner == nil {
-		opts.Runner = ExecRunner{Dir: opts.Root}
+		opts.Runner = ExecRunner{Dir: absRoot}
 	}
 	if opts.Getenv == nil {
 		opts.Getenv = os.Getenv
@@ -225,10 +304,18 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 	default:
 		return fmt.Errorf("未知平台 %q（仅支持 android 或 windows）", opts.Platform)
 	}
-	docPath := filepath.Join(opts.Root, filepath.FromSlash(relDoc))
+	docPath := filepath.Join(absRoot, filepath.FromSlash(relDoc))
+
+	// 一次性读取规范全文到内存，并写入私有快照文件贯穿 Gate 1-4，杜绝校验与上传间的 TOCTOU。
+	docBytes, err := os.ReadFile(docPath)
+	if err != nil {
+		return err
+	}
+	localContent := string(docBytes)
+	localSHA := sha256Hex(localContent)
 
 	// Gate 1 + Gate 2
-	drifts, err := CheckPlatform(opts.Root, opts.Platform)
+	drifts, err := checkPlatformBytes(absRoot, opts.Platform, localContent)
 	if err != nil {
 		return err
 	}
@@ -240,9 +327,27 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 	}
 	fmt.Fprintf(opts.Stdout, "[gate1+2:%s] ok (0 drift, 0 redline violation)\n", opts.Platform)
 
-	// Gate 3: @google/design.md lint
+	snapFile, err := os.CreateTemp("", "designsync-snapshot-*.md")
+	if err != nil {
+		return fmt.Errorf("创建规范校验快照失败: %w", err)
+	}
+	snapPath := snapFile.Name()
+	defer os.Remove(snapPath)
+	if err := snapFile.Chmod(0o600); err != nil {
+		_ = snapFile.Close()
+		return fmt.Errorf("设置规范校验快照权限失败: %w", err)
+	}
+	if _, err := snapFile.Write(docBytes); err != nil {
+		_ = snapFile.Close()
+		return fmt.Errorf("写入规范校验快照失败: %w", err)
+	}
+	if err := snapFile.Close(); err != nil {
+		return fmt.Errorf("关闭规范校验快照失败: %w", err)
+	}
+
+	// Gate 3: @google/design.md lint（针对不可变快照文件）
 	if !opts.SkipDesignMDLint {
-		stdout, stderr, runErr := opts.Runner.Run(ctx, "npx", "--yes", "@google/design.md", "lint", docPath)
+		stdout, stderr, runErr := opts.Runner.Run(ctx, "npx", "--yes", "@google/design.md", "lint", snapPath)
 		var rep designMDLintReport
 		if jErr := json.Unmarshal(stdout, &rep); jErr != nil {
 			if runErr != nil {
@@ -250,30 +355,30 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 			}
 			return fmt.Errorf("BLOCKED: @google/design.md lint 输出无法解析: %v", jErr)
 		}
-		fmt.Fprintf(opts.Stdout, "[gate3:design.md] errors=%d warnings=%d infos=%d\n", rep.Summary.Errors, rep.Summary.Warnings, rep.Summary.Infos)
+		findingErrors := 0
 		for _, f := range rep.Findings {
-			if f.Severity == "error" || f.Severity == "warning" {
+			if strings.EqualFold(f.Severity, "error") {
+				findingErrors++
+			}
+		}
+		errCount := max(rep.Summary.Errors, findingErrors)
+		fmt.Fprintf(opts.Stdout, "[gate3:design.md] errors=%d warnings=%d infos=%d\n", errCount, rep.Summary.Warnings, rep.Summary.Infos)
+		for _, f := range rep.Findings {
+			if strings.EqualFold(f.Severity, "error") || strings.EqualFold(f.Severity, "warning") {
 				fmt.Fprintf(opts.Stderr, "  [%s] %s: %s\n", f.Severity, f.Path, f.Message)
 			}
 		}
-		if runErr != nil || rep.Summary.Errors > 0 {
-			return fmt.Errorf("BLOCKED: @google/design.md lint 未通过（errors=%d, err=%v）", rep.Summary.Errors, runErr)
+		if runErr != nil || errCount > 0 {
+			return fmt.Errorf("BLOCKED: @google/design.md lint 未通过（errors=%d, err=%v）", errCount, runErr)
 		}
 	}
 
-	projects, err := ResolveProjects(ctx, opts.Root, opts.Platform, opts.Projects, opts.Getenv, opts.Runner)
+	projects, err := ResolveProjects(ctx, absRoot, opts.Platform, opts.Projects, opts.Getenv, opts.Runner)
 	if err != nil {
 		return err
 	}
 
-	localBytes, err := os.ReadFile(docPath)
-	if err != nil {
-		return err
-	}
-	localContent := string(localBytes)
-	localSHA := sha256Hex(localContent)
-
-	statePath := filepath.Join(opts.Root, filepath.FromSlash(StateRelPath))
+	statePath := filepath.Join(absRoot, filepath.FromSlash(StateRelPath))
 	state, err := loadState(statePath)
 	if err != nil {
 		return err
@@ -283,7 +388,7 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 	var firstErr error
 	nowStr := opts.Now().UTC().Format(time.RFC3339)
 
-	// Gate 4: 逐项目拉取、比对基线、阻断反向漂移或带原始 ETag 推送。
+	// Gate 4: 逐项目拉取、比对基线、阻断反向漂移或带原始 ETag 推送快照。
 	for _, pid := range projects {
 		out, stderr, err := opts.Runner.Run(ctx, "stitch", "get", "file", "DESIGN.md", "--allow-missing", "--project", pid, "--json")
 		if err != nil {
@@ -301,13 +406,43 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 			}
 			continue
 		}
+		if !resp.Success {
+			detail := resp.errDetail()
+			fmt.Fprintf(opts.Stderr, "[project:%s] ERROR stitch get 返回失败: %s\n", pid, detail)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("project %s 读取失败: %s", pid, detail)
+			}
+			continue
+		}
+
+		base, hasBase := state[pid]
+		if hasBase && base.Platform != "" && base.Platform != opts.Platform && !opts.OverwriteRemote {
+			fmt.Fprintf(
+				opts.Stderr,
+				"[project:%s] BLOCKED REVERSE-DRIFT (cross-platform conflict: baseline platform=%s current platform=%s baseEtag=%s baseSha=%s)\n",
+				pid, base.Platform, opts.Platform, base.ETag, shortHash(base.SHA256),
+			)
+			fmt.Fprintln(opts.Stderr, "  未改动本地 Git 真源；人工核对后方可加 --overwrite-remote 覆盖远端。")
+			hasReverseDrift = true
+			continue
+		}
 
 		if resp.Data.Missing {
+			if hasBase && !opts.OverwriteRemote {
+				fmt.Fprintf(
+					opts.Stderr,
+					"[project:%s] BLOCKED REVERSE-DRIFT (remote DESIGN.md deleted after baseline platform=%s baseEtag=%s baseSha=%s)\n",
+					pid, base.Platform, base.ETag, shortHash(base.SHA256),
+				)
+				fmt.Fprintln(opts.Stderr, "  未改动本地 Git 真源；人工核对后方可加 --overwrite-remote 重建远端。")
+				hasReverseDrift = true
+				continue
+			}
 			if opts.DryRun {
 				fmt.Fprintf(opts.Stdout, "[project:%s] MISSING -> DRY-RUN CREATE DESIGN.md from %s\n", pid, relDoc)
 				continue
 			}
-			saveOut, saveErrOut, saveErr := opts.Runner.Run(ctx, "stitch", "save", "file", "DESIGN.md", "--file", docPath, "--project", pid, "--json")
+			saveOut, saveErrOut, saveErr := opts.Runner.Run(ctx, "stitch", "save", "file", "DESIGN.md", "--file", snapPath, "--project", pid, "--json")
 			if saveErr != nil {
 				fmt.Fprintf(opts.Stderr, "[project:%s] ERROR 创建失败: %v (%s)\n", pid, saveErr, strings.TrimSpace(string(saveErrOut)))
 				if firstErr == nil {
@@ -315,7 +450,14 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 				}
 				continue
 			}
-			newEtag := parseSavedEtag(saveOut)
+			newEtag, parseErr := parseSaveResp(saveOut)
+			if parseErr != nil {
+				fmt.Fprintf(opts.Stderr, "[project:%s] ERROR 创建响应失败: %v\n", pid, parseErr)
+				if firstErr == nil {
+					firstErr = fmt.Errorf("project %s 创建失败: %w", pid, parseErr)
+				}
+				continue
+			}
 			state[pid] = StateEntry{Platform: opts.Platform, ETag: newEtag, SHA256: localSHA, UpdatedAt: nowStr}
 			stateDirty = true
 			fmt.Fprintf(opts.Stdout, "[project:%s] CREATED (etag=%s sha256=%s)\n", pid, newEtag, localSHA[:12])
@@ -332,8 +474,15 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 			continue
 		}
 
-		base, hasBase := state[pid]
-		safeFF := hasBase && remoteSHA == base.SHA256
+		if strings.TrimSpace(resp.Data.Etag) == "" {
+			fmt.Fprintf(opts.Stderr, "[project:%s] ERROR 远端 DESIGN.md 缺少 ETag，拒绝无乐观锁覆盖\n", pid)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("project %s 远端缺少 ETag，无法安全覆盖", pid)
+			}
+			continue
+		}
+
+		safeFF := hasBase && (base.Platform == "" || base.Platform == opts.Platform) && remoteSHA == base.SHA256
 		if !safeFF && !opts.OverwriteRemote {
 			fmt.Fprintf(
 				opts.Stderr,
@@ -356,7 +505,7 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 		}
 		saveOut, saveErrOut, saveErr := opts.Runner.Run(
 			ctx, "stitch", "save", "file", "DESIGN.md",
-			"--file", docPath,
+			"--file", snapPath,
 			"--etag", resp.Data.Etag,
 			"--project", pid,
 			"--json",
@@ -368,7 +517,14 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 			}
 			continue
 		}
-		newEtag := parseSavedEtag(saveOut)
+		newEtag, parseErr := parseSaveResp(saveOut)
+		if parseErr != nil {
+			fmt.Fprintf(opts.Stderr, "[project:%s] ERROR 推送响应失败: %v\n", pid, parseErr)
+			if firstErr == nil {
+				firstErr = fmt.Errorf("project %s 推送失败: %w", pid, parseErr)
+			}
+			continue
+		}
 		if newEtag == "" {
 			newEtag = resp.Data.Etag
 		}
@@ -388,12 +544,15 @@ func Sync(ctx context.Context, opts SyncOptions) error {
 	return firstErr
 }
 
-func parseSavedEtag(raw []byte) string {
+func parseSaveResp(raw []byte) (string, error) {
 	var resp stitchFileResp
-	if err := json.Unmarshal(raw, &resp); err == nil {
-		return resp.Data.Etag
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return "", fmt.Errorf("stitch save 响应无法解析: %w", err)
 	}
-	return ""
+	if !resp.Success {
+		return "", fmt.Errorf("stitch save 返回失败: %s", resp.errDetail())
+	}
+	return resp.Data.Etag, nil
 }
 
 func shortHash(s string) string {

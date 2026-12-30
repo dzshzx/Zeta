@@ -54,6 +54,7 @@ var requiredAndroidColorOrder = []string{
 	"accent-purple",
 	"user-bubble",
 	"diff-added",
+	"diff-removed",
 	"syntax-keyword",
 	"syntax-string",
 	"syntax-comment",
@@ -366,7 +367,21 @@ func extractCompanionBody(classBody []ktTok) []ktTok {
 	return nil
 }
 
-// extractDimContainer 支持 `object X { val A = 4.dp }` 与 `value class X { companion object { val A = X(4.dp) } }`。
+func isKtDeclStart(t ktTok) bool {
+	if t.kind == ktOther && t.text == ";" {
+		return true
+	}
+	if t.kind != ktIdent {
+		return false
+	}
+	switch t.text {
+	case "val", "var", "const", "fun", "private", "internal", "protected", "public", "override", "class", "object", "enum":
+		return true
+	}
+	return false
+}
+
+// extractDimContainer 支持 `object X { val A[: Dp] = 4.dp }` 与 `value class X { companion object { val A[: X] = X(4.dp) } }`。
 func extractDimContainer(path, rel, name, kind string) ([]DimToken, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -391,33 +406,79 @@ func extractDimContainer(path, rel, name, kind string) ([]DimToken, error) {
 	}
 
 	var out []DimToken
-	for i := 0; i+5 < len(body); i++ {
-		if body[i].text != "val" || body[i+1].kind != ktIdent || body[i+2].kind != ktAssign {
+	depth := 0
+	for i := 0; i < len(body); i++ {
+		switch body[i].kind {
+		case ktLBrace, ktLParen:
+			depth++
+			continue
+		case ktRBrace, ktRParen:
+			if depth > 0 {
+				depth--
+			}
 			continue
 		}
-		// 形式 1: val X = 4.dp
-		if body[i+3].kind == ktNumber && body[i+4].kind == ktDot && body[i+5].text == "dp" {
-			out = append(out, DimToken{
-				Name:  body[i+1].text,
-				Value: cleanKtNumber(body[i+3].text),
-				Unit:  "dp",
-				File:  rel,
-				Line:  body[i+1].line,
-			})
+		if depth != 0 || body[i].kind != ktIdent || body[i].text != "val" {
 			continue
 		}
-		// 形式 2: val X = Name(4.dp)
-		if i+8 < len(body) && body[i+3].kind == ktIdent && body[i+3].text == name &&
-			body[i+4].kind == ktLParen && body[i+5].kind == ktNumber &&
-			body[i+6].kind == ktDot && body[i+7].text == "dp" && body[i+8].kind == ktRParen {
+		if i+1 >= len(body) || body[i+1].kind != ktIdent {
+			return nil, fmt.Errorf("%s:%d: %s 中 val 缺少名称", rel, body[i].line, name)
+		}
+		propName := body[i+1].text
+		propLine := body[i+1].line
+		j := i + 2
+		// 跳过可选显式类型注解（如 `: Dp` 或 `: ZetaStroke`）。
+		if j < len(body) && body[j].kind == ktColon {
+			j++
+			for j < len(body) && body[j].kind != ktAssign && !isKtDeclStart(body[j]) {
+				j++
+			}
+		}
+		if j >= len(body) || body[j].kind != ktAssign {
+			return nil, fmt.Errorf("%s:%d: %s.%s 缺少 '=' 初始化表达式", rel, propLine, name, propName)
+		}
+		rhsStart := j + 1
+		rhsEnd := rhsStart
+		rDepth := 0
+		for rhsEnd < len(body) {
+			tok := body[rhsEnd]
+			if rDepth == 0 && isKtDeclStart(tok) {
+				break
+			}
+			switch tok.kind {
+			case ktLBrace, ktLParen:
+				rDepth++
+			case ktRBrace, ktRParen:
+				if rDepth > 0 {
+					rDepth--
+				}
+			}
+			rhsEnd++
+		}
+		rhs := body[rhsStart:rhsEnd]
+		switch {
+		case len(rhs) == 3 && rhs[0].kind == ktNumber && rhs[1].kind == ktDot && rhs[2].text == "dp":
 			out = append(out, DimToken{
-				Name:  body[i+1].text,
-				Value: cleanKtNumber(body[i+5].text),
+				Name:  propName,
+				Value: cleanKtNumber(rhs[0].text),
 				Unit:  "dp",
 				File:  rel,
-				Line:  body[i+1].line,
+				Line:  propLine,
 			})
+		case len(rhs) == 6 && rhs[0].kind == ktIdent && rhs[0].text == name &&
+			rhs[1].kind == ktLParen && rhs[2].kind == ktNumber &&
+			rhs[3].kind == ktDot && rhs[4].text == "dp" && rhs[5].kind == ktRParen:
+			out = append(out, DimToken{
+				Name:  propName,
+				Value: cleanKtNumber(rhs[2].text),
+				Unit:  "dp",
+				File:  rel,
+				Line:  propLine,
+			})
+		default:
+			return nil, fmt.Errorf("%s:%d: %s.%s 不支持的 dp 表达式", rel, propLine, name, propName)
 		}
+		i = rhsEnd - 1
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s: %s 未提取到任何 dp 令牌", rel, name)
@@ -441,16 +502,65 @@ func extractAlphaObject(path, rel string) ([]FloatToken, error) {
 		return nil, fmt.Errorf("%s: 未找到 object ZetaAlpha", rel)
 	}
 	var out []FloatToken
-	for i := 0; i+4 < len(body); i++ {
-		if body[i].text == "const" && body[i+1].text == "val" &&
-			body[i+2].kind == ktIdent && body[i+3].kind == ktAssign && body[i+4].kind == ktNumber {
-			out = append(out, FloatToken{
-				Name:  body[i+2].text,
-				Value: cleanKtNumber(body[i+4].text),
-				File:  rel,
-				Line:  body[i+2].line,
-			})
+	depth := 0
+	for i := 0; i < len(body); i++ {
+		switch body[i].kind {
+		case ktLBrace, ktLParen:
+			depth++
+			continue
+		case ktRBrace, ktRParen:
+			if depth > 0 {
+				depth--
+			}
+			continue
 		}
+		if depth != 0 || body[i].kind != ktIdent || body[i].text != "val" {
+			continue
+		}
+		if i+1 >= len(body) || body[i+1].kind != ktIdent {
+			return nil, fmt.Errorf("%s:%d: ZetaAlpha 中 val 缺少名称", rel, body[i].line)
+		}
+		propName := body[i+1].text
+		propLine := body[i+1].line
+		j := i + 2
+		if j < len(body) && body[j].kind == ktColon {
+			j++
+			for j < len(body) && body[j].kind != ktAssign && !isKtDeclStart(body[j]) {
+				j++
+			}
+		}
+		if j >= len(body) || body[j].kind != ktAssign {
+			return nil, fmt.Errorf("%s:%d: ZetaAlpha.%s 缺少 '=' 初始化表达式", rel, propLine, propName)
+		}
+		rhsStart := j + 1
+		rhsEnd := rhsStart
+		rDepth := 0
+		for rhsEnd < len(body) {
+			tok := body[rhsEnd]
+			if rDepth == 0 && isKtDeclStart(tok) {
+				break
+			}
+			switch tok.kind {
+			case ktLBrace, ktLParen:
+				rDepth++
+			case ktRBrace, ktRParen:
+				if rDepth > 0 {
+					rDepth--
+				}
+			}
+			rhsEnd++
+		}
+		rhs := body[rhsStart:rhsEnd]
+		if len(rhs) != 1 || rhs[0].kind != ktNumber {
+			return nil, fmt.Errorf("%s:%d: ZetaAlpha.%s 不支持的常量表达式", rel, propLine, propName)
+		}
+		out = append(out, FloatToken{
+			Name:  propName,
+			Value: cleanKtNumber(rhs[0].text),
+			File:  rel,
+			Line:  propLine,
+		})
+		i = rhsEnd - 1
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("%s: ZetaAlpha 未提取到任何常量", rel)
@@ -605,6 +715,77 @@ func extractTypeRoles(path, rel string, weights map[string]int) ([]TypeRole, err
 	return out, nil
 }
 
+type ktMotionCall struct {
+	callee    string
+	posArgs   [][]ktTok
+	namedArgs map[string][]ktTok
+	line      int
+}
+
+func parseKtCallArgs(toks []ktTok, openParenIdx int) (posArgs [][]ktTok, namedArgs map[string][]ktTok, closeIdx int, ok bool) {
+	namedArgs = map[string][]ktTok{}
+	depth := 0
+	argStart := openParenIdx + 1
+	flush := func(end int) {
+		seg := toks[argStart:end]
+		if len(seg) == 0 {
+			return
+		}
+		if len(seg) >= 3 && seg[0].kind == ktIdent && seg[1].kind == ktAssign {
+			namedArgs[seg[0].text] = seg[2:]
+			return
+		}
+		posArgs = append(posArgs, seg)
+	}
+	for k := openParenIdx; k < len(toks); k++ {
+		switch toks[k].kind {
+		case ktLParen:
+			depth++
+		case ktRParen:
+			depth--
+			if depth == 0 {
+				flush(k)
+				return posArgs, namedArgs, k, true
+			}
+		case ktComma:
+			if depth == 1 {
+				flush(k)
+				argStart = k + 1
+			}
+		}
+	}
+	return nil, nil, -1, false
+}
+
+func resolveMotionArg(toks []ktTok, consts map[string]string) (string, error) {
+	if len(toks) != 1 {
+		return "", fmt.Errorf("不支持的动效参数表达式（token 数=%d）", len(toks))
+	}
+	t := toks[0]
+	switch t.kind {
+	case ktNumber:
+		return cleanKtNumber(t.text), nil
+	case ktIdent:
+		v, ok := consts[t.text]
+		if !ok {
+			return "", fmt.Errorf("引用了未定义或非常量的动效标识 %q", t.text)
+		}
+		return v, nil
+	default:
+		return "", fmt.Errorf("不支持的动效参数 %q", t.text)
+	}
+}
+
+func pickCallArg(call ktMotionCall, name string, posIdx int) ([]ktTok, bool) {
+	if v, ok := call.namedArgs[name]; ok {
+		return v, true
+	}
+	if posIdx >= 0 && posIdx < len(call.posArgs) {
+		return call.posArgs[posIdx], true
+	}
+	return nil, false
+}
+
 func extractMotion(path, rel string) ([]MotionSpring, int, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -615,152 +796,228 @@ func extractMotion(path, rel string) ([]MotionSpring, int, error) {
 		return nil, 0, fmt.Errorf("%s: 未找到 object ZetaMotion", rel)
 	}
 	consts := map[string]string{}
-	constLines := map[string]int{}
-	for i := 0; i+4 < len(body); i++ {
-		if body[i].text == "const" && body[i+1].text == "val" &&
-			body[i+2].kind == ktIdent && body[i+3].kind == ktAssign && body[i+4].kind == ktNumber {
-			consts[body[i+2].text] = cleanKtNumber(body[i+4].text)
-			constLines[body[i+2].text] = body[i+2].line
-		}
-	}
-	parseInlineArgs := func(valName, callName string) (map[string]string, int) {
-		for i := 0; i+4 < len(body); i++ {
-			if body[i].text != "val" || body[i+1].text != valName {
-				continue
+	calls := map[string]ktMotionCall{}
+
+	depth := 0
+	for i := 0; i < len(body); i++ {
+		switch body[i].kind {
+		case ktLBrace, ktLParen:
+			depth++
+			continue
+		case ktRBrace, ktRParen:
+			if depth > 0 {
+				depth--
 			}
-			line := body[i+1].line
-			for j := i + 2; j < len(body); j++ {
-				if body[j].text == callName && j+1 < len(body) && body[j+1].kind == ktLParen {
-					args := map[string]string{}
-					depth := 0
-					for k := j + 1; k < len(body); k++ {
-						if body[k].kind == ktLParen {
-							depth++
-						} else if body[k].kind == ktRParen {
-							depth--
-							if depth == 0 {
-								return args, line
-							}
-						} else if depth == 1 && body[k].kind == ktIdent && k+2 < len(body) &&
-							body[k+1].kind == ktAssign && body[k+2].kind == ktNumber {
-							args[body[k].text] = cleanKtNumber(body[k+2].text)
-						}
+			continue
+		}
+		if depth != 0 || body[i].kind != ktIdent {
+			continue
+		}
+		isConst := false
+		if body[i].text == "const" && i+1 < len(body) && body[i+1].text == "val" {
+			isConst = true
+			i++
+		}
+		if body[i].text != "val" && body[i].text != "fun" {
+			continue
+		}
+		isFun := body[i].text == "fun"
+		j := i + 1
+		// 跳过 fun 可选泛型参数 `<T>`。
+		if isFun && j < len(body) && body[j].kind == ktOther && body[j].text == "<" {
+			gDepth := 0
+			for j < len(body) {
+				if body[j].text == "<" {
+					gDepth++
+				} else if body[j].text == ">" {
+					gDepth--
+					if gDepth == 0 {
+						j++
+						break
 					}
 				}
+				j++
 			}
 		}
-		return nil, 0
+		if j >= len(body) || body[j].kind != ktIdent {
+			continue
+		}
+		defName := body[j].text
+		defLine := body[j].line
+		j++
+		// 扫描至顶级 `=`（自动跳过 fun 参数列表里的默认参数 `=` 与泛型返回类型）。
+		pDepth, bDepth := 0, 0
+		for j < len(body) {
+			tok := body[j]
+			if pDepth == 0 && bDepth == 0 {
+				if tok.kind == ktAssign {
+					break
+				}
+				if isKtDeclStart(tok) {
+					j = len(body)
+					break
+				}
+			}
+			switch tok.kind {
+			case ktLParen:
+				pDepth++
+			case ktRParen:
+				if pDepth > 0 {
+					pDepth--
+				}
+			case ktLBrace:
+				bDepth++
+			case ktRBrace:
+				if bDepth > 0 {
+					bDepth--
+				}
+			}
+			j++
+		}
+		if j+1 >= len(body) || body[j].kind != ktAssign {
+			continue
+		}
+		rhs := j + 1
+		if isConst {
+			if body[rhs].kind == ktNumber {
+				consts[defName] = cleanKtNumber(body[rhs].text)
+			}
+			i = rhs
+			continue
+		}
+		if body[rhs].kind == ktIdent && rhs+1 < len(body) && body[rhs+1].kind == ktLParen {
+			posArgs, namedArgs, closeIdx, ok := parseKtCallArgs(body, rhs+1)
+			if ok {
+				calls[defName] = ktMotionCall{
+					callee:    body[rhs].text,
+					posArgs:   posArgs,
+					namedArgs: namedArgs,
+					line:      defLine,
+				}
+				i = closeIdx
+				continue
+			}
+		}
 	}
 
-	tweenMs, err := strconv.Atoi(consts["EffectsFastMs"])
+	resolveFolme := func(role, defName string) (damping, response string, line int, err error) {
+		c, ok := calls[defName]
+		if !ok || c.callee != "folmeSpring" {
+			return "", "", 0, fmt.Errorf("%s: 动效 %s 缺少有效的 %s = folmeSpring(...) 定义", rel, role, defName)
+		}
+		dToks, ok := pickCallArg(c, "damping", 0)
+		if !ok {
+			return "", "", 0, fmt.Errorf("%s:%d: %s 缺少 damping 参数", rel, c.line, defName)
+		}
+		rToks, ok := pickCallArg(c, "response", 1)
+		if !ok {
+			return "", "", 0, fmt.Errorf("%s:%d: %s 缺少 response 参数", rel, c.line, defName)
+		}
+		damping, err = resolveMotionArg(dToks, consts)
+		if err != nil {
+			return "", "", 0, fmt.Errorf("%s:%d: %s damping 解析失败: %w", rel, c.line, defName, err)
+		}
+		response, err = resolveMotionArg(rToks, consts)
+		if err != nil {
+			return "", "", 0, fmt.Errorf("%s:%d: %s response 解析失败: %w", rel, c.line, defName, err)
+		}
+		return damping, response, c.line, nil
+	}
+	resolveWindow := func(role, defName string) (damping, stiffness string, line int, err error) {
+		c, ok := calls[defName]
+		if !ok || c.callee != "FloatSpringSpec" {
+			return "", "", 0, fmt.Errorf("%s: 动效 %s 缺少有效的 %s = FloatSpringSpec(...) 定义", rel, role, defName)
+		}
+		dToks, ok := pickCallArg(c, "dampingRatio", 0)
+		if !ok {
+			return "", "", 0, fmt.Errorf("%s:%d: %s 缺少 dampingRatio 参数", rel, c.line, defName)
+		}
+		sToks, ok := pickCallArg(c, "stiffness", 1)
+		if !ok {
+			return "", "", 0, fmt.Errorf("%s:%d: %s 缺少 stiffness 参数", rel, c.line, defName)
+		}
+		damping, err = resolveMotionArg(dToks, consts)
+		if err != nil {
+			return "", "", 0, fmt.Errorf("%s:%d: %s dampingRatio 解析失败: %w", rel, c.line, defName, err)
+		}
+		stiffness, err = resolveMotionArg(sToks, consts)
+		if err != nil {
+			return "", "", 0, fmt.Errorf("%s:%d: %s stiffness 解析失败: %w", rel, c.line, defName, err)
+		}
+		return damping, stiffness, c.line, nil
+	}
+
+	tweenCall, ok := calls["effectsTweenFast"]
+	if !ok || tweenCall.callee != "tween" {
+		return nil, 0, fmt.Errorf("%s: 缺少有效的 effectsTweenFast = tween(...) 定义", rel)
+	}
+	tweenToks, ok := pickCallArg(tweenCall, "durationMillis", 0)
+	if !ok {
+		return nil, 0, fmt.Errorf("%s:%d: effectsTweenFast 缺少 durationMillis 参数", rel, tweenCall.line)
+	}
+	tweenStr, err := resolveMotionArg(tweenToks, consts)
+	if err != nil {
+		return nil, 0, fmt.Errorf("%s:%d: effectsTweenFast 时长解析失败: %w", rel, tweenCall.line, err)
+	}
+	tweenMs, err := strconv.Atoi(tweenStr)
 	if err != nil || tweenMs <= 0 {
-		return nil, 0, fmt.Errorf("%s: EffectsFastMs 解析失败 (%q)", rel, consts["EffectsFastMs"])
+		return nil, 0, fmt.Errorf("%s:%d: effectsTweenFast 时长非正整数 (%q)", rel, tweenCall.line, tweenStr)
 	}
-	pressEnter, peLine := parseInlineArgs("PressEnter", "folmeSpring")
-	pressExit, pxLine := parseInlineArgs("PressExit", "folmeSpring")
-	winLand, wlLine := parseInlineArgs("WindowLandSpring", "FloatSpringSpec")
-	winIme, wiLine := parseInlineArgs("WindowImeSpring", "FloatSpringSpec")
 
-	springs := []MotionSpring{
-		{
-			Name:       "effects-fast",
-			Kind:       "folme",
-			Damping:    consts["EffectsFastDamping"],
-			Response:   consts["EffectsFastResponse"],
-			TweenMs:    tweenMs,
-			TimingFunc: "cubic-bezier(0.4, 0, 0.2, 1)",
-			File:       rel,
-			Line:       constLines["EffectsFastResponse"],
-		},
-		{
-			Name:       "effects-standard",
-			Kind:       "folme",
-			Damping:    consts["EffectsStandardDamping"],
-			Response:   consts["EffectsStandardResponse"],
-			TimingFunc: "cubic-bezier(0.4, 0, 0.2, 1)",
-			File:       rel,
-			Line:       constLines["EffectsStandardResponse"],
-		},
-		{
-			Name:       "spatial-snappy",
-			Kind:       "folme",
-			Damping:    consts["SpatialSnappyDamping"],
-			Response:   consts["SpatialSnappyResponse"],
-			TimingFunc: "cubic-bezier(0.2, 0, 0, 1)",
-			File:       rel,
-			Line:       constLines["SpatialSnappyResponse"],
-		},
-		{
-			Name:       "spatial-standard",
-			Kind:       "folme",
-			Damping:    consts["SpatialStandardDamping"],
-			Response:   consts["SpatialStandardResponse"],
-			TimingFunc: "cubic-bezier(0.2, 0, 0, 1)",
-			File:       rel,
-			Line:       constLines["SpatialStandardResponse"],
-		},
-		{
-			Name:       "spatial-standard-exit",
-			Kind:       "folme",
-			Damping:    consts["SpatialStandardDamping"],
-			Response:   consts["SpatialStandardExitResponse"],
-			TimingFunc: "cubic-bezier(0.3, 0, 1, 1)",
-			File:       rel,
-			Line:       constLines["SpatialStandardExitResponse"],
-		},
-		{
-			Name:       "press-enter",
-			Kind:       "folme",
-			Damping:    pressEnter["damping"],
-			Response:   pressEnter["response"],
-			TimingFunc: "cubic-bezier(0.2, 0, 0, 1)",
-			File:       rel,
-			Line:       peLine,
-		},
-		{
-			Name:       "press-exit",
-			Kind:       "folme",
-			Damping:    pressExit["damping"],
-			Response:   pressExit["response"],
-			TimingFunc: "cubic-bezier(0.2, 0, 0, 1)",
-			File:       rel,
-			Line:       pxLine,
-		},
-		{
-			Name:         "window-land",
-			Kind:         "window",
-			Damping:      winLand["dampingRatio"],
-			Stiffness:    winLand["stiffness"],
-			TimingFunc:   "cubic-bezier(0.2, 0, 0, 1)",
-			DurationNote: "320ms",
-			File:         rel,
-			Line:         wlLine,
-		},
-		{
-			Name:         "window-ime",
-			Kind:         "window",
-			Damping:      winIme["dampingRatio"],
-			Stiffness:    winIme["stiffness"],
-			TimingFunc:   "cubic-bezier(0.2, 0, 0, 1)",
-			DurationNote: "200ms",
-			File:         rel,
-			Line:         wiLine,
-		},
+	specs := []struct {
+		name    string
+		defName string
+		kind    string
+		timing  string
+		tweenMs int
+		durNote string
+	}{
+		{"effects-fast", "EffectsFast", "folme", "cubic-bezier(0.4, 0, 0.2, 1)", tweenMs, ""},
+		{"effects-standard", "EffectsStandard", "folme", "cubic-bezier(0.4, 0, 0.2, 1)", 0, ""},
+		{"spatial-snappy", "SpatialSnappy", "folme", "cubic-bezier(0.2, 0, 0, 1)", 0, ""},
+		{"spatial-standard", "SpatialStandard", "folme", "cubic-bezier(0.2, 0, 0, 1)", 0, ""},
+		{"spatial-standard-exit", "spatialStandardExit", "folme", "cubic-bezier(0.3, 0, 1, 1)", 0, ""},
+		{"press-enter", "PressEnter", "folme", "cubic-bezier(0.2, 0, 0, 1)", 0, ""},
+		{"press-exit", "PressExit", "folme", "cubic-bezier(0.2, 0, 0, 1)", 0, ""},
+		{"window-land", "WindowLandSpring", "window", "cubic-bezier(0.2, 0, 0, 1)", 0, "320ms"},
+		{"window-ime", "WindowImeSpring", "window", "cubic-bezier(0.2, 0, 0, 1)", 0, "200ms"},
 	}
-	for _, s := range springs {
-		if s.Damping == "" || (s.Kind == "folme" && s.Response == "") || (s.Kind == "window" && s.Stiffness == "") {
-			return nil, 0, fmt.Errorf("%s: 动效 %s 缺少参数 (damping=%q response=%q stiffness=%q)", rel, s.Name, s.Damping, s.Response, s.Stiffness)
+	springs := make([]MotionSpring, 0, len(specs))
+	for _, sp := range specs {
+		if sp.kind == "folme" {
+			d, r, ln, err := resolveFolme(sp.name, sp.defName)
+			if err != nil {
+				return nil, 0, err
+			}
+			springs = append(springs, MotionSpring{
+				Name:       sp.name,
+				Kind:       "folme",
+				Damping:    d,
+				Response:   r,
+				TweenMs:    sp.tweenMs,
+				TimingFunc: sp.timing,
+				File:       rel,
+				Line:       ln,
+			})
+		} else {
+			d, st, ln, err := resolveWindow(sp.name, sp.defName)
+			if err != nil {
+				return nil, 0, err
+			}
+			springs = append(springs, MotionSpring{
+				Name:         sp.name,
+				Kind:         "window",
+				Damping:      d,
+				Stiffness:    st,
+				TimingFunc:   sp.timing,
+				DurationNote: sp.durNote,
+				File:         rel,
+				Line:         ln,
+			})
 		}
 	}
 	return springs, tweenMs, nil
 }
-
-var (
-	rePrivateColor = regexp.MustCompile(`(?m)^private\s+val\s+(\w+)\s*=\s*Color\((0x[0-9A-Fa-f]{8})\)`)
-	reColorsProp   = regexp.MustCompile(`(?m)^val\s+Colors\.(\w+)\s*:\s*Color\s*\n\s*get\(\)\s*=\s*(.+)$`)
-	reIfDarkExpr   = regexp.MustCompile(`^if\s*\(isDark\)\s+(.+?)\s+else\s+(.+)$`)
-	reColorHexCall = regexp.MustCompile(`^Color\((0x[0-9A-Fa-f]{8})\)$`)
-)
 
 func argbHexToCSS(kotlinHex string) string {
 	h := strings.TrimPrefix(strings.TrimPrefix(kotlinHex, "0x"), "0X")
@@ -774,27 +1031,349 @@ func argbHexToCSS(kotlinHex string) string {
 	return "#" + rgb + aa
 }
 
-func resolveColorExpr(expr string, priv map[string]string, statusSuccessLight string) string {
-	expr = strings.TrimSpace(expr)
-	switch expr {
-	case "Color.Black":
-		return "#000000"
-	case "Color.White":
-		return "#FFFFFF"
-	case "statusTextColor(StatusTone.Success, this)":
-		return statusSuccessLight
+func parseKtArgbHex(lit string) (string, error) {
+	if !strings.HasPrefix(lit, "0x") && !strings.HasPrefix(lit, "0X") {
+		return "", fmt.Errorf("非 0x 十六进制字面量 %q", lit)
 	}
-	if m := reColorHexCall.FindStringSubmatch(expr); m != nil {
-		return argbHexToCSS(m[1])
+	h := lit[2:]
+	if len(h) != 8 {
+		return "", fmt.Errorf("Color 字面量必须为 8 位 ARGB 十六进制 (%q)", lit)
 	}
-	if hex, ok := priv[expr]; ok {
-		return hex
+	for i := 0; i < len(h); i++ {
+		if !isHexByte(h[i]) {
+			return "", fmt.Errorf("Color 字面量含非法十六进制字符 (%q)", lit)
+		}
 	}
-	return ""
+	return argbHexToCSS(lit), nil
 }
 
-func lineOf(src string, offset int) int {
-	return strings.Count(src[:offset], "\n") + 1
+func extractKtPrivateColors(toks []ktTok) map[string]string {
+	priv := map[string]string{}
+	depth := 0
+	for i := 0; i < len(toks); i++ {
+		switch toks[i].kind {
+		case ktLBrace, ktLParen:
+			depth++
+			continue
+		case ktRBrace, ktRParen:
+			if depth > 0 {
+				depth--
+			}
+			continue
+		}
+		if depth != 0 || toks[i].kind != ktIdent || toks[i].text != "private" {
+			continue
+		}
+		if i+2 >= len(toks) || toks[i+1].text != "val" || toks[i+2].kind != ktIdent {
+			continue
+		}
+		name := toks[i+2].text
+		j := i + 3
+		if j < len(toks) && toks[j].kind == ktColon {
+			j++
+			for j < len(toks) && toks[j].kind != ktAssign && !isKtDeclStart(toks[j]) {
+				j++
+			}
+		}
+		if j+4 < len(toks) && toks[j].kind == ktAssign &&
+			toks[j+1].text == "Color" && toks[j+2].kind == ktLParen &&
+			toks[j+3].kind == ktNumber && toks[j+4].kind == ktRParen {
+			if css, err := parseKtArgbHex(toks[j+3].text); err == nil {
+				priv[name] = css
+			}
+			i = j + 4
+		}
+	}
+	return priv
+}
+
+type ktColorProp struct {
+	expr []ktTok
+	line int
+}
+
+func extractKtColorsProps(toks []ktTok) map[string]ktColorProp {
+	props := map[string]ktColorProp{}
+	depth := 0
+	for i := 0; i < len(toks); i++ {
+		switch toks[i].kind {
+		case ktLBrace, ktLParen:
+			depth++
+			continue
+		case ktRBrace, ktRParen:
+			if depth > 0 {
+				depth--
+			}
+			continue
+		}
+		if depth != 0 || toks[i].kind != ktIdent || toks[i].text != "val" {
+			continue
+		}
+		// 匹配 `val Colors.<name>: Color get() = <expr>`
+		if i+10 >= len(toks) ||
+			toks[i+1].text != "Colors" || toks[i+2].kind != ktDot || toks[i+3].kind != ktIdent ||
+			toks[i+4].kind != ktColon || toks[i+5].text != "Color" ||
+			toks[i+6].text != "get" || toks[i+7].kind != ktLParen || toks[i+8].kind != ktRParen ||
+			toks[i+9].kind != ktAssign {
+			continue
+		}
+		propKey := kebab(toks[i+3].text)
+		propLine := toks[i+3].line
+		rhsStart := i + 10
+		rhsEnd := rhsStart
+		rDepth := 0
+		for rhsEnd < len(toks) {
+			tok := toks[rhsEnd]
+			if rDepth == 0 && isKtDeclStart(tok) {
+				break
+			}
+			switch tok.kind {
+			case ktLBrace, ktLParen:
+				rDepth++
+			case ktRBrace, ktRParen:
+				if rDepth > 0 {
+					rDepth--
+				}
+			}
+			rhsEnd++
+		}
+		props[propKey] = ktColorProp{expr: toks[rhsStart:rhsEnd], line: propLine}
+		i = rhsEnd - 1
+	}
+	return props
+}
+
+type ktWhenBranch struct {
+	expr []ktTok
+	line int
+}
+
+func extractStatusWhenBranches(toks []ktTok, funcName string) (map[string]ktWhenBranch, int, error) {
+	// 查找顶级 `fun <funcName>(tone: StatusTone, colors: Colors): Color = when (tone) { ... }`
+	depth := 0
+	var whenBody []ktTok
+	fnLine := 0
+	for i := 0; i+1 < len(toks); i++ {
+		switch toks[i].kind {
+		case ktLBrace, ktLParen:
+			depth++
+			continue
+		case ktRBrace, ktRParen:
+			if depth > 0 {
+				depth--
+			}
+			continue
+		}
+		if depth != 0 || toks[i].text != "fun" || toks[i+1].text != funcName {
+			continue
+		}
+		fnLine = toks[i+1].line
+		j := i + 2
+		pDepth := 0
+		for j < len(toks) {
+			if toks[j].kind == ktLParen {
+				pDepth++
+			} else if toks[j].kind == ktRParen {
+				pDepth--
+			} else if pDepth == 0 && toks[j].kind == ktAssign {
+				break
+			} else if pDepth == 0 && isKtDeclStart(toks[j]) {
+				j = len(toks)
+				break
+			}
+			j++
+		}
+		if j+5 < len(toks) && toks[j].kind == ktAssign && toks[j+1].text == "when" && toks[j+2].kind == ktLParen {
+			for k := j + 3; k < len(toks); k++ {
+				if toks[k].kind == ktLBrace {
+					whenBody = matchBraceBody(toks, k)
+					break
+				}
+			}
+			if whenBody != nil {
+				break
+			}
+		}
+	}
+	if whenBody == nil {
+		return nil, 0, fmt.Errorf("未找到 %s 的 when 分支", funcName)
+	}
+
+	// 找到所有顶级 `->` 并回溯条件边界以精确切分每个分支。
+	type arrowInfo struct {
+		condStart int
+		arrowIdx  int
+		tones     []string
+	}
+	var arrows []arrowInfo
+	wDepth := 0
+	for i := 0; i+1 < len(whenBody); i++ {
+		switch whenBody[i].kind {
+		case ktLBrace, ktLParen:
+			wDepth++
+			continue
+		case ktRBrace, ktRParen:
+			if wDepth > 0 {
+				wDepth--
+			}
+			continue
+		}
+		if wDepth != 0 || whenBody[i].kind != ktOther || whenBody[i].text != "-" ||
+			whenBody[i+1].kind != ktOther || whenBody[i+1].text != ">" {
+			continue
+		}
+		// 回溯解析逗号分隔的 `StatusTone.<Name>` 或 `else`。
+		condEnd := i
+		pos := condEnd
+		var tones []string
+		for pos > 0 {
+			if pos >= 1 && whenBody[pos-1].text == "else" {
+				pos--
+				tones = append(tones, "else")
+				break
+			}
+			if pos >= 3 && whenBody[pos-3].text == "StatusTone" &&
+				whenBody[pos-2].kind == ktDot && whenBody[pos-1].kind == ktIdent {
+				tones = append(tones, whenBody[pos-1].text)
+				pos -= 3
+				if pos > 0 && whenBody[pos-1].kind == ktComma {
+					pos--
+					continue
+				}
+				break
+			}
+			break
+		}
+		if len(tones) == 0 {
+			return nil, 0, fmt.Errorf("%s:%d: 无法识别的 when 条件", funcName, whenBody[i].line)
+		}
+		arrows = append(arrows, arrowInfo{condStart: pos, arrowIdx: i, tones: tones})
+		i++
+	}
+
+	branches := map[string]ktWhenBranch{}
+	for idx, ar := range arrows {
+		rhsStart := ar.arrowIdx + 2
+		rhsEnd := len(whenBody)
+		if idx+1 < len(arrows) {
+			rhsEnd = arrows[idx+1].condStart
+		}
+		expr := whenBody[rhsStart:rhsEnd]
+		ln := whenBody[ar.arrowIdx].line
+		for _, tone := range ar.tones {
+			branches[tone] = ktWhenBranch{expr: expr, line: ln}
+		}
+	}
+	return branches, fnLine, nil
+}
+
+type ktColorEnv struct {
+	priv              map[string]string
+	colorsSuccess     *ColorPair
+	statusTextSuccess *ColorPair
+}
+
+func evalKtColorPair(toks []ktTok, env ktColorEnv) (light, dark string, err error) {
+	if len(toks) >= 5 && toks[0].text == "if" && toks[1].kind == ktLParen {
+		// 支持 `if (isDark) A else B` 与 `if (colors.isDark) A else B`。
+		pDepth := 0
+		closeParen := -1
+		for i := 1; i < len(toks); i++ {
+			if toks[i].kind == ktLParen {
+				pDepth++
+			} else if toks[i].kind == ktRParen {
+				pDepth--
+				if pDepth == 0 {
+					closeParen = i
+					break
+				}
+			}
+		}
+		if closeParen > 2 {
+			cond := toks[2:closeParen]
+			isDarkCond := (len(cond) == 1 && cond[0].text == "isDark") ||
+				(len(cond) == 3 && cond[0].text == "colors" && cond[1].kind == ktDot && cond[2].text == "isDark")
+			if isDarkCond {
+				elseIdx := -1
+				eDepth := 0
+				for i := closeParen + 1; i < len(toks); i++ {
+					switch toks[i].kind {
+					case ktLParen, ktLBrace:
+						eDepth++
+					case ktRParen, ktRBrace:
+						if eDepth > 0 {
+							eDepth--
+						}
+					default:
+						if eDepth == 0 && toks[i].text == "else" {
+							elseIdx = i
+						}
+					}
+					if elseIdx >= 0 {
+						break
+					}
+				}
+				if elseIdx <= closeParen+1 || elseIdx+1 >= len(toks) {
+					return "", "", fmt.Errorf("if (isDark) 缺少完整的 then/else 分支")
+				}
+				dark, err = evalKtColorAtom(toks[closeParen+1:elseIdx], true, env)
+				if err != nil {
+					return "", "", err
+				}
+				light, err = evalKtColorAtom(toks[elseIdx+1:], false, env)
+				if err != nil {
+					return "", "", err
+				}
+				return light, dark, nil
+			}
+		}
+	}
+	light, err = evalKtColorAtom(toks, false, env)
+	if err != nil {
+		return "", "", err
+	}
+	dark, err = evalKtColorAtom(toks, true, env)
+	if err != nil {
+		return "", "", err
+	}
+	return light, dark, nil
+}
+
+func evalKtColorAtom(toks []ktTok, dark bool, env ktColorEnv) (string, error) {
+	switch {
+	case len(toks) == 3 && toks[0].text == "Color" && toks[1].kind == ktDot && toks[2].text == "Black":
+		return "#000000", nil
+	case len(toks) == 3 && toks[0].text == "Color" && toks[1].kind == ktDot && toks[2].text == "White":
+		return "#FFFFFF", nil
+	case len(toks) == 4 && toks[0].text == "Color" && toks[1].kind == ktLParen && toks[2].kind == ktNumber && toks[3].kind == ktRParen:
+		return parseKtArgbHex(toks[2].text)
+	case len(toks) == 3 && toks[0].text == "colors" && toks[1].kind == ktDot && toks[2].text == "success":
+		if env.colorsSuccess == nil {
+			return "", fmt.Errorf("colors.success 尚未解析")
+		}
+		if dark {
+			return env.colorsSuccess.Dark, nil
+		}
+		return env.colorsSuccess.Light, nil
+	case len(toks) == 8 && toks[0].text == "statusTextColor" && toks[1].kind == ktLParen &&
+		toks[2].text == "StatusTone" && toks[3].kind == ktDot && toks[4].text == "Success" &&
+		toks[5].kind == ktComma && toks[6].text == "this" && toks[7].kind == ktRParen:
+		if env.statusTextSuccess == nil {
+			return "", fmt.Errorf("statusTextColor(StatusTone.Success, this) 尚未解析")
+		}
+		if dark {
+			return env.statusTextSuccess.Dark, nil
+		}
+		return env.statusTextSuccess.Light, nil
+	case len(toks) == 1 && toks[0].kind == ktIdent:
+		hex, ok := env.priv[toks[0].text]
+		if !ok {
+			return "", fmt.Errorf("未知颜色引用 %q", toks[0].text)
+		}
+		return hex, nil
+	default:
+		return "", fmt.Errorf("不支持的颜色表达式（token 数=%d）", len(toks))
+	}
 }
 
 func extractAndroidColors(colorsPath, colorsRel, statusPath, statusRel string) ([]ColorPair, error) {
@@ -806,51 +1385,74 @@ func extractAndroidColors(colorsPath, colorsRel, statusPath, statusRel string) (
 	if err != nil {
 		return nil, err
 	}
-	cSrc, sSrc := string(cRaw), string(sRaw)
+	cToks := lexKt(string(cRaw))
+	sToks := lexKt(string(sRaw))
 
-	priv := map[string]string{}
-	for _, m := range rePrivateColor.FindAllStringSubmatch(cSrc, -1) {
-		priv[m[1]] = argbHexToCSS(m[2])
-	}
-	statusPriv := map[string]string{}
-	statusLine := map[string]int{}
-	for _, idx := range rePrivateColor.FindAllStringSubmatchIndex(sSrc, -1) {
-		name := sSrc[idx[2]:idx[3]]
-		statusPriv[name] = argbHexToCSS(sSrc[idx[4]:idx[5]])
-		statusLine[name] = lineOf(sSrc, idx[0])
-	}
+	priv := extractKtPrivateColors(cToks)
+	statusPriv := extractKtPrivateColors(sToks)
+	props := extractKtColorsProps(cToks)
 
 	found := map[string]ColorPair{}
-	for _, idx := range reColorsProp.FindAllStringSubmatchIndex(cSrc, -1) {
-		name := cSrc[idx[2]:idx[3]]
-		expr := strings.TrimSpace(cSrc[idx[4]:idx[5]])
-		line := lineOf(cSrc, idx[0])
-		key := kebab(name)
-		if m := reIfDarkExpr.FindStringSubmatch(expr); m != nil {
-			dark := resolveColorExpr(m[1], priv, statusPriv["SuccessTextOnLight"])
-			light := resolveColorExpr(m[2], priv, statusPriv["SuccessTextOnLight"])
-			if dark != "" && light != "" {
-				found[key] = ColorPair{Name: key, Light: light, Dark: dark, Source: "zeta", File: colorsRel, Line: line}
-			}
-		} else if single := resolveColorExpr(expr, priv, statusPriv["SuccessTextOnLight"]); single != "" {
-			found[key] = ColorPair{Name: key, Light: single, Dark: single, Source: "zeta", File: colorsRel, Line: line}
+	// 先解析 colors.success，供 StatusTone.kt 的 statusTextColor(StatusTone.Success, ...) 引用。
+	if succProp, ok := props["success"]; ok {
+		l, d, err := evalKtColorPair(succProp.expr, ktColorEnv{priv: priv})
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: success 颜色求值失败: %w", colorsRel, succProp.line, err)
 		}
+		found["success"] = ColorPair{Name: "success", Light: l, Dark: d, Source: "zeta", File: colorsRel, Line: succProp.line}
+	} else {
+		return nil, fmt.Errorf("%s: 缺少必需的 Colors.success 定义", colorsRel)
 	}
+	succPair := found["success"]
 
-	if stLight, ok := statusPriv["SuccessTextOnLight"]; ok {
-		if stDark, ok2 := priv["SuccessGreenDark"]; ok2 {
-			found["success-text"] = ColorPair{Name: "success-text", Light: stLight, Dark: stDark, Source: "zeta", File: statusRel, Line: statusLine["SuccessTextOnLight"]}
-		}
+	scBranches, _, err := extractStatusWhenBranches(sToks, "statusColor")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", statusRel, err)
 	}
-	if wLight, ok := statusPriv["WarningGraphicLight"]; ok {
-		if wDark, ok2 := statusPriv["WarningBrightDark"]; ok2 {
-			found["warning"] = ColorPair{Name: "warning", Light: wLight, Dark: wDark, Source: "zeta", File: statusRel, Line: statusLine["WarningGraphicLight"]}
-		}
+	stBranches, _, err := extractStatusWhenBranches(sToks, "statusTextColor")
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", statusRel, err)
 	}
-	if wtLight, ok := statusPriv["WarningTextOnLight"]; ok {
-		if wDark, ok2 := statusPriv["WarningBrightDark"]; ok2 {
-			found["warning-text"] = ColorPair{Name: "warning-text", Light: wtLight, Dark: wDark, Source: "zeta", File: statusRel, Line: statusLine["WarningTextOnLight"]}
+	statusEnv := ktColorEnv{priv: statusPriv, colorsSuccess: &succPair}
+
+	evalStatusBranch := func(fnName string, branches map[string]ktWhenBranch, tone, outKey string) error {
+		br, ok := branches[tone]
+		if !ok {
+			return fmt.Errorf("%s: %s 缺少 StatusTone.%s 分支", statusRel, fnName, tone)
 		}
+		l, d, err := evalKtColorPair(br.expr, statusEnv)
+		if err != nil {
+			return fmt.Errorf("%s:%d: %s(StatusTone.%s) 求值失败: %w", statusRel, br.line, fnName, tone, err)
+		}
+		found[outKey] = ColorPair{Name: outKey, Light: l, Dark: d, Source: "zeta", File: statusRel, Line: br.line}
+		return nil
+	}
+	if err := evalStatusBranch("statusColor", scBranches, "Warning", "warning"); err != nil {
+		return nil, err
+	}
+	if err := evalStatusBranch("statusTextColor", stBranches, "Warning", "warning-text"); err != nil {
+		return nil, err
+	}
+	if err := evalStatusBranch("statusTextColor", stBranches, "Success", "success-text"); err != nil {
+		return nil, err
+	}
+	succTextPair := found["success-text"]
+
+	// 校验其余属于 requiredAndroidColorOrder 的 Colors.* 扩展属性，遇到不支持表达式即显式报错。
+	colorEnv := ktColorEnv{priv: priv, statusTextSuccess: &succTextPair}
+	for _, key := range requiredAndroidColorOrder {
+		if _, done := found[key]; done {
+			continue
+		}
+		prop, ok := props[key]
+		if !ok {
+			return nil, fmt.Errorf("%s / %s: 缺少必需的 Android 语义色令牌 %q", colorsRel, statusRel, key)
+		}
+		l, d, err := evalKtColorPair(prop.expr, colorEnv)
+		if err != nil {
+			return nil, fmt.Errorf("%s:%d: 语义色 %q 求值失败: %w", colorsRel, prop.line, key, err)
+		}
+		found[key] = ColorPair{Name: key, Light: l, Dark: d, Source: "zeta", File: colorsRel, Line: prop.line}
 	}
 
 	out := make([]ColorPair, 0, len(requiredAndroidColorOrder))

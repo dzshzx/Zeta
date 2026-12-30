@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import com.dzshzx.zeta.ui.chat.diffPalette
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -62,6 +63,78 @@ class ZetaColorsContrastTest {
         checkScheme("light", light)
         checkScheme("dark", dark)
     }
+
+    @Test
+    fun diffSyntaxAndTextPassWcagAaOnLineAndWordHighlights() {
+        val failures = mutableListOf<String>()
+        for ((scheme, colors) in listOf("light" to light, "dark" to dark)) {
+            val palette =
+                diffPalette(
+                    dark = colors.isDark,
+                    ink = colors.onBackground,
+                    error = colors.diffRemoved,
+                    success = colors.success,
+                    added = colors.diffAdded,
+                )
+            val syntaxTokens =
+                listOf(
+                    "syntaxKeyword" to colors.syntaxKeyword,
+                    "syntaxString" to colors.syntaxString,
+                    "syntaxComment" to colors.syntaxComment,
+                    "syntaxNumber" to colors.syntaxNumber,
+                    "syntaxType" to colors.syntaxType,
+                    "syntaxFunction" to colors.syntaxFunction,
+                    "syntaxAnnotation" to colors.syntaxAnnotation,
+                )
+            for ((baseName, base) in
+                listOf("surface" to colors.surface, "card" to colors.surfaceContainer)) {
+                val addedBg = palette.addedBackground.compositeOver(base)
+                val removedBg = palette.removedBackground.compositeOver(base)
+                val addedWordBg = palette.addedWordBackground.compositeOver(addedBg)
+                val removedWordBg = palette.removedWordBackground.compositeOver(removedBg)
+                val diffBgs =
+                    listOf(
+                        "addedBg@$baseName" to addedBg,
+                        "removedBg@$baseName" to removedBg,
+                        "addedWordBg@$baseName" to addedWordBg,
+                        "removedWordBg@$baseName" to removedWordBg,
+                    )
+                for ((token, fg) in syntaxTokens + ("diffPalette.text" to palette.text)) {
+                    for ((bgName, bg) in diffBgs) {
+                        val ratio = contrastRatio(fg.compositeOver(bg), bg)
+                        if (ratio < 4.5) {
+                            failures +=
+                                "[$scheme] $token on $bgName: ${"%.3f".format(ratio)}:1 < 4.5:1 " +
+                                    "(fg=${hex(fg)}, bg=${hex(bg)})"
+                        }
+                    }
+                }
+                for ((token, fg, bgName, bg) in
+                    listOf(
+                        Quad("diffPalette.added", palette.added, "addedBg@$baseName", addedBg),
+                        Quad(
+                            "diffPalette.removed",
+                            palette.removed,
+                            "removedBg@$baseName",
+                            removedBg,
+                        ),
+                    )) {
+                    val ratio = contrastRatio(fg.compositeOver(bg), bg)
+                    if (ratio < 4.5) {
+                        failures +=
+                            "[$scheme] $token on $bgName: ${"%.3f".format(ratio)}:1 < 4.5:1 " +
+                                "(fg=${hex(fg)}, bg=${hex(bg)})"
+                    }
+                }
+            }
+        }
+        assertTrue(
+            "Diff WCAG AA 对比度不足（${failures.size} 处）：\n${failures.joinToString("\n")}",
+            failures.isEmpty(),
+        )
+    }
+
+    private data class Quad(val token: String, val fg: Color, val bgName: String, val bg: Color)
 
     private fun checkScheme(name: String, colors: Colors) {
         val surface = colors.surface
