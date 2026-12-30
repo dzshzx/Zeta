@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.conv.AgentTreeAlert
 import com.dzshzx.zeta.core.conv.AgentTreeEntrySummary
 import com.dzshzx.zeta.core.conv.AgentTreeFailure
@@ -13,15 +12,20 @@ import com.dzshzx.zeta.core.conv.BoostPipeline
 import com.dzshzx.zeta.core.conv.BoostRound
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
-import com.dzshzx.zeta.core.conv.agentTreeWorktreeOf
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.conv.toAgentTreeWorktree
+import com.dzshzx.zeta.core.hub.wire.AgentTreeAlertWire
 import com.dzshzx.zeta.core.hub.wire.AgentTreeEntrySummaryWire
+import com.dzshzx.zeta.core.hub.wire.AgentTreeFailureWire
+import com.dzshzx.zeta.core.hub.wire.AgentTreeFilterChoiceWire
+import com.dzshzx.zeta.core.hub.wire.AgentTreeMessageContentWire
+import com.dzshzx.zeta.core.hub.wire.AgentTreeMessageWire
+import com.dzshzx.zeta.core.hub.wire.AgentTreeNodeWire
+import com.dzshzx.zeta.core.hub.wire.AgentTreePageWire
+import com.dzshzx.zeta.core.hub.wire.BoostPipelineWire
+import com.dzshzx.zeta.core.hub.wire.BoostRoundWire
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeRootWire
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeWire
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.obj
-import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import kotlinx.serialization.json.JsonObject
 
 internal object HubAgentTreeDecoder {
@@ -76,152 +80,160 @@ internal object HubAgentTreeDecoder {
         )
 
     fun decodeAgentTreePage(obj: JsonObject): AgentTreePage =
+        decodeAgentTreePage(
+            HubWireJson.decode(AgentTreePageWire.serializer(), obj, "agent_tree_page"),
+        )
+
+    fun decodeAgentTreePage(wire: AgentTreePageWire): AgentTreePage =
         AgentTreePage(
-            watched = obj.flag("watched"),
-            loaded = obj.flag("loaded"),
-            rev = obj.int("rev") ?: 0,
-            sessionId = obj.str("sessionId").orEmpty(),
-            mode = obj.str("mode").orEmpty(),
-            boostKind = obj.str("boostKind").orEmpty(),
-            title = obj.str("title").orEmpty(),
-            subtitle = obj.str("subtitle").orEmpty(),
-            totalNodes = obj.int("totalNodes") ?: 0,
-            activeCount = obj.int("activeCount") ?: 0,
-            totalMessages = obj.int("totalMessages") ?: 0,
-            readError = obj.str("readError").orEmpty(),
-            readNotice = obj.str("readNotice").orEmpty(),
-            stale = obj.flag("stale"),
-            setback = obj.flag("setback"),
-            nodeFilter = obj.str("nodeFilter").orEmpty(),
-            filterChoices = obj.objectArray("filterChoices").map(::decodeFilterChoice),
-            nodes = obj.objectArray("nodes").map(::decodeNode),
-            pipelines = obj.objectArray("pipelines").map(::decodePipeline),
-            messages = obj.objectArray("messages").map(::decodeMessage),
-            alerts = obj.objectArray("alerts").map(::decodeAlert),
+            watched = wire.watched,
+            loaded = wire.loaded,
+            rev = wire.rev,
+            sessionId = wire.sessionId,
+            mode = wire.mode,
+            boostKind = wire.boostKind,
+            title = wire.title,
+            subtitle = wire.subtitle,
+            totalNodes = wire.totalNodes,
+            activeCount = wire.activeCount,
+            totalMessages = wire.totalMessages,
+            readError = wire.readError,
+            readNotice = wire.readNotice,
+            stale = wire.stale,
+            setback = wire.setback,
+            nodeFilter = wire.nodeFilter,
+            filterChoices = wire.filterChoices.orEmpty().map(::decodeFilterChoice),
+            nodes = wire.nodes.orEmpty().map(::decodeNode),
+            pipelines = wire.pipelines.orEmpty().map(::decodePipeline),
+            messages = wire.messages.orEmpty().map(::decodeMessage),
+            alerts = wire.alerts.orEmpty().map(::decodeAlert),
         )
 
     fun decodeAgentTreeMessageContent(obj: JsonObject): AgentTreeMessageContent =
+        decodeAgentTreeMessageContent(
+            HubWireJson.decode(
+                AgentTreeMessageContentWire.serializer(),
+                obj,
+                "agent_tree_message",
+            ),
+        )
+
+    fun decodeAgentTreeMessageContent(wire: AgentTreeMessageContentWire): AgentTreeMessageContent =
         AgentTreeMessageContent(
-            id = obj.str("id").orEmpty(),
-            nodeId = obj.str("nodeId").orEmpty(),
-            fromId = obj.str("fromId").orEmpty(),
-            fromLabel = obj.str("fromLabel").orEmpty(),
-            toId = obj.str("toId").orEmpty(),
-            toLabel = obj.str("toLabel").orEmpty(),
-            title = obj.str("title").orEmpty(),
-            content = obj.str("content").orEmpty(),
-            truncated = obj.flag("truncated"),
-            timestamp = obj.long("timestamp") ?: 0L,
-            time = obj.str("time").orEmpty(),
+            id = wire.id,
+            nodeId = wire.nodeId,
+            fromId = wire.fromId,
+            fromLabel = wire.fromLabel,
+            toId = wire.toId,
+            toLabel = wire.toLabel,
+            title = wire.title,
+            content = wire.content,
+            truncated = wire.truncated,
+            timestamp = wire.timestamp,
+            time = wire.time,
         )
 
-    private fun decodeFilterChoice(obj: JsonObject): AgentTreeFilterChoice =
-        AgentTreeFilterChoice(
-            id = obj.str("id").orEmpty(),
-            label = obj.str("label").orEmpty(),
-        )
+    private fun decodeFilterChoice(wire: AgentTreeFilterChoiceWire): AgentTreeFilterChoice =
+        AgentTreeFilterChoice(id = wire.id, label = wire.label)
 
-    private fun decodePipeline(obj: JsonObject): BoostPipeline =
+    private fun decodePipeline(wire: BoostPipelineWire): BoostPipeline =
         BoostPipeline(
-            kind = obj.str("kind").orEmpty(),
-            title = obj.str("title").orEmpty(),
-            tokens = obj.long("tokens") ?: 0L,
-            tokensText = obj.str("tokensText").orEmpty(),
-            coordinator = obj.obj("coordinator")?.let(::decodeNode) ?: AgentTreeNode(id = ""),
-            rounds = obj.objectArray("rounds").map(::decodeRound),
+            kind = wire.kind,
+            title = wire.title,
+            tokens = wire.tokens,
+            tokensText = wire.tokensText,
+            coordinator = wire.coordinator?.let(::decodeNode) ?: AgentTreeNode(id = ""),
+            rounds = wire.rounds.orEmpty().map(::decodeRound),
         )
 
-    private fun decodeRound(obj: JsonObject): BoostRound =
+    private fun decodeRound(wire: BoostRoundWire): BoostRound =
         BoostRound(
-            index = obj.int("index") ?: 0,
-            label = obj.str("label").orEmpty(),
-            tokens = obj.long("tokens") ?: 0L,
-            tokensText = obj.str("tokensText").orEmpty(),
-            stages = obj.objectArray("stages").map(::decodeNode),
+            index = wire.index,
+            label = wire.label,
+            tokens = wire.tokens,
+            tokensText = wire.tokensText,
+            stages = wire.stages.orEmpty().map(::decodeNode),
         )
 
-    private fun decodeNode(obj: JsonObject): AgentTreeNode =
+    private fun decodeNode(wire: AgentTreeNodeWire): AgentTreeNode =
         AgentTreeNode(
-            id = obj.str("id").orEmpty(),
-            sessionId = obj.str("sessionId").orEmpty(),
-            parentId = obj.str("parentId").orEmpty(),
-            depth = obj.int("depth") ?: 0,
-            typeName = obj.str("typeName").orEmpty(),
-            role = obj.str("role").orEmpty(),
-            label = obj.str("label").orEmpty(),
-            harness = obj.str("harness").orEmpty(),
-            delegated = obj.flag("delegated"),
-            round = obj.int("round") ?: 0,
-            accessMode = obj.str("access_mode").orEmpty(),
-            worktree = obj.obj("worktree")?.let(::agentTreeWorktreeOf),
-            worktreeLabel = obj.str("worktreeLabel").orEmpty(),
-            model = obj.str("model").orEmpty(),
-            modelName = obj.str("modelName").orEmpty(),
-            displayStatusText = obj.str("displayStatusText").orEmpty(),
-            groupStatusText = obj.str("groupStatusText").orEmpty(),
-            branchActive = obj.flag("branchActive"),
-            ongoing = obj.flag("ongoing"),
-            waiting = obj.flag("waiting"),
-            swarmMember = obj.flag("swarmMember"),
-            stageKind = obj.str("stageKind").orEmpty(),
-            stageLabel = obj.str("stageLabel").orEmpty(),
-            stageTag = obj.str("stageTag").orEmpty(),
-            primaryTitle = obj.str("primaryTitle").orEmpty(),
-            secondaryTitle = obj.str("secondaryTitle").orEmpty(),
-            displayTitle = obj.str("displayTitle").orEmpty(),
-            detailText = obj.str("detailText").orEmpty(),
-            metaLine = obj.str("metaLine").orEmpty(),
-            tone = obj.str("tone").orEmpty(),
-            steps = obj.int("steps") ?: 0,
-            toolUses = obj.int("toolUses") ?: 0,
-            tokens = obj.long("tokens") ?: 0L,
-            tokensText = obj.str("tokensText").orEmpty(),
-            activity = obj.str("activity").orEmpty(),
-            activityKind = obj.str("activityKind").orEmpty(),
-            summary = obj.str("summary").orEmpty(),
-            failure = obj.obj("failure")?.let(::decodeFailure),
-            spawnStepIndex = obj.int("spawnStepIndex") ?: 0,
-            startedAt = obj.long("startedAt") ?: 0L,
-            updatedAt = obj.long("updatedAt") ?: 0L,
-            transcriptMtime = obj.long("transcriptMtime") ?: 0L,
-            durationMs = obj.long("durationMs") ?: 0L,
+            id = wire.id,
+            sessionId = wire.sessionId,
+            parentId = wire.parentId,
+            depth = wire.depth,
+            typeName = wire.typeName,
+            role = wire.role,
+            label = wire.label,
+            harness = wire.harness,
+            delegated = wire.delegated,
+            round = wire.round,
+            accessMode = wire.accessMode,
+            worktree = wire.worktree?.toAgentTreeWorktree(),
+            worktreeLabel = wire.worktreeLabel,
+            model = wire.model,
+            modelName = wire.modelName,
+            displayStatusText = wire.displayStatusText,
+            groupStatusText = wire.groupStatusText,
+            branchActive = wire.branchActive,
+            ongoing = wire.ongoing,
+            waiting = wire.waiting,
+            swarmMember = wire.swarmMember,
+            stageKind = wire.stageKind,
+            stageLabel = wire.stageLabel,
+            stageTag = wire.stageTag,
+            primaryTitle = wire.primaryTitle,
+            secondaryTitle = wire.secondaryTitle,
+            displayTitle = wire.displayTitle,
+            detailText = wire.detailText,
+            metaLine = wire.metaLine,
+            tone = wire.tone,
+            steps = wire.steps,
+            toolUses = wire.toolUses,
+            tokens = wire.tokens,
+            tokensText = wire.tokensText,
+            activity = wire.activity,
+            activityKind = wire.activityKind,
+            summary = wire.summary,
+            failure = wire.failure?.let(::decodeFailure),
+            spawnStepIndex = wire.spawnStepIndex,
+            startedAt = wire.startedAt,
+            updatedAt = wire.updatedAt,
+            transcriptMtime = wire.transcriptMtime,
+            durationMs = wire.durationMs,
         )
 
-    private fun decodeFailure(obj: JsonObject): AgentTreeFailure =
-        AgentTreeFailure(kind = obj.str("kind").orEmpty(), text = obj.str("text").orEmpty())
+    private fun decodeFailure(wire: AgentTreeFailureWire): AgentTreeFailure =
+        AgentTreeFailure(kind = wire.kind, text = wire.text)
 
-    private fun decodeMessage(obj: JsonObject): AgentTreeMessage =
+    private fun decodeMessage(wire: AgentTreeMessageWire): AgentTreeMessage =
         AgentTreeMessage(
-            id = obj.str("id").orEmpty(),
-            nodeId = obj.str("nodeId").orEmpty(),
-            fromId = obj.str("fromId").orEmpty(),
-            fromLabel = obj.str("fromLabel").orEmpty(),
-            toId = obj.str("toId").orEmpty(),
-            toLabel = obj.str("toLabel").orEmpty(),
-            kind = obj.str("kind").orEmpty(),
-            kindText = obj.str("kindText").orEmpty(),
-            kindTone = obj.str("kindTone").orEmpty(),
-            title = obj.str("title").orEmpty(),
-            preview = obj.str("preview").orEmpty(),
-            truncated = obj.flag("truncated"),
-            read = obj.flag("read"),
-            timestamp = obj.long("timestamp") ?: 0L,
-            time = obj.str("time").orEmpty(),
-            shortTime = obj.str("shortTime").orEmpty(),
+            id = wire.id,
+            nodeId = wire.nodeId,
+            fromId = wire.fromId,
+            fromLabel = wire.fromLabel,
+            toId = wire.toId,
+            toLabel = wire.toLabel,
+            kind = wire.kind,
+            kindText = wire.kindText,
+            kindTone = wire.kindTone,
+            title = wire.title,
+            preview = wire.preview,
+            truncated = wire.truncated,
+            read = wire.read,
+            timestamp = wire.timestamp,
+            time = wire.time,
+            shortTime = wire.shortTime,
         )
 
-    private fun decodeAlert(obj: JsonObject): AgentTreeAlert =
+    private fun decodeAlert(wire: AgentTreeAlertWire): AgentTreeAlert =
         AgentTreeAlert(
-            id = obj.str("id").orEmpty(),
-            kind = obj.str("kind").orEmpty(),
-            nodeId = obj.str("nodeId").orEmpty(),
-            label = obj.str("label").orEmpty(),
-            detail = obj.str("detail").orEmpty(),
-            since = obj.long("since") ?: 0L,
-            text = obj.str("text").orEmpty(),
-            severity = obj.str("severity").orEmpty(),
+            id = wire.id,
+            kind = wire.kind,
+            nodeId = wire.nodeId,
+            label = wire.label,
+            detail = wire.detail,
+            since = wire.since,
+            text = wire.text,
+            severity = wire.severity,
         )
-
-    private fun JsonObject.objectArray(key: String): List<JsonObject> =
-        arr(key).orEmpty().filterIsInstance<JsonObject>()
 }

@@ -1,9 +1,14 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.NoticeDetailReplyWire
+import com.dzshzx.zeta.core.hub.wire.ToolDetailReplyWire
+import kotlinx.serialization.SerializationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -255,5 +260,86 @@ class ToolDetailCacheTest {
         assertNull("degraded detail must never enter ToolDetailCache", cache.get(key))
         assertEquals(0, cache.entryCount)
         assertEquals(0L, cache.sizeBytes)
+    }
+
+    @Test
+    fun strictContractCoversToolDetailAndNoticeDetailWire() {
+        val toolWire =
+            HubWireJson.strictContractJson.decodeFromString(
+                ToolDetailReplyWire.serializer(),
+                """
+                {
+                  "text": "preview",
+                  "head": "src/A.kt",
+                  "result": "ok",
+                  "file_activity_view": {
+                    "kind": "read",
+                    "read_lines": [{"num": 1, "text": "package demo"}],
+                    "head_count": 1,
+                    "omitted": 9
+                  },
+                  "diff": {
+                    "path": "src/A.kt",
+                    "numbered": true,
+                    "added": 1,
+                    "removed": 0,
+                    "line_count": 1,
+                    "hunks": [{"lines": [{"kind": "added", "text": "val x = 1", "new": 1}]}]
+                  },
+                  "truncated": true,
+                  "total_lines": 10,
+                  "total_bytes": 256,
+                  "degraded": false
+                }
+                """
+                    .trimIndent(),
+            )
+        assertEquals("preview", toolWire.text)
+        assertEquals("src/A.kt", toolWire.head)
+        assertEquals(
+            FileActivityKind.Read,
+            toolWire.fileActivityView?.toFileActivityViewOrNull()?.kind,
+        )
+        assertEquals(1, toolWire.diff?.toFileDiff()?.hunks?.size)
+        assertTrue(toolWire.truncated)
+        assertEquals(10, toolWire.totalLines)
+        assertEquals(256, toolWire.totalBytes)
+
+        val noticeWire =
+            HubWireJson.strictContractJson.decodeFromString(
+                NoticeDetailReplyWire.serializer(),
+                """
+                {
+                  "summary": "已压缩 14 轮对话",
+                  "available": true,
+                  "truncated": false,
+                  "trigger": "auto",
+                  "pre_tokens": 148200,
+                  "post_tokens": 21400,
+                  "post_tokens_excludes_system": true,
+                  "covered_turns": 14
+                }
+                """
+                    .trimIndent(),
+            )
+        assertEquals("已压缩 14 轮对话", noticeWire.summary)
+        assertTrue(noticeWire.available)
+        assertEquals(148_200L, noticeWire.preTokens)
+        assertEquals(21_400L, noticeWire.postTokens)
+        assertTrue(noticeWire.postTokensExcludesSystem)
+        assertEquals(14, noticeWire.coveredTurns)
+
+        assertThrows(SerializationException::class.java) {
+            HubWireJson.strictContractJson.decodeFromString(
+                ToolDetailReplyWire.serializer(),
+                """{"text":"ok","drift":true}""",
+            )
+        }
+        assertThrows(SerializationException::class.java) {
+            HubWireJson.strictContractJson.decodeFromString(
+                NoticeDetailReplyWire.serializer(),
+                """{"summary":"ok","available":true,"drift":1}""",
+            )
+        }
     }
 }

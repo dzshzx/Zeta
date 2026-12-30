@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PhoneNotificationItemWire
 import com.dzshzx.zeta.core.hub.wire.PhoneSetConfigParamsWire
 import com.dzshzx.zeta.core.hub.wire.PhoneSyncNotificationsParamsWire
 import com.dzshzx.zeta.core.obj
@@ -106,12 +107,12 @@ internal class HubPhoneBridge(
                 .take(12)
 
         /** 构造 `phone.sync_notifications` RPC 参数（含持久化 [archiveId]）。 */
-        fun buildSyncNotificationsParams(
+        internal fun buildSyncNotificationsParams(
             backend: String,
             deviceId: String,
             device: String,
             archiveId: String,
-            items: List<JsonObject>,
+            items: List<PhoneNotificationItemWire>,
         ): JsonObject =
             HubWireJson.encodeObject(
                 PhoneSyncNotificationsParamsWire.serializer(),
@@ -135,7 +136,7 @@ internal class HubPhoneBridge(
             if (enabled) {
                 PhoneConfigSpec(
                     phone = true,
-                    tools = PhoneToolCatalog.definitions,
+                    tools = PhoneToolCatalog.wireDefinitions,
                     instructions = instructions,
                     device = device,
                     deviceId = deviceId,

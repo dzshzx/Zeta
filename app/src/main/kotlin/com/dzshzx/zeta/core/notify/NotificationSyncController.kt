@@ -97,7 +97,7 @@ internal class NotificationSyncController(
                         deviceId = deviceId(),
                         device = deviceName(),
                         archiveId = archive.archiveId(),
-                        items = items.map { it.toWireJson() },
+                        items = items.map { it.toWire() },
                     )
                 val reply =
                     runCatching { sendBatch(backend, params) }

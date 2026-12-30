@@ -23,16 +23,20 @@ import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserPrompt
-import com.dzshzx.zeta.core.arr
-import com.dzshzx.zeta.core.bool
-import com.dzshzx.zeta.core.double
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.obj
-import com.dzshzx.zeta.core.objects
-import com.dzshzx.zeta.core.str
-import com.dzshzx.zeta.core.strings
-import com.dzshzx.zeta.core.toolLocationsOf
+import com.dzshzx.zeta.core.hub.wire.AgentTreeWorktreeWire
+import com.dzshzx.zeta.core.hub.wire.ArtifactContentWire
+import com.dzshzx.zeta.core.hub.wire.ArtifactInfoWire
+import com.dzshzx.zeta.core.hub.wire.BackgroundTaskWire
+import com.dzshzx.zeta.core.hub.wire.ConvMessageWire
+import com.dzshzx.zeta.core.hub.wire.ElicitFieldWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PromptQuestionWire
+import com.dzshzx.zeta.core.hub.wire.SubagentMetaWire
+import com.dzshzx.zeta.core.hub.wire.SubagentPageWire
+import com.dzshzx.zeta.core.hub.wire.TaskOutputReplyWire
+import com.dzshzx.zeta.core.hub.wire.UserPromptWire
+import com.dzshzx.zeta.core.toFileActivityOrNull
+import com.dzshzx.zeta.core.toToolLocations
 import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
@@ -325,235 +329,248 @@ data class ConvImage(
     val original: String = "",
 )
 
-private fun JsonObject.textOrNull(key: String): String? = str(key)?.ifEmpty { null }
-
 internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
+    HubWireJson.decode(ArtifactInfoWire.serializer(), o, "artifact_info").toArtifactInfo()
+
+internal fun ArtifactInfoWire.toArtifactInfo(): ArtifactInfo =
     ArtifactInfo(
-        name = o.str("name").orEmpty(),
-        path = o.str("path").orEmpty(),
-        summary = o.str("summary").orEmpty(),
-        userFacing = o.bool("userFacing") == true,
-        updatedAt = o.str("updatedAt").orEmpty(),
-        size = o.long("size") ?: 0,
-        kind = o.str("kind") ?: ArtifactKind.TEXT,
-        group = o.str("group") ?: ArtifactGroup.OTHER,
-        preview = o.str("preview").orEmpty(),
+        name = name,
+        path = path,
+        summary = summary,
+        userFacing = userFacing,
+        updatedAt = updatedAt,
+        size = size,
+        kind = kind ?: ArtifactKind.TEXT,
+        group = group ?: ArtifactGroup.OTHER,
+        preview = preview,
         image =
-            o.obj("image")?.let { image ->
-                val file = image.str("file").orEmpty()
-                val ref = image.str("ref").orEmpty()
-                if (file.isEmpty() || ref.isEmpty()) null else SessionImage(file, ref)
+            image?.let { im ->
+                if (im.file.isEmpty() || im.ref.isEmpty()) null else SessionImage(im.file, im.ref)
             },
     )
 
 internal fun artifactContentOf(o: JsonObject): ArtifactContent =
+    HubWireJson.decode(ArtifactContentWire.serializer(), o, "artifact_content").toArtifactContent()
+
+internal fun ArtifactContentWire.toArtifactContent(): ArtifactContent =
     ArtifactContent(
-        name = o.str("name").orEmpty(),
-        path = o.str("path").orEmpty(),
-        summary = o.str("summary").orEmpty(),
-        content = o.str("content").orEmpty(),
-        truncated = o.bool("truncated") == true,
-        size = o.long("size") ?: 0,
-        kind = o.str("kind") ?: ArtifactKind.TEXT,
+        name = name,
+        path = path,
+        summary = summary,
+        content = content,
+        truncated = truncated,
+        size = size,
+        kind = kind ?: ArtifactKind.TEXT,
         imageVersions =
-            o.obj("image_versions")
-                ?.entries
-                ?.mapNotNull { (k, v) ->
-                    val ver = (v as? kotlinx.serialization.json.JsonPrimitive)?.content
-                    if (k.isNotEmpty() && !ver.isNullOrEmpty()) k to ver else null
-                }
-                ?.toMap()
-                .orEmpty(),
+            imageVersions.orEmpty().filter { (k, v) -> k.isNotEmpty() && v.isNotEmpty() },
     )
 
 internal fun convMessageOf(o: JsonObject): ConvMessage =
+    HubWireJson.decode(ConvMessageWire.serializer(), o, "conv_message").toConvMessage()
+
+internal fun ConvMessageWire.toConvMessage(): ConvMessage =
     ConvMessage(
-        uuid = o.str("uuid").orEmpty(),
-        text = o.str("text").orEmpty(),
-        images =
-            o.arr("images").orEmpty().filterIsInstance<JsonObject>().map {
-                ConvImage(
-                    it.str("media_type").orEmpty(),
-                    it.str("data").orEmpty(),
-                    it.str("original").orEmpty(),
-                )
-            },
-        files = o.strings("files"),
-        waitMode = o.str("wait_mode").orEmpty(),
-        canCancel = o.bool("can_cancel") != false,
+        uuid = uuid,
+        text = text,
+        images = images.orEmpty().map { ConvImage(it.mediaType, it.data, it.original) },
+        files = files.orEmpty(),
+        waitMode = waitMode,
+        canCancel = canCancel != false,
     )
 
 /** 后台任务（helper/tasks/task.go 的 Task）。running、readable 两项 [BackgroundTask] 自己算，不读。 */
 internal fun backgroundTaskOf(o: JsonObject): BackgroundTask =
+    HubWireJson.decode(BackgroundTaskWire.serializer(), o, "task").toBackgroundTask()
+
+internal fun BackgroundTaskWire.toBackgroundTask(): BackgroundTask =
     BackgroundTask(
-        id = o.str("id").orEmpty(),
-        type = o.str("type").orEmpty(),
-        kind =
-            TaskKind.entries.firstOrNull { it.name.lowercase() == o.str("kind") } ?: TaskKind.Other,
-        description = o.str("description").orEmpty(),
-        command = o.textOrNull("command"),
-        agentType = o.textOrNull("agent_type"),
-        toolUseId = o.textOrNull("tool_use_id"),
-        startedAt = o.long("started_at") ?: 0,
-        endedAt = o.long("ended_at"),
-        state =
-            TaskState.entries.firstOrNull { it.name.lowercase() == o.str("state") }
-                ?: TaskState.Running,
-        stopping = o.bool("stopping") == true,
-        progress = o.textOrNull("progress"),
-        toolUses = o.int("tool_uses"),
-        summary = o.textOrNull("summary"),
-        error = o.textOrNull("error"),
+        id = id,
+        type = type,
+        kind = TaskKind.entries.firstOrNull { it.name.lowercase() == kind } ?: TaskKind.Other,
+        description = description,
+        command = command.ifEmpty { null },
+        agentType = agentType.ifEmpty { null },
+        toolUseId = toolUseId.ifEmpty { null },
+        startedAt = startedAt,
+        endedAt = endedAt,
+        state = TaskState.entries.firstOrNull { it.name.lowercase() == state } ?: TaskState.Running,
+        stopping = stopping,
+        progress = progress.ifEmpty { null },
+        toolUses = toolUses,
+        summary = summary.ifEmpty { null },
+        error = error.ifEmpty { null },
     )
 
 internal fun taskOutputOf(o: JsonObject): TaskOutput =
+    HubWireJson.decode(TaskOutputReplyWire.serializer(), o, "task_output").toTaskOutput()
+
+internal fun TaskOutputReplyWire.toTaskOutput(): TaskOutput =
     TaskOutput(
-        text = o.str("text").orEmpty(),
-        totalBytes = o.long("total_bytes") ?: 0,
-        truncated = o.bool("truncated") == true,
-        error = o.textOrNull("error"),
-        errorCode = o.str("error_code").orEmpty(),
+        text = text,
+        totalBytes = totalBytes,
+        truncated = truncated,
+        error = error.ifEmpty { null },
+        errorCode = errorCode,
     )
 
 /**
  * 等用户回应的请求（helper/prompt/prompt.go 的 Prompt）。notice、asks_input、is_plan、suggestion_lines、takes_notes
  * 照核心给的读。认不出的种类是 null。
  */
-internal fun userPromptOf(o: JsonObject): UserPrompt? {
-    val id = o.str("request_id") ?: return null
-    return when (o.str("kind")) {
+internal fun userPromptOf(o: JsonObject): UserPrompt? =
+    HubWireJson.decode(UserPromptWire.serializer(), o, "prompt").toUserPrompt()
+
+internal fun UserPromptWire.toUserPrompt(): UserPrompt? {
+    val id = requestId ?: return null
+    return when (kind) {
         "permission" ->
             PermissionRequest(
                 requestId = id,
-                toolName = o.str("tool_name").orEmpty(),
-                input = o.obj("input") ?: JsonObject(emptyMap()),
-                questions =
-                    o.arr("questions").orEmpty().filterIsInstance<JsonObject>().map(::questionOf),
-                suggestionLines = o.strings("suggestion_lines"),
+                toolName = toolName,
+                input = input ?: JsonObject(emptyMap()),
+                questions = questions.orEmpty().map(PromptQuestionWire::toQuestion),
+                suggestionLines = suggestionLines.orEmpty(),
                 suggestionMsgs =
-                    o.arr("suggestion_msgs").orEmpty().map {
-                        (it as? JsonObject)?.let(CoreMsg::of) ?: CoreMsg("")
+                    suggestionMsgs.orEmpty().map { msg ->
+                        if (msg.code.isEmpty()) CoreMsg("") else CoreMsg(msg.code, msg.args)
                     },
                 options =
-                    o.objects("options").mapNotNull { opt ->
+                    options.orEmpty().mapNotNull { opt ->
                         val optionId =
-                            opt.str("option_id")?.takeIf { it.isNotEmpty() }
-                                ?: return@mapNotNull null
+                            opt.optionId.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
                         PermissionOption(
                             optionId = optionId,
-                            name = opt.str("name").orEmpty().ifEmpty { optionId },
-                            kind = opt.str("kind").orEmpty(),
-                            description = opt.str("description").orEmpty(),
+                            name = opt.name.ifEmpty { optionId },
+                            kind = opt.kind,
+                            description = opt.description,
                         )
                     },
-                locations = toolLocationsOf(o),
-                requestedPerms = o.obj("requested_perms"),
-                reason = o.textOrNull("reason"),
-                agentId = o.str("agent_id").orEmpty(),
-                agentLabel = o.textOrNull("agent_label"),
-                agentLabelCode = o.str("agent_label_code").orEmpty(),
-                toolUseId = o.textOrNull("tool_use_id"),
-                isPlan = o.bool("is_plan") == true,
-                renderedPlan = o.str("rendered_plan").orEmpty(),
-                noClarify = o.bool("no_clarify") == true,
-                asyncQuestion = o.bool("async_question") == true,
-                look = ToolLook.of(o),
-                notice = o.str("notice").orEmpty(),
-                noticeCode = o.str("notice_code").orEmpty(),
-                noticeArgs = o.obj("notice_args"),
-                asksInput = o.bool("asks_input") == true,
-                delegatedTaskId = o.str("delegated_task_id").orEmpty(),
-                delegatedHarness = o.str("delegated_harness").orEmpty(),
-                delegatedSession = o.str("delegated_session").orEmpty(),
-                delegatedRound = o.int("delegated_round") ?: 0,
-                delegatedTitle = o.str("delegated_title").orEmpty(),
-                delegatedAccessMode = o.str("delegated_access_mode").orEmpty(),
-                delegatedWorktreePath = o.str("delegated_worktree_path").orEmpty(),
-                delegatedWorktreeBranch = o.str("delegated_worktree_branch").orEmpty(),
+                locations = locations.toToolLocations(),
+                requestedPerms = requestedPerms,
+                reason = reason.ifEmpty { null },
+                agentId = agentId,
+                agentLabel = agentLabel.ifEmpty { null },
+                agentLabelCode = agentLabelCode,
+                toolUseId = toolUseId.ifEmpty { null },
+                isPlan = isPlan,
+                renderedPlan = renderedPlan,
+                noClarify = noClarify,
+                asyncQuestion = asyncQuestion,
+                look = toToolLook(),
+                notice = notice,
+                noticeCode = noticeCode,
+                noticeArgs = noticeArgs,
+                asksInput = asksInput == true,
+                delegatedTaskId = delegatedTaskId,
+                delegatedHarness = delegatedHarness,
+                delegatedSession = delegatedSession,
+                delegatedRound = delegatedRound,
+                delegatedTitle = delegatedTitle,
+                delegatedAccessMode = delegatedAccessMode,
+                delegatedWorktreePath = delegatedWorktreePath,
+                delegatedWorktreeBranch = delegatedWorktreeBranch,
             )
         "elicitation" ->
             ElicitationRequest(
                 requestId = id,
-                server = o.str("server").orEmpty(),
-                message = o.str("message").orEmpty(),
-                url = o.textOrNull("url"),
-                fields =
-                    o.arr("fields").orEmpty().filterIsInstance<JsonObject>().map(::elicitFieldOf),
-                requestedSchema = o.obj("requested_schema"),
-                notice = o.str("notice").orEmpty(),
-                noticeCode = o.str("notice_code").orEmpty(),
-                noticeArgs = o.obj("notice_args"),
-                asksInput = o.bool("asks_input") != false,
-                agentId = o.str("agent_id").orEmpty(),
-                delegatedTaskId = o.str("delegated_task_id").orEmpty(),
-                delegatedHarness = o.str("delegated_harness").orEmpty(),
-                delegatedSession = o.str("delegated_session").orEmpty(),
-                delegatedRound = o.int("delegated_round") ?: 0,
-                delegatedTitle = o.str("delegated_title").orEmpty(),
-                delegatedAccessMode = o.str("delegated_access_mode").orEmpty(),
-                delegatedWorktreePath = o.str("delegated_worktree_path").orEmpty(),
-                delegatedWorktreeBranch = o.str("delegated_worktree_branch").orEmpty(),
+                server = server,
+                message = message,
+                url = url.ifEmpty { null },
+                fields = fields.orEmpty().map(ElicitFieldWire::toElicitField),
+                requestedSchema = requestedSchema,
+                notice = notice,
+                noticeCode = noticeCode,
+                noticeArgs = noticeArgs,
+                asksInput = asksInput != false,
+                agentId = agentId,
+                delegatedTaskId = delegatedTaskId,
+                delegatedHarness = delegatedHarness,
+                delegatedSession = delegatedSession,
+                delegatedRound = delegatedRound,
+                delegatedTitle = delegatedTitle,
+                delegatedAccessMode = delegatedAccessMode,
+                delegatedWorktreePath = delegatedWorktreePath,
+                delegatedWorktreeBranch = delegatedWorktreeBranch,
             )
         "peer_hold" ->
             PeerHoldRequest(
                 requestId = id,
-                peerFrom = o.str("peer_from").orEmpty(),
-                peerSession = o.textOrNull("peer_session"),
-                peerHarness = o.textOrNull("peer_harness"),
-                peerCause = o.str("peer_cause").orEmpty(),
-                peerPreview = o.str("peer_preview").orEmpty(),
-                peerTruncated = o.bool("peer_truncated") == true,
-                peerCanDeliver = o.bool("peer_can_deliver") == true,
-                peerCanAlways = o.bool("peer_can_always") == true,
-                notice = o.str("notice").orEmpty(),
-                noticeCode = o.str("notice_code").orEmpty(),
-                noticeArgs = o.obj("notice_args"),
+                peerFrom = peerFrom,
+                peerSession = peerSession.ifEmpty { null },
+                peerHarness = peerHarness.ifEmpty { null },
+                peerCause = peerCause,
+                peerPreview = peerPreview,
+                peerTruncated = peerTruncated,
+                peerCanDeliver = peerCanDeliver,
+                peerCanAlways = peerCanAlways,
+                notice = notice,
+                noticeCode = noticeCode,
+                noticeArgs = noticeArgs,
                 asksInput = false,
             )
         else -> null
     }
 }
 
-private fun questionOf(o: JsonObject): Question =
-    Question(
-        question = o.str("question").orEmpty(),
-        header = o.str("header").orEmpty(),
-        options =
-            o.arr("options").orEmpty().filterIsInstance<JsonObject>().map {
-                // preview 为 null 是没有预览，和空字符串的预览不同
-                QuestionOption(
-                    label = it.str("label").orEmpty(),
-                    description = it.str("description").orEmpty(),
-                    preview = it.str("preview"),
-                    title = it.str("title").orEmpty(),
-                    detail = it.str("detail").orEmpty(),
-                    recommended = it.bool("recommended") == true,
-                )
-            },
-        multiSelect = o.bool("multi_select") == true,
-        takesNotes = o.bool("takes_notes") == true,
-        answerKey = o.textOrNull("answer_key") ?: o.str("question").orEmpty(),
+private fun UserPromptWire.toToolLook(): ToolLook =
+    ToolLook(
+        icon = icon,
+        title = title,
+        titleCode = titleCode,
+        titleArgs = titleArgs,
+        phoneTool = phoneTool,
+        phoneArgs = phoneArgs,
+        path = path,
+        act = act,
+        hint = hint,
+        outcome = outcome,
+        hasDetail = hasDetail,
+        resultInDetail = resultInDetail,
+        detailVer = detailVer,
+        liveOutput = liveOutput,
+        exitCode = exitCode?.takeIf { it != 0 },
+        fileActivity = fileActivity?.toFileActivityOrNull(),
+        guiNeedsUser = guiNeedsUser,
+        guiStandbyId = guiStandbyId,
+        guiStandbyName = guiStandbyName,
     )
 
-private fun elicitFieldOf(o: JsonObject): ElicitField =
-    ElicitField(
-        key = o.str("key").orEmpty(),
-        title = o.str("title").orEmpty(),
-        description = o.str("description").orEmpty(),
-        required = o.bool("required") == true,
-        kind =
-            ElicitField.Kind.entries.firstOrNull { it.name.lowercase() == o.str("kind") }
-                ?: ElicitField.Kind.Text,
-        choices =
-            o.arr("choices").orEmpty().filterIsInstance<JsonObject>().map {
-                ElicitField.Choice(it.str("value").orEmpty(), it.str("label").orEmpty())
+private fun PromptQuestionWire.toQuestion(): Question =
+    Question(
+        question = question,
+        header = header,
+        options =
+            options.orEmpty().map {
+                QuestionOption(
+                    label = it.label,
+                    description = it.description,
+                    preview = it.preview,
+                    title = it.title,
+                    detail = it.detail,
+                    recommended = it.recommended,
+                )
             },
-        default = o.strings("default"),
-        min = o.double("min"),
-        max = o.double("max"),
-        minLength = o.int("min_length"),
-        maxLength = o.int("max_length"),
-        format = o.textOrNull("format"),
+        multiSelect = multiSelect,
+        takesNotes = takesNotes,
+        answerKey = answerKey.ifEmpty { question },
+    )
+
+private fun ElicitFieldWire.toElicitField(): ElicitField =
+    ElicitField(
+        key = key,
+        title = title,
+        description = description,
+        required = required,
+        kind =
+            ElicitField.Kind.entries.firstOrNull { it.name.lowercase() == kind }
+                ?: ElicitField.Kind.Text,
+        choices = choices.orEmpty().map { ElicitField.Choice(it.value, it.label) },
+        default = default.orEmpty(),
+        min = min,
+        max = max,
+        minLength = minLength,
+        maxLength = maxLength,
+        format = format.ifEmpty { null },
     )
 
 /** conv.subagent 里的 meta：子代理记录旁 meta.json 里界面要的几项。 */
@@ -633,14 +650,17 @@ data class ConvSubagent(
 
 /** 解码执行树或子代理载荷里的 Git worktree 状态对象。 */
 internal fun agentTreeWorktreeOf(o: JsonObject): AgentTreeWorktree =
+    HubWireJson.decode(AgentTreeWorktreeWire.serializer(), o, "worktree").toAgentTreeWorktree()
+
+internal fun AgentTreeWorktreeWire.toAgentTreeWorktree(): AgentTreeWorktree =
     AgentTreeWorktree(
-        path = o.str("path").orEmpty(),
-        branch = o.str("branch").orEmpty(),
-        baseCommit = o.str("base_commit").orEmpty(),
-        dirty = o.bool("dirty") == true,
-        changedFiles = o.int("changed_files") ?: 0,
-        aheadCommits = o.int("ahead_commits") ?: 0,
-        status = o.str("status").orEmpty(),
+        path = path,
+        branch = branch,
+        baseCommit = baseCommit,
+        dirty = dirty,
+        changedFiles = changedFiles,
+        aheadCommits = aheadCommits,
+        status = status,
     )
 
 /**
@@ -648,23 +668,30 @@ internal fun agentTreeWorktreeOf(o: JsonObject): AgentTreeWorktree =
  * [SubagentState.Loading]；非空但认不出时当 [SubagentState.Unfinished]。
  */
 internal fun convSubagentOf(toolUseId: String, o: JsonObject, items: List<ChatItem>): ConvSubagent =
+    HubWireJson.decode(SubagentPageWire.serializer(), o, "subagent")
+        .toConvSubagent(toolUseId, items)
+
+internal fun SubagentPageWire.toConvSubagent(
+    toolUseId: String,
+    items: List<ChatItem>,
+): ConvSubagent =
     ConvSubagent(
         toolUseId = toolUseId,
-        meta = o.obj("meta")?.let(::subagentMetaOf),
-        state = parseSubagentState(o.str("state")),
-        prompt = o.str("prompt").orEmpty(),
-        toolUses = o.int("tool_uses") ?: 0,
-        failure = o.textOrNull("failure"),
-        error = o.str("error").orEmpty(),
-        file = o.str("file").orEmpty(),
-        skipped = o.int("skipped") ?: 0,
+        meta = meta?.toSubagentMeta(),
+        state = parseSubagentState(state),
+        prompt = prompt,
+        toolUses = toolUses,
+        failure = failure.ifEmpty { null },
+        error = error,
+        file = file,
+        skipped = skipped,
         items = items,
-        swarmStatusText = o.str("swarmStatusText").orEmpty(),
-        modelName = o.str("modelName").orEmpty(),
-        modelText = o.str("modelText").orEmpty(),
-        accessMode = o.str("access_mode").orEmpty(),
-        worktree = o.obj("worktree")?.let(::agentTreeWorktreeOf),
-        worktreeLabel = o.str("worktreeLabel").orEmpty(),
+        swarmStatusText = swarmStatusText,
+        modelName = modelName,
+        modelText = modelText,
+        accessMode = accessMode,
+        worktree = worktree?.toAgentTreeWorktree(),
+        worktreeLabel = worktreeLabel,
     )
 
 private fun parseSubagentState(raw: String?): SubagentState =
@@ -674,17 +701,17 @@ private fun parseSubagentState(raw: String?): SubagentState =
         SubagentState.entries.firstOrNull { it.wire == raw } ?: SubagentState.Unfinished
     }
 
-private fun subagentMetaOf(o: JsonObject): SubagentMeta =
+private fun SubagentMetaWire.toSubagentMeta(): SubagentMeta =
     SubagentMeta(
-        agentId = o.str("agent_id").orEmpty(),
-        agentType = o.textOrNull("agent_type"),
-        description = o.textOrNull("description"),
-        model = o.textOrNull("model"),
-        effort = o.textOrNull("effort"),
-        finished = o.bool("finished") == true,
-        stopped = o.bool("stopped") == true,
-        failed = o.bool("failed") == true,
-        background = o.bool("background"),
+        agentId = agentId,
+        agentType = agentType.ifEmpty { null },
+        description = description.ifEmpty { null },
+        model = model.ifEmpty { null },
+        effort = effort.ifEmpty { null },
+        finished = finished,
+        stopped = stopped,
+        failed = failed,
+        background = background,
     )
 
 /** 中枢推送的一个会话的忙闲状态（`hub/sessionrow.go` 的 `Activity` 与 `Tasks`）。[activity] 为 null 是进程不在且无新回答。 */

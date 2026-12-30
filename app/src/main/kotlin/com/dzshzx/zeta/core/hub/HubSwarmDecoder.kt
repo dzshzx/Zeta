@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.conv.SwarmAlertView
 import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmControl
@@ -12,139 +11,140 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmRawDashboard
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.SwarmTextToken
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.obj
-import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.hub.wire.SwarmAlertViewWire
+import com.dzshzx.zeta.core.hub.wire.SwarmChannelWire
+import com.dzshzx.zeta.core.hub.wire.SwarmControlWire
+import com.dzshzx.zeta.core.hub.wire.SwarmEarlierReplyWire
+import com.dzshzx.zeta.core.hub.wire.SwarmMemberWire
+import com.dzshzx.zeta.core.hub.wire.SwarmMessageWire
+import com.dzshzx.zeta.core.hub.wire.SwarmPageWire
+import com.dzshzx.zeta.core.hub.wire.SwarmStateWire
+import com.dzshzx.zeta.core.hub.wire.SwarmTextTokenWire
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.intOrNull
 
 internal object HubSwarmDecoder {
     fun decodeSwarmState(obj: JsonObject): SwarmState =
+        decodeSwarmState(HubWireJson.decode(SwarmStateWire.serializer(), obj, "swarm"))
+
+    fun decodeSwarmState(wire: SwarmStateWire): SwarmState =
         SwarmState(
-            title = obj.str("title").orEmpty(),
-            members = obj.objectArray("members").map(::decodeSwarmMember),
-            workingCount = obj.int("workingCount") ?: 0,
-            alertCount = obj.int("alertCount") ?: 0,
-            remoteUnsupported = obj.flag("remoteUnsupported"),
-            backend = obj.str("backend").orEmpty(),
-            readError = obj.str("readError").orEmpty(),
+            title = wire.title,
+            members = wire.members.orEmpty().map(::decodeSwarmMember),
+            workingCount = wire.workingCount,
+            alertCount = wire.alertCount,
+            remoteUnsupported = wire.remoteUnsupported,
+            backend = wire.backend,
+            readError = wire.readError,
         )
 
-    fun decodeSwarmPage(obj: JsonObject): SwarmPage {
-        val rev = obj.int("rev") ?: 0
-        return SwarmPage(
-            watched = obj.flag("watched"),
-            loaded = obj.flag("loaded"),
-            rev = rev,
-            id = obj.str("id").orEmpty(),
-            title = obj.str("title").orEmpty(),
-            subtitle = obj.str("subtitle").orEmpty(),
-            backend = obj.str("backend").orEmpty(),
-            remoteUnsupported = obj.flag("remoteUnsupported"),
-            remoteNotice = obj.str("remoteNotice").orEmpty(),
-            head = obj.int("head") ?: 0,
-            boardEpoch = obj.int("boardEpoch") ?: 0,
-            workingCount = obj.int("workingCount") ?: 0,
-            alertCount = obj.int("alertCount") ?: 0,
-            omitted = obj.int("omitted") ?: 0,
-            total = obj.int("total") ?: 0,
-            readError = obj.str("readError").orEmpty(),
-            readNotice = obj.str("readNotice").orEmpty(),
-            stale = obj.flag("stale"),
-            lastPostTime = obj.str("lastPostTime").orEmpty(),
-            memberFilter = obj.str("memberFilter").orEmpty(),
-            filterChoices = obj.stringList("filterChoices"),
-            channels = obj.objectArray("channels").map(::decodeChannel),
-            visibleChannels = obj.objectArray("visibleChannels").map(::decodeChannel),
-            alerts = obj.objectArray("alerts").map(::decodeAlert),
-            messages = obj.objectArray("messages").map(::decodeMessage),
-            lineup =
-                obj.obj("lineup")?.let {
-                    HubWireJson.decode(SwarmLineup.serializer(), it, "swarm.lineup")
-                } ?: SwarmLineup(),
-            rawDashboard = obj.obj("dashboard")?.let { SwarmRawDashboard(rev, it) },
+    fun decodeSwarmPage(obj: JsonObject): SwarmPage =
+        decodeSwarmPage(HubWireJson.decode(SwarmPageWire.serializer(), obj, "swarm_page"))
+
+    fun decodeSwarmPage(wire: SwarmPageWire): SwarmPage =
+        SwarmPage(
+            watched = wire.watched,
+            loaded = wire.loaded,
+            rev = wire.rev,
+            id = wire.id,
+            title = wire.title,
+            subtitle = wire.subtitle,
+            backend = wire.backend,
+            remoteUnsupported = wire.remoteUnsupported,
+            remoteNotice = wire.remoteNotice,
+            head = wire.head,
+            boardEpoch = wire.boardEpoch,
+            workingCount = wire.workingCount,
+            alertCount = wire.alertCount,
+            omitted = wire.omitted,
+            total = wire.total,
+            readError = wire.readError,
+            readNotice = wire.readNotice,
+            stale = wire.stale,
+            lastPostTime = wire.lastPostTime,
+            memberFilter = wire.memberFilter,
+            filterChoices = wire.filterChoices.orEmpty(),
+            channels = wire.channels.orEmpty().map(::decodeChannel),
+            visibleChannels = wire.visibleChannels.orEmpty().map(::decodeChannel),
+            alerts = wire.alerts.orEmpty().map(::decodeAlert),
+            messages = wire.messages.orEmpty().map(::decodeMessage),
+            lineup = wire.lineup ?: SwarmLineup(),
+            rawDashboard = wire.dashboard?.let { SwarmRawDashboard(wire.rev, it) },
         )
-    }
 
     fun decodeSwarmEarlier(obj: JsonObject): SwarmEarlierReply =
+        decodeSwarmEarlier(
+            HubWireJson.decode(SwarmEarlierReplyWire.serializer(), obj, "swarm_earlier"),
+        )
+
+    fun decodeSwarmEarlier(wire: SwarmEarlierReplyWire): SwarmEarlierReply =
         SwarmEarlierReply(
-            omitted = obj.int("omitted") ?: 0,
-            total = obj.int("total") ?: 0,
-            boardEpoch = obj.int("boardEpoch") ?: 0,
-            stale = obj.flag("stale"),
-            located = obj.flag("located"),
-            found = obj.flag("found"),
-            locateSeq = obj.int("locateSeq") ?: 0,
-            locateIndex = obj.int("locateIndex") ?: -1,
-            board = obj.obj("board")?.let(::decodeSwarmPage) ?: SwarmPage(),
+            omitted = wire.omitted,
+            total = wire.total,
+            boardEpoch = wire.boardEpoch,
+            stale = wire.stale,
+            located = wire.located,
+            found = wire.found,
+            locateSeq = wire.locateSeq,
+            locateIndex = wire.locateIndex,
+            board = wire.board?.let(::decodeSwarmPage) ?: SwarmPage(),
         )
 
-    private fun decodeSwarmMember(obj: JsonObject): SwarmMember =
-        SwarmMember(conversationId = obj.str("conversationId").orEmpty())
+    private fun decodeSwarmMember(wire: SwarmMemberWire): SwarmMember =
+        SwarmMember(conversationId = wire.conversationId)
 
-    private fun decodeAlert(obj: JsonObject): SwarmAlertView =
+    private fun decodeAlert(wire: SwarmAlertViewWire): SwarmAlertView =
         SwarmAlertView(
-            id = obj.str("id").orEmpty(),
-            kind = obj.str("kind").orEmpty(),
-            member = obj.str("member").orEmpty(),
-            conversationId = obj.str("conversationId").orEmpty(),
-            detail = obj.str("detail").orEmpty(),
-            since = obj.long("since") ?: 0L,
-            text = obj.str("text").orEmpty(),
-            severity = obj.str("severity").orEmpty(),
+            id = wire.id,
+            kind = wire.kind,
+            member = wire.member,
+            conversationId = wire.conversationId,
+            detail = wire.detail,
+            since = wire.since,
+            text = wire.text,
+            severity = wire.severity,
         )
 
-    private fun decodeChannel(obj: JsonObject): SwarmChannel =
+    private fun decodeChannel(wire: SwarmChannelWire): SwarmChannel =
         SwarmChannel(
-            name = obj.str("name").orEmpty(),
-            topic = obj.str("topic").orEmpty(),
-            createdBy = obj.str("createdBy").orEmpty(),
-            archived = obj.flag("archived"),
+            name = wire.name,
+            topic = wire.topic,
+            createdBy = wire.createdBy,
+            archived = wire.archived,
         )
 
-    private fun decodeControl(obj: JsonObject): SwarmControl =
+    private fun decodeControl(wire: SwarmControlWire): SwarmControl =
         SwarmControl(
-            op = obj.str("op").orEmpty(),
-            channel = obj.str("channel").orEmpty(),
-            topic = obj.str("topic").orEmpty(),
-            members = obj.stringList("members"),
+            op = wire.op,
+            channel = wire.channel,
+            topic = wire.topic,
+            members = wire.members.orEmpty(),
         )
 
-    private fun decodeToken(obj: JsonObject): SwarmTextToken =
+    private fun decodeToken(wire: SwarmTextTokenWire): SwarmTextToken =
         SwarmTextToken(
-            kind = obj.str("kind").orEmpty(),
-            text = obj.str("text").orEmpty(),
-            seq = obj.int("seq") ?: 0,
+            kind = wire.kind,
+            text = wire.text,
+            seq = wire.seq,
         )
 
-    private fun decodeMessage(obj: JsonObject): SwarmMessage =
+    private fun decodeMessage(wire: SwarmMessageWire): SwarmMessage =
         SwarmMessage(
-            seq = obj.int("seq") ?: 0,
-            agent = obj.str("agent").orEmpty(),
-            text = obj.str("text").orEmpty(),
-            time = obj.str("time").orEmpty(),
-            shortTime = obj.str("shortTime").orEmpty(),
-            timestamp = obj.long("timestamp") ?: 0L,
-            kind = obj.str("kind").orEmpty(),
-            requestId = obj.str("requestId").orEmpty(),
-            channel = obj.str("channel").orEmpty(),
-            control = obj.obj("control")?.let(::decodeControl),
-            mentions = obj.stringList("mentions"),
-            all = obj.flag("all"),
-            channelMentions = obj.stringList("channelMentions"),
-            viaChannel = obj.stringList("viaChannel"),
-            seqRefs = obj.intArray("seqRefs"),
-            tokens = obj.objectArray("tokens").map(::decodeToken),
+            seq = wire.seq,
+            agent = wire.agent,
+            text = wire.text,
+            time = wire.time,
+            shortTime = wire.shortTime,
+            timestamp = wire.timestamp,
+            kind = wire.kind,
+            requestId = wire.requestId,
+            channel = wire.channel,
+            control = wire.control?.let(::decodeControl),
+            mentions = wire.mentions.orEmpty(),
+            all = wire.all,
+            channelMentions = wire.channelMentions.orEmpty(),
+            viaChannel = wire.viaChannel.orEmpty(),
+            seqRefs = wire.seqRefs.orEmpty(),
+            tokens = wire.tokens.orEmpty().map(::decodeToken),
         )
-
-    private fun JsonObject.objectArray(key: String): List<JsonObject> =
-        arr(key).orEmpty().filterIsInstance<JsonObject>()
-
-    private fun JsonObject.intArray(key: String): List<Int> =
-        arr(key).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
 }

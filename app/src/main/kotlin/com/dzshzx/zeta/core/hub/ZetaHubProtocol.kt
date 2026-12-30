@@ -1,7 +1,9 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
+import com.dzshzx.zeta.core.conv.toUserPrompt
 import com.dzshzx.zeta.core.hub.wire.AnswerRequestWire
 import com.dzshzx.zeta.core.hub.wire.CallRequestWire
 import com.dzshzx.zeta.core.hub.wire.DropKeyRequestWire
@@ -14,9 +16,11 @@ import com.dzshzx.zeta.core.hub.wire.ParseKeyRequestWire
 import com.dzshzx.zeta.core.hub.wire.SetLangRequestWire
 import com.dzshzx.zeta.core.hub.wire.SimpleRequestWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
+import com.dzshzx.zeta.core.hub.wire.UserPromptWire
 import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -78,6 +82,7 @@ data class HubEvent(
     val busy: Boolean = false,
     val reason: String = "",
     val raw: JsonObject,
+    val prompts: List<UserPrompt>? = null,
 )
 
 /** `zeta-hub` 调用失败、握手失败或子进程不可用时抛出的异常。 */
@@ -135,13 +140,24 @@ internal object ZetaHubProtocol {
 
     fun encodeCall(id: Long, callMethod: String, params: JsonObject): JsonObject =
         HubWireJson.encodeObject(
-            CallRequestWire.serializer(),
+            CallRequestWire.serializer(JsonObject.serializer()),
             CallRequestWire(
                 method = "call",
                 id = id,
                 call = callMethod,
                 params = params.takeIf { it.isNotEmpty() },
             ),
+        )
+
+    fun <T> encodeCall(
+        id: Long,
+        callMethod: String,
+        serializer: KSerializer<T>,
+        params: T?,
+    ): JsonObject =
+        HubWireJson.encodeObject(
+            CallRequestWire.serializer(serializer),
+            CallRequestWire(method = "call", id = id, call = callMethod, params = params),
         )
 
     fun encodeSimple(id: Long, method: String): JsonObject =
@@ -236,6 +252,7 @@ internal object ZetaHubProtocol {
             busy = wire.busy,
             reason = wire.reason,
             raw = obj,
+            prompts = wire.prompts?.mapNotNull(UserPromptWire::toUserPrompt),
         )
     }
 

@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.service.notification.StatusBarNotification
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PhoneNotificationItemWire
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -16,8 +18,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** 一条待入库的通知快照（已展开正文，绝不打码）。 */
 internal data class ArchiveInput(
@@ -47,17 +47,21 @@ internal data class ArchivedNotification(
     val ongoing: Boolean,
     val category: String?,
 ) {
-    fun toWireJson(): JsonObject = buildJsonObject {
-        put("seq", seq)
-        put("dedup_key", dedupKey)
-        put("sbn_key", sbnKey)
-        put("pkg", pkg)
-        put("post_time", postTime)
-        if (!title.isNullOrEmpty()) put("title", title)
-        if (!body.isNullOrEmpty()) put("body", body)
-        put("ongoing", ongoing)
-        if (!category.isNullOrEmpty()) put("category", category)
-    }
+    internal fun toWire(): PhoneNotificationItemWire =
+        PhoneNotificationItemWire(
+            seq = seq,
+            dedupKey = dedupKey,
+            sbnKey = sbnKey,
+            pkg = pkg,
+            postTime = postTime,
+            title = title.orEmpty(),
+            body = body.orEmpty(),
+            ongoing = ongoing,
+            category = category.orEmpty(),
+        )
+
+    fun toWireJson(): JsonObject =
+        HubWireJson.encodeObject(PhoneNotificationItemWire.serializer(), toWire())
 
     /** 估算序列化成单条 JSON 元素的 UTF-8 字节数（含 JSON 键与分隔符余量，零分配）。 */
     fun approxWireBytes(): Int =

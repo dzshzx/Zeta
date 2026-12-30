@@ -1,7 +1,12 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.wire.ChatItemWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.WorkStepWire
 import com.dzshzx.zeta.i18n.UiLanguage
 import java.io.File
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -12,6 +17,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -40,6 +46,32 @@ class ChatItemJsonTest {
             val goForm = recorded.map { dropZero(it) as JsonObject }
             val read = goForm.map(::chatItemOf)
             assertEquals(case.name, goForm, read.map { dropZero(chatItemJson(it)) })
+        }
+    }
+
+    @Test
+    fun strictContractDecodesAllRecordedTranscriptGoldenFixtures() {
+        val listSerializer = ListSerializer(ChatItemWire.serializer())
+        for (case in cases()) {
+            val rawText = case.readText()
+            val strictWire =
+                HubWireJson.strictContractJson.decodeFromString(listSerializer, rawText)
+            val fromStrict = strictWire.map { it.toChatItem(conv = "c-strict") }
+            val fromStream = chatItemsFromJson(rawText, conv = "c-strict")
+            val fromObjects =
+                Json.parseToJsonElement(rawText).jsonArray.map {
+                    chatItemOf(it.jsonObject, conv = "c-strict")
+                }
+            assertEquals("${case.name} strict vs stream", fromStrict, fromStream)
+            assertEquals("${case.name} strict vs object", fromStrict, fromObjects)
+        }
+
+        // 严格模式必须拦截 WorkStepWire 中的废弃或未声明字段（如旧字段 patch）
+        assertThrows(SerializationException::class.java) {
+            HubWireJson.strictContractJson.decodeFromString(
+                WorkStepWire.serializer(),
+                """{"kind":"tool","id":"t","name":"Edit","status":"success","patch":{"hunks":[]}}""",
+            )
         }
     }
 
@@ -417,6 +449,72 @@ class ChatItemJsonTest {
         )
         assertTrue(steps[5].fileActivityPreview!!.empty)
         assertEquals(dropZero(o), dropZero(chatItemJson(work)))
+    }
+
+    @Test
+    fun largeMixedListDecodeBaseline() {
+        val base =
+            cases().flatMap { case ->
+                Json.parseToJsonElement(case.readText()).jsonArray.map { it.jsonObject }
+            } +
+                listOf(
+                    Json.parseToJsonElement(
+                            """{"kind":"answer","id":"bench-a","text":"看图\n![a](/w/a.png)",""" +
+                                """"answer_images":{"text":"看图","groups":[[{"kind":"file","path":"/w/a.png","version":"1k-2a"}]]},""" +
+                                """"rendered_text":"看图 [A](conversation://11112222)",""" +
+                                """"conversation_links":[{"id":"11112222","label":"A","exists":true}]}""",
+                        )
+                        .jsonObject,
+                    Json.parseToJsonElement(
+                            """{"kind":"notice","id":"bench-n","text":"已自动压缩上下文","code":"noticeAutoCompacted",""" +
+                                """"compaction":{"trigger":"auto","pre_tokens":148200,"post_tokens":21400,"post_tokens_excludes_system":true,"covered_turns":14,"has_summary":true}}""",
+                        )
+                        .jsonObject,
+                    Json.parseToJsonElement(
+                            """{"kind":"work","id":"bench-w","steps":[""" +
+                                """{"kind":"tool","id":"bench-t","name":"Edit","status":"success","has_detail":true,"detail_ver":"v1",""" +
+                                """"locations":[{"path":"/w/big.kt","line":42}],""" +
+                                """"terminals":[{"terminal_id":"term-1","command":"go test","cwd":"/w","output":"ok","exit_code":0}],""" +
+                                """"diff":{"path":"/w/big.kt","numbered":true,"added":17,"removed":9,"line_count":26,"deferred":true,"hunks":null},""" +
+                                """"file_activity":{"kind":"read","start_line":10,"end_line":25,"total_lines":100},""" +
+                                """"file_activity_preview":{"kind":"read","read_lines":[{"num":10,"text":"val a = 1"}],"head_count":1,"omitted":14}}]}""",
+                        )
+                        .jsonObject,
+                )
+        val total = 1_000
+        val objects = List(total) { idx -> base[idx % base.size] }
+        val arrayText = JsonArray(objects).toString()
+
+        // 预热 JIT，减少冷编译噪声
+        repeat(5) {
+            val warmed = objects.map { chatItemOf(it, conv = "c1") }
+            assertEquals(total, warmed.size)
+            val warmedStr = chatItemsFromJson(arrayText, conv = "c1")
+            assertEquals(total, warmedStr.size)
+        }
+
+        val rounds = 15
+        val objTimesMs = DoubleArray(rounds)
+        val e2eTimesMs = DoubleArray(rounds)
+        repeat(rounds) { r ->
+            val t0 = System.nanoTime()
+            val decoded = objects.map { chatItemOf(it, conv = "c1") }
+            objTimesMs[r] = (System.nanoTime() - t0) / 1_000_000.0
+            assertEquals(total, decoded.size)
+
+            val t1 = System.nanoTime()
+            val decodedE2e = chatItemsFromJson(arrayText, conv = "c1")
+            e2eTimesMs[r] = (System.nanoTime() - t1) / 1_000_000.0
+            assertEquals(total, decodedE2e.size)
+        }
+        objTimesMs.sort()
+        e2eTimesMs.sort()
+        val medianObjMs = objTimesMs[rounds / 2]
+        val medianE2eMs = e2eTimesMs[rounds / 2]
+        println(
+            "CHAT_ITEM_DECODE_BENCH count=$total medianObjMs=${"%.3f".format(medianObjMs)} medianE2eMs=${"%.3f".format(medianE2eMs)}",
+        )
+        assertTrue("1000 条混合聊天条目解码耗时异常：${medianE2eMs}ms", medianE2eMs < 2_000.0)
     }
 
     private fun dropZero(element: JsonElement): JsonElement =

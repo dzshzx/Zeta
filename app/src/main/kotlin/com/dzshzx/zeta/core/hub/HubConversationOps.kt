@@ -4,7 +4,6 @@ import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
-import com.dzshzx.zeta.core.FileActivityView
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeDetailData
 import com.dzshzx.zeta.core.PermissionReply
@@ -19,18 +18,21 @@ import com.dzshzx.zeta.core.conv.SubagentControls
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.convMessageOf
-import com.dzshzx.zeta.core.conv.convSubagentOf
-import com.dzshzx.zeta.core.conv.taskOutputOf
+import com.dzshzx.zeta.core.conv.toConvSubagent
+import com.dzshzx.zeta.core.conv.toTaskOutput
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.core.fileDiffOf
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.NoticeDetailReplyWire
 import com.dzshzx.zeta.core.hub.wire.SetTimeZoneParamsWire
-import com.dzshzx.zeta.core.int
-import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.hub.wire.SubagentPageWire
+import com.dzshzx.zeta.core.hub.wire.TaskOutputReplyWire
+import com.dzshzx.zeta.core.hub.wire.ToolDetailReplyWire
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.toChatItem
+import com.dzshzx.zeta.core.toFileActivityViewOrNull
+import com.dzshzx.zeta.core.toFileDiff
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import java.util.Collections
@@ -668,19 +670,18 @@ internal constructor(
     private fun fetchToolDetail(client: HubTransport, params: JsonObject): ToolDetailData? =
         runCatching {
             val obj = client.call("tool.detail", params) as? JsonObject ?: return@runCatching null
-            val text = obj.str("text") ?: return@runCatching null
-            val diff = obj.obj("diff")?.let(::fileDiffOf)
-            val fileActivityView = obj.obj("file_activity_view")?.let(FileActivityView::of)
+            val wire = HubWireJson.decode(ToolDetailReplyWire.serializer(), obj, "tool.detail")
+            val text = wire.text ?: return@runCatching null
             ToolDetailData(
                 text = text,
-                diff = diff,
-                head = obj.str("head").orEmpty(),
-                result = obj.str("result").orEmpty(),
-                fileActivityView = fileActivityView,
-                truncated = obj.bool("truncated") == true,
-                totalLines = obj.int("total_lines") ?: 0,
-                totalBytes = obj.int("total_bytes") ?: 0,
-                degraded = obj.bool("degraded") == true,
+                diff = wire.diff?.toFileDiff(),
+                head = wire.head,
+                result = wire.result,
+                fileActivityView = wire.fileActivityView?.toFileActivityViewOrNull(),
+                truncated = wire.truncated,
+                totalLines = wire.totalLines,
+                totalBytes = wire.totalBytes,
+                degraded = wire.degraded,
             )
         }
         .getOrNull()
@@ -752,15 +753,16 @@ internal constructor(
     private fun fetchNoticeDetail(client: HubTransport, params: JsonObject): NoticeDetailData? =
         runCatching {
             val obj = client.call("notice.detail", params) as? JsonObject ?: return@runCatching null
+            val wire = HubWireJson.decode(NoticeDetailReplyWire.serializer(), obj, "notice.detail")
             NoticeDetailData(
-                summary = obj.str("summary").orEmpty(),
-                available = obj.bool("available") == true,
-                truncated = obj.bool("truncated") == true,
-                trigger = obj.str("trigger").orEmpty(),
-                preTokens = obj.long("pre_tokens"),
-                postTokens = obj.long("post_tokens"),
-                postTokensExcludesSystem = obj.bool("post_tokens_excludes_system") == true,
-                coveredTurns = obj.int("covered_turns") ?: 0,
+                summary = wire.summary,
+                available = wire.available,
+                truncated = wire.truncated,
+                trigger = wire.trigger,
+                preTokens = wire.preTokens,
+                postTokens = wire.postTokens,
+                postTokensExcludesSystem = wire.postTokensExcludesSystem,
+                coveredTurns = wire.coveredTurns,
             )
         }
         .getOrNull()
@@ -1859,8 +1861,11 @@ internal constructor(
         val params = buildJsonObject { put("task", taskId) }.onConv(optionalConvId(conv))
         val res =
             runCatching { client.call("taskoutput", params) as? JsonObject }.getOrNull() ?: return
-        if (!res.flag("got")) return
-        val output = taskOutputOf(res)
+        val wire =
+            runCatching { HubWireJson.decode(TaskOutputReplyWire.serializer(), res, "taskoutput") }
+                .getOrNull() ?: return
+        if (!wire.got) return
+        val output = wire.toTaskOutput()
         runtime.main.post { conv.coreTaskOutput(taskId, output) }
     }
 
@@ -1868,11 +1873,12 @@ internal constructor(
         val params = buildJsonObject { put("tool_use_id", toolUseId) }.onConv(optionalConvId(conv))
         val res =
             runCatching { client.call("subagent", params) as? JsonObject }.getOrNull() ?: return
-        val items =
-            (res["items"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
-                com.dzshzx.zeta.core.chatItemOf(it, conv.view.state.key)
-            }
-        val sub = convSubagentOf(toolUseId, res, items)
+        val wire =
+            runCatching { HubWireJson.decode(SubagentPageWire.serializer(), res, "subagent") }
+                .getOrNull() ?: return
+        val convKey = conv.view.state.key
+        val items = wire.items.orEmpty().map { it.toChatItem(convKey) }
+        val sub = wire.toConvSubagent(toolUseId, items)
         runtime.main.post { conv.coreSubagent(sub) }
     }
 

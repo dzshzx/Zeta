@@ -433,7 +433,7 @@ class HubPhoneBridgeTest {
         val enabled =
             HubPhoneBridge.phoneConfigFor(true, device = "Xiaomi 17", deviceId = "a1b2c3d4e5f6")
         assertTrue(enabled.phone)
-        assertEquals(PhoneToolCatalog.definitions, enabled.tools)
+        assertEquals(PhoneToolCatalog.wireDefinitions, enabled.tools)
         assertTrue(enabled.tools.isNotEmpty())
         assertEquals(PhoneToolCatalog.INSTRUCTIONS, enabled.instructions)
         assertTrue(enabled.instructions.isNotBlank())

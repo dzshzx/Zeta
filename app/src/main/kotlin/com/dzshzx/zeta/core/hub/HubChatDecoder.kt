@@ -5,9 +5,7 @@ import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.BackgroundUsageView
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ContextLevel
-import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
@@ -15,7 +13,6 @@ import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
 import com.dzshzx.zeta.core.UserPrompt
-import com.dzshzx.zeta.core.chatItemOf
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
 import com.dzshzx.zeta.core.conv.AllowAll
@@ -27,7 +24,6 @@ import com.dzshzx.zeta.core.conv.ComposerPermission
 import com.dzshzx.zeta.core.conv.ComposerSpeed
 import com.dzshzx.zeta.core.conv.ConfigOption
 import com.dzshzx.zeta.core.conv.ConfigOptionChoice
-import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvState
@@ -43,13 +39,17 @@ import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.conv.WorkflowPage
 import com.dzshzx.zeta.core.conv.WorkflowPageRest
 import com.dzshzx.zeta.core.conv.WorkflowRun
-import com.dzshzx.zeta.core.conv.artifactInfoOf
-import com.dzshzx.zeta.core.conv.backgroundTaskOf
+import com.dzshzx.zeta.core.conv.toArtifactInfo
+import com.dzshzx.zeta.core.conv.toBackgroundTask
+import com.dzshzx.zeta.core.conv.toConvMessage
+import com.dzshzx.zeta.core.conv.toUserPrompt
 import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.hub.wire.ActionReplyWire
 import com.dzshzx.zeta.core.hub.wire.AllowAllWire
+import com.dzshzx.zeta.core.hub.wire.ArtifactInfoWire
 import com.dzshzx.zeta.core.hub.wire.BackgroundInfoWire
 import com.dzshzx.zeta.core.hub.wire.BackgroundStatusWire
+import com.dzshzx.zeta.core.hub.wire.BackgroundTaskWire
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.ComposerBackgroundUsageWire
 import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
@@ -68,9 +68,14 @@ import com.dzshzx.zeta.core.hub.wire.SlashCommandWire
 import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.hub.wire.StepPatchWire
+import com.dzshzx.zeta.core.hub.wire.SwarmStateWire
 import com.dzshzx.zeta.core.hub.wire.TodoWire
 import com.dzshzx.zeta.core.hub.wire.TurnActivityWire
-import com.dzshzx.zeta.core.workStepOf
+import com.dzshzx.zeta.core.hub.wire.UserPromptWire
+import com.dzshzx.zeta.core.toChatItem
+import com.dzshzx.zeta.core.toHandoffCard
+import com.dzshzx.zeta.core.toOccupant
+import com.dzshzx.zeta.core.toWorkStep
 import java.util.EnumSet
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -344,7 +349,7 @@ internal object HubChatDecoder {
         array.orEmpty().filterIsInstance<JsonObject>().mapNotNull(::userPromptOf)
 
     fun decodeEventPrompts(event: HubEvent): List<UserPrompt> =
-        decodePrompts(event.raw["prompts"] as? JsonArray)
+        event.prompts ?: decodePrompts(event.raw["prompts"] as? JsonArray)
 
     fun decodeEventPayload(event: HubEvent): JsonObject? = event.raw["payload"] as? JsonObject
 
@@ -360,7 +365,7 @@ internal object HubChatDecoder {
             cwd = wire.cwd,
             harness = Harnesses.resolveOrDefault(wire.harness),
             busy = wire.busy,
-            prompts = wire.prompts.orEmpty().mapNotNull(::userPromptOf),
+            prompts = wire.prompts.orEmpty().mapNotNull(UserPromptWire::toUserPrompt),
         )
     }
 
@@ -379,8 +384,8 @@ internal object HubChatDecoder {
             status = wire.status,
             turnActivity = wire.turnActivity?.let(::toTurnActivity),
             blocked = wire.blocked,
-            occupant = wire.occupant?.let(Occupant::of),
-            handoff = wire.handoff?.let(HandoffCard::of),
+            occupant = wire.occupant?.toOccupant(),
+            handoff = wire.handoff?.toHandoffCard(),
             loadingHistory = wire.loadingHistory,
             earlier = wire.earlier,
             earlierLoading = wire.earlierLoading,
@@ -388,8 +393,8 @@ internal object HubChatDecoder {
             tasks = toTasks(wire.tasks.valueOrNull()),
             queued = toQueued(wire, composer),
             steering = composer?.steering == true,
-            prompts = wire.prompts.valueOrNull().orEmpty().mapNotNull(::userPromptOf),
-            recalled = wire.recalled?.let(::toConvMessage),
+            prompts = wire.prompts.valueOrNull().orEmpty().mapNotNull(UserPromptWire::toUserPrompt),
+            recalled = wire.recalled?.toConvMessage(),
             model = model,
             reportedModel = wire.model.ifEmpty { null },
             effort = composer?.effort?.ifEmpty { null },
@@ -606,7 +611,7 @@ internal object HubChatDecoder {
                 remove = change.remove,
                 items =
                     if (stepPatch != null || append != null) emptyList()
-                    else change.items.orEmpty().map { chatItemOf(it, coreKey) },
+                    else change.items.orEmpty().map { it.toChatItem(coreKey) },
                 append = append,
                 stepPatch = stepPatch,
             )
@@ -623,14 +628,14 @@ internal object HubChatDecoder {
                         "items[].step_patch.updates[].index",
                         "non-negative int",
                     )
-                val obj =
+                val stepWire =
                     u.step
                         ?: throw HubFormatException(
                             "items[].step_patch.updates[].step",
                             "an object",
                         )
                 val step =
-                    workStepOf(obj, coreKey)
+                    stepWire.toWorkStep(coreKey)
                         ?: throw HubFormatException(
                             "items[].step_patch.updates[].step",
                             "valid work step",
@@ -638,8 +643,8 @@ internal object HubChatDecoder {
                 StepPatchUpdate(u.index, step)
             }
         val append =
-            wire.append.orEmpty().map { obj ->
-                workStepOf(obj, coreKey)
+            wire.append.orEmpty().map { stepWire ->
+                stepWire.toWorkStep(coreKey)
                     ?: throw HubFormatException("items[].step_patch.append[]", "valid work step")
             }
         return StepPatch(id = id, updates = updates, append = append)
@@ -668,12 +673,12 @@ internal object HubChatDecoder {
             .ifEmpty { null }
             ?.let(::TodoList)
 
-    private fun toTasks(list: List<JsonObject>?): List<BackgroundTask> =
-        list.orEmpty().map(::backgroundTaskOf)
+    private fun toTasks(list: List<BackgroundTaskWire>?): List<BackgroundTask> =
+        list.orEmpty().map(BackgroundTaskWire::toBackgroundTask)
 
     private fun toQueued(wire: ChatWire, composer: ComposerWire?): List<ConvMessage> {
         val raw = wire.rawQueued.valueOrNull()
-        if (raw != null) return raw.map(::toConvMessage)
+        if (raw != null) return raw.map(ConvMessageWire::toConvMessage)
         if (wire.rawQueued.isPresent) return emptyList()
         return composer?.queued.orEmpty().map {
             ConvMessage(
@@ -684,19 +689,6 @@ internal object HubChatDecoder {
             )
         }
     }
-
-    private fun toConvMessage(wire: ConvMessageWire): ConvMessage =
-        ConvMessage(
-            uuid = wire.uuid,
-            text = wire.text,
-            images =
-                wire.images.orEmpty().map {
-                    ConvImage(mediaType = it.mediaType, data = it.data, original = it.original)
-                },
-            files = wire.files.orEmpty(),
-            waitMode = wire.waitMode,
-            canCancel = wire.canCancel != false,
-        )
 
     internal fun toCommands(list: List<SlashCommandWire>?): List<SlashCommand> =
         list.orEmpty().mapNotNull { cmd ->
@@ -709,10 +701,11 @@ internal object HubChatDecoder {
             )
         }
 
-    private fun toArtifacts(list: List<JsonObject>?): List<ArtifactInfo> =
-        list.orEmpty().map(::artifactInfoOf)
+    private fun toArtifacts(list: List<ArtifactInfoWire>?): List<ArtifactInfo> =
+        list.orEmpty().map(ArtifactInfoWire::toArtifactInfo)
 
-    private fun decodeSwarm(obj: JsonObject): SwarmState = HubSwarmDecoder.decodeSwarmState(obj)
+    private fun decodeSwarm(wire: SwarmStateWire): SwarmState =
+        HubSwarmDecoder.decodeSwarmState(wire)
 
     fun decodeSwarmPage(obj: JsonObject): SwarmPage = HubSwarmDecoder.decodeSwarmPage(obj)
 

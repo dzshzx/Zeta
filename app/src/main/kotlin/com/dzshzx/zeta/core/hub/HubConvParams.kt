@@ -2,7 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.conv.ConvImage
-import com.dzshzx.zeta.core.conv.replyJson
+import com.dzshzx.zeta.core.conv.toPermissionReplyWire
 import com.dzshzx.zeta.core.hub.wire.AnswerPromptParamsWire
 import com.dzshzx.zeta.core.hub.wire.BgOpenAndSendParamsWire
 import com.dzshzx.zeta.core.hub.wire.ChoiceParamsWire
@@ -13,6 +13,8 @@ import com.dzshzx.zeta.core.hub.wire.ConvRefParamsWire
 import com.dzshzx.zeta.core.hub.wire.ConvSendParamsWire
 import com.dzshzx.zeta.core.hub.wire.ElicitPromptParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.McpRpcResponseWire
+import com.dzshzx.zeta.core.hub.wire.PermissionRulesWire
 import com.dzshzx.zeta.core.hub.wire.PhoneReplyParamsWire
 import com.dzshzx.zeta.core.hub.wire.UnattendedWire
 import kotlinx.serialization.json.JsonElement
@@ -53,7 +55,16 @@ internal object HubConvParams {
     fun phoneReplyParams(backend: String, requestId: String, response: JsonElement): JsonObject =
         HubWireJson.encodeObject(
             PhoneReplyParamsWire.serializer(),
-            PhoneReplyParamsWire(backend, requestId, response),
+            PhoneReplyParamsWire(
+                backend = backend,
+                requestId = requestId,
+                response =
+                    HubWireJson.decode(
+                        McpRpcResponseWire.serializer(),
+                        response,
+                        "phone.reply.response",
+                    ),
+            ),
         )
 
     fun openParams(
@@ -118,7 +129,10 @@ internal object HubConvParams {
                 images = spec.images.map(::toWireImage),
                 mode = spec.mode,
                 allowAll = spec.allowAll,
-                rules = spec.rules,
+                rules =
+                    spec.rules?.let {
+                        HubWireJson.decode(PermissionRulesWire.serializer(), it, "bg.rules")
+                    },
                 unattended = spec.unattended?.let(::toWireUnattended),
             ),
         )
@@ -126,7 +140,7 @@ internal object HubConvParams {
     fun answerParams(requestId: String, reply: PermissionReply): JsonObject =
         HubWireJson.encodeObject(
             AnswerPromptParamsWire.serializer(),
-            AnswerPromptParamsWire(requestId, replyJson(reply)),
+            AnswerPromptParamsWire(requestId, toPermissionReplyWire(reply)),
         )
 
     fun elicitParams(

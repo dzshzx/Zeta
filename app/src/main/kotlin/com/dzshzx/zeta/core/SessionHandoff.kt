@@ -4,9 +4,13 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.hub.wire.HandoffCardWire
+import com.dzshzx.zeta.core.hub.wire.HandoffResultWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.OccupantWire
+import com.dzshzx.zeta.core.hub.wire.OptionalField
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -40,19 +44,26 @@ data class Occupant(
          * conv.state 里的 occupant（`{status, waiting_for, hands_over, app, harness, device,
          * local}`，后四项可省）：`status` 为 null 是没人占着；没有 `status` 的当作还占着、看不出忙闲。
          */
-        fun of(o: JsonObject): Occupant? {
-            if (o["status"] is JsonNull) return null
-            return Occupant(
-                o.str("status") ?: UNKNOWN,
-                o.str("waiting_for"),
-                handsOver = o.bool("hands_over") != false,
-                app = o.str("app")?.ifEmpty { null },
-                device = o.str("device")?.ifEmpty { null },
-                local = o.bool("local") == true,
-                harness = o.str("harness")?.ifEmpty { null },
-            )
-        }
+        fun of(o: JsonObject): Occupant? =
+            HubWireJson.decode(OccupantWire.serializer(), o, "occupant").toOccupant()
     }
+}
+
+internal fun OccupantWire.toOccupant(): Occupant? {
+    val resolvedStatus =
+        when (val st = status) {
+            OptionalField.Absent -> Occupant.UNKNOWN
+            is OptionalField.Present -> st.value ?: return null
+        }
+    return Occupant(
+        status = resolvedStatus,
+        waitingFor = waitingFor,
+        handsOver = handsOver,
+        app = app.ifEmpty { null },
+        device = device.ifEmpty { null },
+        local = local,
+        harness = harness.ifEmpty { null },
+    )
 }
 
 /** 「别处运行」接管卡片（由中枢 `hub/chat.BuildHandoffCard` 统一按界面语言算出）。 */
@@ -66,15 +77,18 @@ data class HandoffCard(
 ) {
     companion object {
         fun of(o: JsonObject): HandoffCard =
-            HandoffCard(
-                title = o.str("title").orEmpty(),
-                summary = o.str("summary").orEmpty(),
-                button = o.str("button").orEmpty(),
-                enabled = o.bool("enabled") == true,
-                place = o.str("place").orEmpty(),
-            )
+            HubWireJson.decode(HandoffCardWire.serializer(), o, "handoff").toHandoffCard()
     }
 }
+
+internal fun HandoffCardWire.toHandoffCard(): HandoffCard =
+    HandoffCard(
+        title = title,
+        summary = summary,
+        button = button,
+        enabled = enabled,
+        place = place,
+    )
 
 /** 一次接过来（核心的 conv.handoff）的结果。 */
 sealed interface HandoffResult {
@@ -94,9 +108,12 @@ sealed interface HandoffResult {
         /** conv.handoff 的 result（`{handed, status}`）。 */
         fun of(result: JsonElement?): HandoffResult {
             val o = result as? JsonObject ?: return Failed(Strings.coreHandoffBadReply())
+            val wire =
+                runCatching { HubWireJson.decode(HandoffResultWire.serializer(), o, "handoff") }
+                    .getOrNull() ?: return Failed(Strings.coreHandoffBadReply())
             return when {
-                o.bool("handed") == true -> Handed
-                o.str("status") == STUCK -> Stuck
+                wire.handed -> Handed
+                wire.status == STUCK -> Stuck
                 else -> Busy
             }
         }

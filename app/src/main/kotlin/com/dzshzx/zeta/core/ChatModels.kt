@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
+import com.dzshzx.zeta.core.hub.wire.CompactionWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.i18n.coreSaid
 import java.io.File
 import kotlinx.serialization.json.JsonArray
@@ -241,14 +243,7 @@ data class Compaction(
 ) {
     companion object {
         fun of(o: JsonObject): Compaction =
-            Compaction(
-                trigger = o.str("trigger").orEmpty(),
-                preTokens = o.long("pre_tokens"),
-                postTokens = o.long("post_tokens"),
-                postTokensExcludesSystem = o.bool("post_tokens_excludes_system") == true,
-                coveredTurns = o.int("covered_turns") ?: 0,
-                hasSummary = o.bool("has_summary") == true,
-            )
+            HubWireJson.decode(CompactionWire.serializer(), o, "compaction").toCompaction()
     }
 }
 

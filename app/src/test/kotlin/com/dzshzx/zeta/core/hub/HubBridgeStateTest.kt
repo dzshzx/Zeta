@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.hub.wire.ChatItemWire
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.CoreSettingsWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
@@ -24,6 +25,7 @@ import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.hub.wire.StepPatchUpdateWire
 import com.dzshzx.zeta.core.hub.wire.StepPatchWire
+import com.dzshzx.zeta.core.hub.wire.WorkStepWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.testRuntime
@@ -125,12 +127,7 @@ class HubBridgeStateTest {
         drain()
         assertEquals("c-1", bridge.convIdOf(conv))
 
-        val initialAnswer = buildJsonObject {
-            put("kind", "answer")
-            put("id", "a1")
-            put("text", "第一段")
-            put("streaming", true)
-        }
+        val initialAnswer = ChatItemWire(kind = "answer", id = "a1", text = "第一段", streaming = true)
         transport.pushDelta(
             StateDeltaWire(
                 seq = 5L,
@@ -207,12 +204,8 @@ class HubBridgeStateTest {
         assertTrue("落后序号事件不得覆写新忙碌态", conv.busy)
 
         val snapshotsBefore = transport.snapshotRequests
-        val resyncAnswer = buildJsonObject {
-            put("kind", "answer")
-            put("id", "a1")
-            put("text", "重同步后的完整内容")
-            put("streaming", false)
-        }
+        val resyncAnswer =
+            ChatItemWire(kind = "answer", id = "a1", text = "重同步后的完整内容", streaming = false)
         transport.setSnapshot(
             StateWire(
                 seq = 8L,
@@ -1051,25 +1044,20 @@ class HubBridgeStateTest {
                                             full = true,
                                             items =
                                                 listOf(
-                                                    buildJsonObject {
-                                                        put("kind", "work")
-                                                        put("id", "w1")
-                                                        put(
-                                                            "steps",
-                                                            kotlinx.serialization.json
-                                                                .buildJsonArray {
-                                                                    add(
-                                                                        buildJsonObject {
-                                                                            put("kind", "tool")
-                                                                            put("id", "s1")
-                                                                            put("name", "Read")
-                                                                            put("status", "running")
-                                                                            put("has_detail", true)
-                                                                        },
-                                                                    )
-                                                                },
-                                                        )
-                                                    },
+                                                    ChatItemWire(
+                                                        kind = "work",
+                                                        id = "w1",
+                                                        steps =
+                                                            listOf(
+                                                                WorkStepWire(
+                                                                    kind = "tool",
+                                                                    id = "s1",
+                                                                    name = "Read",
+                                                                    status = "running",
+                                                                    hasDetail = true,
+                                                                ),
+                                                            ),
+                                                    ),
                                                 ),
                                         ),
                                     ),
@@ -1104,25 +1092,25 @@ class HubBridgeStateTest {
                                                             StepPatchUpdateWire(
                                                                 index = 0,
                                                                 step =
-                                                                    buildJsonObject {
-                                                                        put("kind", "tool")
-                                                                        put("id", "s1")
-                                                                        put("name", "Read")
-                                                                        put("status", "success")
-                                                                        put("result", "ok")
-                                                                        put("has_detail", true)
-                                                                    },
+                                                                    WorkStepWire(
+                                                                        kind = "tool",
+                                                                        id = "s1",
+                                                                        name = "Read",
+                                                                        status = "success",
+                                                                        result = "ok",
+                                                                        hasDetail = true,
+                                                                    ),
                                                             ),
                                                         ),
                                                     append =
                                                         listOf(
-                                                            buildJsonObject {
-                                                                put("kind", "tool")
-                                                                put("id", "s2")
-                                                                put("name", "Bash")
-                                                                put("status", "running")
-                                                                put("has_detail", true)
-                                                            },
+                                                            WorkStepWire(
+                                                                kind = "tool",
+                                                                id = "s2",
+                                                                name = "Bash",
+                                                                status = "running",
+                                                                hasDetail = true,
+                                                            ),
                                                         ),
                                                 ),
                                         ),

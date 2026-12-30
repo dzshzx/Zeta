@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.phone
 
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PhoneToolDefinitionWire
 import com.dzshzx.zeta.phone.tools.PhoneTool
 import com.dzshzx.zeta.phone.tools.PhoneToolGroups
 import kotlinx.serialization.json.JsonElement
@@ -11,6 +13,12 @@ internal object PhoneToolCatalog {
 
     val definitions: List<JsonElement>
         get() = tools.map { it.definition }
+
+    val wireDefinitions: List<PhoneToolDefinitionWire> by lazy {
+        definitions.map {
+            HubWireJson.decode(PhoneToolDefinitionWire.serializer(), it, "phone_tool")
+        }
+    }
 
     /** 全部手机工具的名字和中文名字（设置里的工具权限页用）。 */
     val labels: List<Pair<String, String>>

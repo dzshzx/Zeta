@@ -8,11 +8,9 @@ import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PermissionReplyWire
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /** 一次 CLI 安装/更新的结果（`system.<harness>_update` / `system.<harness>_install`）。 */
 @Immutable
@@ -167,39 +165,33 @@ internal class ItemsChange(
 @Suppress("PLATFORM_CLASS_MAPPED_TO_KOTLIN")
 private fun String.appendChunk(chunk: String): String = (this as java.lang.String).concat(chunk)
 
-internal fun replyJson(reply: PermissionReply): JsonObject = buildJsonObject {
+internal fun toPermissionReplyWire(reply: PermissionReply): PermissionReplyWire =
     when (reply) {
-        PermissionReply.Allow -> put("kind", "allow")
-        PermissionReply.AllowAlways -> put("kind", "allow_always")
-        is PermissionReply.Deny -> {
-            put("kind", "deny")
-            reply.feedback?.let { put("feedback", it) }
-            reply.optionId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("option_id", it) }
-        }
-        is PermissionReply.ApprovePlan -> {
-            put("kind", "approve_plan")
-            put("mode", reply.mode)
-        }
-        is PermissionReply.Answer -> {
-            put("kind", "answer")
-            putAnswers(reply.answers, reply.notes)
-        }
-        is PermissionReply.SelectOption -> {
-            put("kind", "select_option")
-            put("option_id", reply.optionId)
-        }
-        is PermissionReply.Clarify -> {
-            put("kind", "clarify")
-            putAnswers(reply.answers, reply.notes)
-        }
+        PermissionReply.Allow -> PermissionReplyWire(kind = "allow")
+        PermissionReply.AllowAlways -> PermissionReplyWire(kind = "allow_always")
+        is PermissionReply.Deny ->
+            PermissionReplyWire(
+                kind = "deny",
+                feedback = reply.feedback,
+                optionId = reply.optionId?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        is PermissionReply.ApprovePlan ->
+            PermissionReplyWire(kind = "approve_plan", mode = reply.mode)
+        is PermissionReply.Answer ->
+            PermissionReplyWire(
+                kind = "answer",
+                answers = reply.answers.takeIf { it.isNotEmpty() },
+                notes = reply.notes.takeIf { it.isNotEmpty() },
+            )
+        is PermissionReply.SelectOption ->
+            PermissionReplyWire(kind = "select_option", optionId = reply.optionId)
+        is PermissionReply.Clarify ->
+            PermissionReplyWire(
+                kind = "clarify",
+                answers = reply.answers.takeIf { it.isNotEmpty() },
+                notes = reply.notes.takeIf { it.isNotEmpty() },
+            )
     }
-}
 
-private fun JsonObjectBuilder.putAnswers(
-    answers: Map<String, String>,
-    notes: Map<String, String>,
-) {
-    if (answers.isNotEmpty())
-        put("answers", JsonObject(answers.mapValues { JsonPrimitive(it.value) }))
-    if (notes.isNotEmpty()) put("notes", JsonObject(notes.mapValues { JsonPrimitive(it.value) }))
-}
+internal fun replyJson(reply: PermissionReply): JsonObject =
+    HubWireJson.encodeObject(PermissionReplyWire.serializer(), toPermissionReplyWire(reply))

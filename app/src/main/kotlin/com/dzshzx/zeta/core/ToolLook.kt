@@ -2,6 +2,14 @@ package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.wire.FileActivityDirEntryWire
+import com.dzshzx.zeta.core.hub.wire.FileActivityGrepEntryWire
+import com.dzshzx.zeta.core.hub.wire.FileActivityReadLineWire
+import com.dzshzx.zeta.core.hub.wire.FileActivityStatFieldWire
+import com.dzshzx.zeta.core.hub.wire.FileActivityViewWire
+import com.dzshzx.zeta.core.hub.wire.FileActivityWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ToolLookWire
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.coreSaid
 import java.util.concurrent.ConcurrentHashMap
@@ -35,19 +43,9 @@ data class FileActivity(
     val truncated: Boolean = false,
 ) {
     companion object {
-        fun of(o: JsonObject): FileActivity? {
-            val kind = FileActivityKind.fromWire(o.str("kind")) ?: return null
-            return FileActivity(
-                kind = kind,
-                startLine = o.int("start_line") ?: 0,
-                endLine = o.int("end_line") ?: 0,
-                totalLines = o.int("total_lines") ?: 0,
-                matchCount = o.int("match_count") ?: 0,
-                fileCount = o.int("file_count") ?: 0,
-                entryCount = o.int("entry_count") ?: 0,
-                truncated = o.bool("truncated") == true,
-            )
-        }
+        fun of(o: JsonObject): FileActivity? =
+            HubWireJson.decode(FileActivityWire.serializer(), o, "file_activity")
+                .toFileActivityOrNull()
     }
 }
 
@@ -59,10 +57,8 @@ data class FileActivityReadLine(
 ) {
     companion object {
         fun of(o: JsonObject): FileActivityReadLine =
-            FileActivityReadLine(
-                num = o.int("num") ?: 0,
-                text = o.str("text").orEmpty(),
-            )
+            HubWireJson.decode(FileActivityReadLineWire.serializer(), o, "file_activity_read_line")
+                .let { FileActivityReadLine(num = it.num, text = it.text) }
     }
 }
 
@@ -76,12 +72,12 @@ data class FileActivityGrepEntry(
 ) {
     companion object {
         fun of(o: JsonObject): FileActivityGrepEntry =
-            FileActivityGrepEntry(
-                path = o.str("path").orEmpty(),
-                line = o.int("line") ?: 0,
-                col = o.int("col") ?: 0,
-                text = o.str("text").orEmpty(),
-            )
+            HubWireJson.decode(
+                    FileActivityGrepEntryWire.serializer(),
+                    o,
+                    "file_activity_grep_entry",
+                )
+                .let { FileActivityGrepEntry(it.path, it.line, it.col, it.text) }
     }
 }
 
@@ -95,12 +91,12 @@ data class FileActivityDirEntry(
 ) {
     companion object {
         fun of(o: JsonObject): FileActivityDirEntry =
-            FileActivityDirEntry(
-                name = o.str("name").orEmpty(),
-                isDir = o.bool("is_dir") == true,
-                meta = o.str("meta").orEmpty(),
-                raw = o.str("raw").orEmpty(),
-            )
+            HubWireJson.decode(
+                    FileActivityDirEntryWire.serializer(),
+                    o,
+                    "file_activity_dir_entry",
+                )
+                .let { FileActivityDirEntry(it.name, it.isDir, it.meta, it.raw) }
     }
 }
 
@@ -112,10 +108,12 @@ data class FileActivityStatField(
 ) {
     companion object {
         fun of(o: JsonObject): FileActivityStatField =
-            FileActivityStatField(
-                key = o.str("key").orEmpty(),
-                value = o.str("value").orEmpty(),
-            )
+            HubWireJson.decode(
+                    FileActivityStatFieldWire.serializer(),
+                    o,
+                    "file_activity_stat_field",
+                )
+                .let { FileActivityStatField(it.key, it.value) }
     }
 }
 
@@ -159,51 +157,9 @@ data class FileActivityView(
     }
 
     companion object {
-        fun of(o: JsonObject): FileActivityView? {
-            val kind = FileActivityKind.fromWire(o.str("kind")) ?: return null
-            if (o.bool("empty") == true) {
-                return FileActivityView(kind = kind, empty = true)
-            }
-            val headCount = o.int("head_count") ?: 0
-            val omitted = o.int("omitted") ?: 0
-            return when (kind) {
-                FileActivityKind.Read ->
-                    FileActivityView(
-                        kind = kind,
-                        readLines = o.mapObjects("read_lines", FileActivityReadLine::of),
-                        headCount = headCount,
-                        omitted = omitted,
-                    )
-                FileActivityKind.Grep ->
-                    FileActivityView(
-                        kind = kind,
-                        grepEntries = o.mapObjects("grep_entries", FileActivityGrepEntry::of),
-                        headCount = headCount,
-                        omitted = omitted,
-                    )
-                FileActivityKind.Glob ->
-                    FileActivityView(
-                        kind = kind,
-                        globPaths = o.strings("glob_paths"),
-                        headCount = headCount,
-                        omitted = omitted,
-                    )
-                FileActivityKind.ListDirectory ->
-                    FileActivityView(
-                        kind = kind,
-                        dirEntries = o.mapObjects("dir_entries", FileActivityDirEntry::of),
-                        headCount = headCount,
-                        omitted = omitted,
-                    )
-                FileActivityKind.Stat ->
-                    FileActivityView(
-                        kind = kind,
-                        statFields = o.mapObjects("stat_fields", FileActivityStatField::of),
-                        headCount = headCount,
-                        omitted = omitted,
-                    )
-            }
-        }
+        fun of(o: JsonObject): FileActivityView? =
+            HubWireJson.decode(FileActivityViewWire.serializer(), o, "file_activity_view")
+                .toFileActivityViewOrNull()
     }
 }
 
@@ -260,27 +216,7 @@ data class ToolLook(
     companion object {
         /** 从工具步骤或工具确认的 JSON 里读出来，没写的字段当零值。 */
         fun of(o: JsonObject): ToolLook =
-            ToolLook(
-                icon = o.str("icon").orEmpty(),
-                title = o.str("title").orEmpty(),
-                titleCode = o.str("title_code").orEmpty(),
-                titleArgs = o.obj("title_args"),
-                phoneTool = o.str("phone_tool").orEmpty(),
-                phoneArgs = o.obj("phone_args"),
-                path = o.str("path").orEmpty(),
-                act = o.str("act").orEmpty(),
-                hint = o.str("hint").orEmpty(),
-                outcome = o.str("outcome").orEmpty(),
-                hasDetail = o.bool("has_detail") == true,
-                resultInDetail = o.bool("result_in_detail") == true,
-                detailVer = o.str("detail_ver").orEmpty(),
-                liveOutput = o.bool("live_output") == true,
-                exitCode = o.int("exit_code")?.takeIf { it != 0 },
-                fileActivity = o.obj("file_activity")?.let(FileActivity::of),
-                guiNeedsUser = o.bool("gui_needs_user") == true,
-                guiStandbyId = o.str("gui_standby_id").orEmpty(),
-                guiStandbyName = o.str("gui_standby_name").orEmpty(),
-            )
+            HubWireJson.decode(ToolLookWire.serializer(), o, "tool_look").toToolLook()
     }
 }
 

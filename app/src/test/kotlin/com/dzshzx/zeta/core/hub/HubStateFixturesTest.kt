@@ -3,12 +3,15 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.ActionConfirm
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SlashCommand
+import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UsageTurnView
 import com.dzshzx.zeta.core.UsageView
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ConfigOption
@@ -419,6 +422,125 @@ class HubStateFixturesTest {
             confirm,
         )
         assertNull(HubChatDecoder.decodeActionConfirm(fixture("ok_reply.json")))
+    }
+
+    @Test
+    fun richTypedChatWirePayloadDecodesEndToEnd() {
+        val raw =
+            ZetaHubProtocol.parseObject(
+                """
+                {
+                  "seq": 20,
+                  "foreground_conv_id": "c-rich",
+                  "conversations": [
+                    {
+                      "conv_id": "c-rich",
+                      "backend": "dev-1",
+                      "session": "s-rich",
+                      "harness": "agy",
+                      "connected": true,
+                      "occupant": {
+                        "status": "busy",
+                        "hands_over": true,
+                        "shared": true,
+                        "shared_note_code": "sharedNote",
+                        "app": "Antigravity"
+                      },
+                      "handoff": {
+                        "title": "别处运行",
+                        "summary": "桌面端已打开",
+                        "button": "接管",
+                        "enabled": true,
+                        "place": "pc"
+                      },
+                      "tasks": [
+                        {
+                          "id": "tk-1",
+                          "kind": "agent",
+                          "description": "跑回归",
+                          "state": "running",
+                          "running": true,
+                          "readable": true
+                        }
+                      ],
+                      "artifacts": [
+                        {
+                          "name": "plan.md",
+                          "path": "/work/plan.md",
+                          "kind": "markdown",
+                          "summary": "实施计划",
+                          "userFacing": true
+                        }
+                      ],
+                      "swarm": {
+                        "title": "清理小队",
+                        "members": [{"conversationId": "c-m1"}],
+                        "workingCount": 1
+                      },
+                      "agent_tree": {
+                        "mode": "tree",
+                        "title": "执行树",
+                        "totalNodes": 1,
+                        "fallback": {
+                          "watched": true,
+                          "loaded": true,
+                          "rev": 2,
+                          "title": "执行树",
+                          "nodes": [{"id": "n1", "label": "主控", "status": "running", "ongoing": true}]
+                        }
+                      },
+                      "prompts": [
+                        {
+                          "kind": "permission",
+                          "request_id": "req-1",
+                          "tool_name": "Bash",
+                          "input": {"command": "git status"},
+                          "title": "查看状态",
+                          "has_detail": true
+                        }
+                      ],
+                      "items": [
+                        {
+                          "full": true,
+                          "items": [
+                            {"kind": "user", "id": "u1", "text": "检查代码"}
+                          ]
+                        },
+                        {
+                          "step_patch": {
+                            "id": "w1",
+                            "append": [
+                              {"kind": "tool", "id": "t1", "name": "Read", "status": "success", "detail_ver": "v1"}
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """
+                    .trimIndent(),
+            )
+        val patch = HubChatDecoder.decodeSnapshot(raw)
+        val chat = assertNotNullForegroundChat(patch)
+        assertEquals("busy", chat.state.occupant?.status)
+        assertTrue(chat.state.occupant?.handsOver == true)
+        assertEquals("Antigravity", chat.state.occupant?.app)
+        assertEquals("别处运行", chat.state.handoff?.title)
+        assertEquals("tk-1", chat.state.tasks.single().id)
+        assertEquals("plan.md", chat.state.artifacts.single().name)
+        assertEquals("清理小队", chat.state.swarm?.title)
+        assertEquals("n1", chat.state.agentTree?.fallback?.nodes?.single()?.id)
+        val perm = chat.state.prompts.single() as PermissionRequest
+        assertEquals("req-1", perm.requestId)
+        assertEquals("查看状态", perm.look.title)
+        assertEquals(2, chat.itemChanges.size)
+        val full = chat.itemChanges[0]
+        assertTrue(full.full)
+        assertEquals("检查代码", (full.items.single() as UserItem).text)
+        val patchChange = chat.itemChanges[1]
+        val appended = patchChange.stepPatch!!.append.single() as ToolStep
+        assertEquals("v1", appended.look.detailVer)
     }
 
     private fun assertNotNullForegroundChat(patch: HubChatPatch): HubChatState {
