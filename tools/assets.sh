@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-root=$(cd "$(dirname "$0")/../.." && pwd)
+root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 out=$root/hub/assets/gen
 helper_out=$root/hub/assets/helperbin/gen
 fonts_out=$root/windows/internal/fonts/gen

@@ -30,7 +30,7 @@ type cachedProgram struct {
 
 var programCache sync.Map
 
-// LoadProgram 按需从磁盘读取中枢测试用的程序 name（hub/scripts/assets.sh 放好的），返回独立克隆实例。
+// LoadProgram 按需从磁盘读取中枢测试用的程序 name（tools/assets.sh 放好的），返回独立克隆实例。
 func LoadProgram(t interface {
 	Helper()
 	Fatal(...any)

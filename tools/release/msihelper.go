@@ -12,7 +12,7 @@ import (
 )
 
 // check-helpers 核对桌面版 MSI 与 APK 带的 zeta-helper 是同一份构建产物。两端共用 tools/build-helper.sh 各自编
-// （app/build.gradle.kts 的 zetaHelper、hub/scripts/assets.sh），工具链或构建环境走偏时字节仍可能不同：
+// （app/build.gradle.kts 的 zetaHelper、tools/assets.sh），工具链或构建环境走偏时字节仍可能不同：
 // 主机会在两端之间来回换 zeta-helper，桌面版也下不了 Release 里的那一份（取自 APK，客户端按自己带的哈希核对）。
 func runCheckHelpers(args []string) error {
 	flags := flag.NewFlagSet("check-helpers", flag.ContinueOnError)

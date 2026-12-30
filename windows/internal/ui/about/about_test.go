@@ -224,12 +224,12 @@ func TestLicensesCoverLinkedModules(t *testing.T) {
 	}
 	for _, m := range linked(t, "../../..", "windows", "./...") {
 		if !have["app "+m] {
-			t.Errorf("the Windows program links %s, missing from the licenses; run hub/scripts/assets.sh", m)
+			t.Errorf("the Windows program links %s, missing from the licenses; run tools/assets.sh", m)
 		}
 	}
 	for _, m := range linked(t, "../../../../helper", "linux", "./...") {
 		if !have["host "+m] {
-			t.Errorf("the host programs link %s, missing from the licenses; run hub/scripts/assets.sh", m)
+			t.Errorf("the host programs link %s, missing from the licenses; run tools/assets.sh", m)
 		}
 	}
 	if !have["app Go "+goVersion(t)] || !have["host Go "+goVersion(t)] {
@@ -263,7 +263,7 @@ func TestPackageLicenses(t *testing.T) {
 		}
 		for _, pattern := range []string{"LICENSE*", "LICENCE*", "COPYING*"} {
 			if matches, _ := filepath.Glob(filepath.Join(f[2], pattern)); len(matches) > 0 && !have["app "+f[0]+" "+f[1]] {
-				t.Errorf("%s has its own licence %q, missing from the licenses; run hub/scripts/assets.sh", f[0], matches)
+				t.Errorf("%s has its own licence %q, missing from the licenses; run tools/assets.sh", f[0], matches)
 			}
 		}
 	}

@@ -111,7 +111,7 @@ func TestBundledCreditsMatchAssets(t *testing.T) {
 		}
 	}
 
-	raw, err := os.ReadFile("../../../../hub/scripts/assets.sh")
+	raw, err := os.ReadFile("../../../../tools/assets.sh")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,16 +126,16 @@ func TestBundledCreditsMatchAssets(t *testing.T) {
 		}
 	}
 	if wantMisans == "" {
-		t.Fatal("hub/scripts/assets.sh 中未找到 misans_version")
+		t.Fatal("tools/assets.sh 中未找到 misans_version")
 	}
 	if wantMermaid == "" {
-		t.Fatal("hub/scripts/assets.sh 中未找到 mermaid_version")
+		t.Fatal("tools/assets.sh 中未找到 mermaid_version")
 	}
 	if got := byModule["MiSans VF"].Version; got != wantMisans {
-		t.Errorf("MiSans VF 许可版本 = %q，与 hub/scripts/assets.sh 的 misans_version = %q 不一致", got, wantMisans)
+		t.Errorf("MiSans VF 许可版本 = %q，与 tools/assets.sh 的 misans_version = %q 不一致", got, wantMisans)
 	}
 	if got := byModule["github.com/mermaid-js/mermaid"].Version; got != wantMermaid {
-		t.Errorf("Mermaid 许可版本 = %q，与 hub/scripts/assets.sh 的 mermaid_version = %q 不一致", got, wantMermaid)
+		t.Errorf("Mermaid 许可版本 = %q，与 tools/assets.sh 的 mermaid_version = %q 不一致", got, wantMermaid)
 	}
 
 	creditNames := make(map[string]bool, len(credits))

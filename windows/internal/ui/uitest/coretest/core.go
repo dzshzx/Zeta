@@ -55,7 +55,7 @@ func NewCore(t *testing.T) *Core {
 	return &Core{Server: server, Host: x, Hub: h, Posts: posts, Run: run, Post: post}
 }
 
-// LoadProgram 按需从磁盘读取中枢测试用的程序 name（hub/scripts/assets.sh 放好的），返回独立克隆实例。
+// LoadProgram 按需从磁盘读取中枢测试用的程序 name（tools/assets.sh 放好的），返回独立克隆实例。
 func LoadProgram(t *testing.T, name string) *hostlink.Program {
 	t.Helper()
 	return hubtest.LoadProgram(t, name)

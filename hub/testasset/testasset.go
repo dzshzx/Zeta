@@ -37,7 +37,7 @@ func ReadHelperAsset(name string) ([]byte, error) {
 		full := filepath.Join(root, "hub", "assets", "helperbin", "gen", filepath.FromSlash(name))
 		data, err := os.ReadFile(full)
 		if err != nil {
-			entry.err = fmt.Errorf("testasset: read %s: %w (run hub/scripts/assets.sh)", name, err)
+			entry.err = fmt.Errorf("testasset: read %s: %w (run tools/assets.sh)", name, err)
 			return
 		}
 		entry.data = data

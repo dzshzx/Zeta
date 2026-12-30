@@ -296,7 +296,7 @@ check_ktlocales() {
 }
 
 # 先并行准备内嵌资产、只读文字表核对及不依赖它们的独立检查，避免空转等待与并发写盘竞争。
-par_start hub/scripts/assets.sh
+par_start tools/assets.sh
 if [[ $ktfmt_scope != skip ]]; then
   par_start check_ktfmt
 fi

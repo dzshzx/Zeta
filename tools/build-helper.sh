@@ -1,5 +1,5 @@
 #!/bin/bash
-# 编译 Linux 侧 zeta-helper 的唯一配方，供桌面版（hub/scripts/assets.sh）与手机版（app/build.gradle.kts）共用。
+# 编译 Linux 侧 zeta-helper 的唯一配方，供桌面版（tools/assets.sh）与手机版（app/build.gradle.kts）共用。
 # 用法：
 #   tools/build-helper.sh --build-id
 #   tools/build-helper.sh --sources

@@ -21,7 +21,7 @@ var (
 	helperBuildErr error
 )
 
-// ensureHelperBinaries 按需从仓里的 helper/ 编出 zeta-helper（linux 的 arm64、amd64 两份，编法同 hub/scripts/assets.sh）。
+// ensureHelperBinaries 按需从仓里的 helper/ 编出 zeta-helper（linux 的 arm64、amd64 两份，编法同 tools/assets.sh）。
 // 在 -short 模式下直接跳过，不扫描 helper/ 源码也不启动编译；首次编译前先用 testinput.Tree 登记源码树以兼容 Go 测试缓存。
 func ensureHelperBinaries(t testing.TB) map[string][]byte {
 	t.Helper()

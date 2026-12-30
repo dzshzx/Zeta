@@ -258,7 +258,7 @@ abstract class GoProgramTask : DefaultTask() {
 }
 
 /**
- * 经仓根 tools/build-helper.sh 编译 Linux 侧 zeta-helper（arm64 与 amd64 两份），与桌面版 hub/scripts/assets.sh
+ * 经仓根 tools/build-helper.sh 编译 Linux 侧 zeta-helper（arm64 与 amd64 两份），与桌面版 tools/assets.sh
  * 共用同一份编译配方。输出 <outputDir>/zeta-helper/linux-<架构>，作为 assets 打进包里，单元测试直接跑本机架构的那一份。
  */
 @CacheableTask

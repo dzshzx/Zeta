@@ -171,7 +171,7 @@ jobs:
       - name: 打 MSI
         run: |
           set -euo pipefail
-          hub/scripts/assets.sh
+          tools/assets.sh
           windows/installer/build.sh "$RUNNER_TEMP/msi"
 
       - name: 上传安装包
