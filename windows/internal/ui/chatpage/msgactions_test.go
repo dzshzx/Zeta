@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -201,9 +202,10 @@ func TestAnswerImagesFromTheHost(t *testing.T) {
 		}
 		return nil, nil
 	})
-	var saved []byte
+	var saved atomic.Pointer[[]byte]
 	testSystem(f.app).Save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
-		saved = data
+		cp := append([]byte(nil), data...)
+		saved.Store(&cp)
 		return `C:\Users\me\Pictures\` + name, nil
 	}
 	f.push(`"cwd":"/home/box/web"`)
@@ -215,7 +217,10 @@ func TestAnswerImagesFromTheHost(t *testing.T) {
 		t.Fatal("没打开看大图")
 	}
 	f.clickWhenEnabled(t, "保存")
-	waitFor(t, f, func() bool { return bytes.Equal(saved, shot) })
+	waitFor(t, f, func() bool {
+		got := saved.Load()
+		return got != nil && bytes.Equal(*got, shot)
+	})
 }
 
 func TestSaveMessageAsPrompt(t *testing.T) {
