@@ -97,11 +97,14 @@ type Prompt struct {
 	PeerCanAlways  bool   `json:"peer_can_always,omitempty"`
 
 	// 下面是跨工具委派子会话代理审批（独立代理审批路由表经父会话推送至双端，与父会话 c.prompts 隔离）。
-	DelegatedTaskID  string `json:"delegated_task_id,omitempty"`
-	DelegatedHarness string `json:"delegated_harness,omitempty"`
-	DelegatedSession string `json:"delegated_session,omitempty"`
-	DelegatedRound   int    `json:"delegated_round,omitempty"`
-	DelegatedTitle   string `json:"delegated_title,omitempty"`
+	DelegatedTaskID         string `json:"delegated_task_id,omitempty"`
+	DelegatedHarness        string `json:"delegated_harness,omitempty"`
+	DelegatedSession        string `json:"delegated_session,omitempty"`
+	DelegatedRound          int    `json:"delegated_round,omitempty"`
+	DelegatedTitle          string `json:"delegated_title,omitempty"`
+	DelegatedAccessMode     string `json:"delegated_access_mode,omitempty"`
+	DelegatedWorktreePath   string `json:"delegated_worktree_path,omitempty"`
+	DelegatedWorktreeBranch string `json:"delegated_worktree_branch,omitempty"`
 
 	// Notice 是通知里的一句：在等什么（源语言）。NoticeCode、NoticeArgs 是它的种类码和参数，
 	// 客户端按自己的语言出字（NoticeIn）。

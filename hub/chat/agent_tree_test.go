@@ -1082,3 +1082,60 @@ func TestAgentTreeActivityMsgEnglishAndFailureSeverityMerge(t *testing.T) {
 		t.Fatalf("node with stuck alert and error failure should merge to error severity, got %+v", nodes)
 	}
 }
+
+func TestAgentTreeBoardAndSubagentWorktreeProjection(t *testing.T) {
+	wtPreserved := &sessionproto.AgentTreeWorktree{
+		Path:         "/tmp/worktrees/del-fix",
+		Branch:       "task/del-fix",
+		BaseCommit:   "abc123",
+		Dirty:        true,
+		ChangedFiles: 3,
+		AheadCommits: 2,
+		Status:       sessionproto.WorktreeStatusPreserved,
+	}
+	if got := FormatWorktreeLabel(wtPreserved, "zh-Hans"); got != "task/del-fix · 3 个改动文件 · 领先 2 个提交 · 已保留" {
+		t.Fatalf("zh worktree label = %q", got)
+	}
+	if got := FormatWorktreeLabel(wtPreserved, "en"); got != "task/del-fix · 3 changed files · 2 commits ahead · Preserved" {
+		t.Fatalf("en worktree label = %q", got)
+	}
+	wtDirtyOnly := &sessionproto.AgentTreeWorktree{Path: `/home/u/wt/demo-dir/`, Dirty: true, Status: sessionproto.WorktreeStatusActive}
+	if got := FormatWorktreeLabel(wtDirtyOnly, "zh-Hans"); got != "demo-dir · 有未提交改动" {
+		t.Fatalf("dirty path fallback label = %q", got)
+	}
+	wtCleaned := &sessionproto.AgentTreeWorktree{Branch: "task/done", Dirty: true, ChangedFiles: 4, Status: sessionproto.WorktreeStatusCleaned}
+	if got := FormatWorktreeLabel(wtCleaned, "zh-Hans"); got != "task/done · worktree 已清理" {
+		t.Fatalf("cleaned label = %q", got)
+	}
+
+	_, client, conv, _ := opened(t)
+	if err := conv.Watch(context.Background(), AgentTreeTarget(), true); err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"nodes":[{"id":"delegation:del-wt","parentId":"s1","depth":1,"typeName":"codex","role":"Codex","label":"修改测试","harness":"codex","delegated":true,"round":2,"access_mode":"write","worktree":{"path":"/tmp/worktrees/del-fix","branch":"task/del-fix","base_commit":"abc123","dirty":true,"changed_files":3,"ahead_commits":2,"status":"preserved"},"status":"completed","startedAt":1000,"updatedAt":2000}]}`))
+	b := conv.AgentTreeBoard()
+	if len(b.Nodes) != 1 {
+		t.Fatalf("expected 1 node, got %+v", b.Nodes)
+	}
+	n := b.Nodes[0]
+	if n.AccessMode != sessionproto.DelegatedAccessWrite || n.Worktree == nil || n.Worktree.Branch != "task/del-fix" || n.Round != 2 {
+		t.Fatalf("AgentTreeBoardNode 未正确保留 worktree 字段: %+v", n)
+	}
+	if n.WorktreeLabel != "task/del-fix · 3 个改动文件 · 领先 2 个提交 · 已保留" {
+		t.Fatalf("WorktreeLabel = %q", n.WorktreeLabel)
+	}
+	if n.WorktreeLabelIn("en") != "task/del-fix · 3 changed files · 2 commits ahead · Preserved" {
+		t.Fatalf("WorktreeLabelIn(en) = %q", n.WorktreeLabelIn("en"))
+	}
+
+	sub, _ := conv.Subagent("delegation:del-wt")
+	if sub.AccessMode != sessionproto.DelegatedAccessWrite || sub.Worktree == nil || sub.Worktree.Branch != "task/del-fix" {
+		t.Fatalf("Subagent 未透出 worktree: %+v", sub)
+	}
+	if sub.Worktree == n.Worktree {
+		t.Fatal("Subagent.Worktree 应为独立拷贝而非共享指针")
+	}
+	if got := sub.In("en").WorktreeLabel; got != "task/del-fix · 3 changed files · 2 commits ahead · Preserved" {
+		t.Fatalf("Subagent.In(en).WorktreeLabel = %q", got)
+	}
+}

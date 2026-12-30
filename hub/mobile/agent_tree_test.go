@@ -309,3 +309,73 @@ func TestAgyAgentTreeAndSubagentPageShowFullModelAndEffort(t *testing.T) {
 		t.Fatalf("模型名不含思考强度时详情页应保留完整名、补拼 modelText 并保留 effort：%+v meta=%+v", spPlain, spPlain.Meta)
 	}
 }
+
+func TestAgentTreePageDelegatedWorktreeProjection(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+
+	c, d, changed := newWatchedCore(t)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Method == "conv.open" {
+				l.PushAll(hubtest.OpenEmpty(req))
+			}
+			return nil, nil
+		})
+	}
+	id := addDevice(t, c, d)
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+
+	convName := ""
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
+	l := d.Chat(id)
+	l.Push(`{"type":"conv.state","conv":"` + convName + `","full":false,"process":false,"agent_tree":{` +
+		`"totalNodes":1,"activeCount":0,"roots":[` +
+		`{"id":"delegation:del-wt","typeName":"codex","role":"Codex","label":"可写改动","harness":"codex","delegated":true,"hasWritableWorktree":true,"dirtyWorktrees":1,"status":"completed"}]}}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().AgentTree != nil })
+
+	dc := newDeltaClient(t, c)
+	roots := dc.state.ForegroundChat().AgentTree.Value.Roots
+	if len(roots) != 1 || !roots[0].HasWritableWorktree || roots[0].DirtyWorktrees != 1 {
+		t.Fatalf("ChatAgentTreeRoot 应透传 worktree 摘要标记: %+v", roots)
+	}
+
+	call[OKReply](t, c, "watch", map[string]any{"kind": "agent_tree", "on": true})
+	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvAgentTree) })
+	l.Push(`{"type":"conv.agent_tree","conv":"` + convName + `","sessionId":"s1","totalNodes":1,"nodes":[` +
+		`{"id":"delegation:del-wt","parentId":"s1","depth":1,"typeName":"codex","role":"Codex","label":"可写改动","harness":"codex","delegated":true,"round":3,"access_mode":"write","worktree":{"path":"/tmp/wt/del-wt","branch":"task/del-wt","base_commit":"abc1234","dirty":true,"changed_files":1,"ahead_commits":1,"status":"preserved"},"status":"completed","startedAt":1000,"updatedAt":2000}]}`)
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.AgentTreeBoard().Loaded })
+
+	zhPage := call[AgentTreePage](t, c, "agent_tree", nil)
+	if len(zhPage.Nodes) != 1 {
+		t.Fatalf("nodes = %+v", zhPage.Nodes)
+	}
+	n := zhPage.Nodes[0]
+	if !n.Delegated || n.Harness != "codex" || n.Round != 3 || n.AccessMode != "write" || n.Worktree == nil || n.Worktree.Branch != "task/del-wt" {
+		t.Fatalf("AgentTreeNodeView 未透传委派与 worktree 字段: %+v", n)
+	}
+	if n.WorktreeLabel != "task/del-wt · 1 个改动文件 · 领先 1 个提交 · 已保留" {
+		t.Fatalf("zh WorktreeLabel = %q", n.WorktreeLabel)
+	}
+	raw, err := json.Marshal(n)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"delegated", "harness", "round", "access_mode", "worktree", "worktreeLabel"} {
+		if _, ok := m[k]; !ok {
+			t.Errorf("AgentTreeNodeView JSON 缺少字段 %q: %s", k, raw)
+		}
+	}
+
+	i18n.SetLocaleFunc(func() string { return "en" })
+	enPage := call[AgentTreePage](t, c, "agent_tree", nil)
+	if got := enPage.Nodes[0].WorktreeLabel; got != "task/del-wt · 1 changed file · 1 commit ahead · Preserved" {
+		t.Fatalf("en WorktreeLabel = %q", got)
+	}
+}

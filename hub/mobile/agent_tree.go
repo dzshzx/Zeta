@@ -135,11 +135,12 @@ type AgentTreeNodeView struct {
 	Tone              string `json:"tone,omitempty"`
 	ModelName         string `json:"modelName,omitempty"`
 	// BranchActive 是整棵根子树还有没完的（分组用），Ongoing 是节点自己还没完（计时用），Waiting 是其中在等的。
-	BranchActive bool   `json:"branchActive,omitempty"`
-	Ongoing      bool   `json:"ongoing,omitempty"`
-	Waiting      bool   `json:"waiting,omitempty"`
-	DurationMs   int64  `json:"durationMs,omitempty"`
-	TokensText   string `json:"tokensText,omitempty"`
+	BranchActive  bool   `json:"branchActive,omitempty"`
+	Ongoing       bool   `json:"ongoing,omitempty"`
+	Waiting       bool   `json:"waiting,omitempty"`
+	DurationMs    int64  `json:"durationMs,omitempty"`
+	TokensText    string `json:"tokensText,omitempty"`
+	WorktreeLabel string `json:"worktreeLabel,omitempty"`
 }
 
 // BoostRoundView 是移动端 /boost 流水线的单个执行轮次视图。
@@ -239,7 +240,9 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, harness, boostKind, locale 
 	modelName := chat.SubagentModelText(cmp.Or(n.Harness, harness), n.Model, n.Effort, locale, modelLists...)
 	stageLabel := chat.AgentTreeStageLabel(n.StageKind, cmp.Or(chat.BoostKindOf(n.TypeName), boostKind), locale)
 	primary, tag, secondary := n.TitleParts(stageLabel)
+	worktreeLabel := n.WorktreeLabelIn(locale)
 	n.AgentTreeNode = n.AgentTreeNode.In(locale)
+	n.AgentTreeNode.Worktree = n.AgentTreeNode.Worktree.Clone()
 	return AgentTreeNodeView{
 		AgentTreeNode:     n.AgentTreeNode,
 		StageKind:         n.StageKind,
@@ -259,6 +262,7 @@ func projectAgentTreeNode(n chat.AgentTreeBoardNode, harness, boostKind, locale 
 		Waiting:           n.State == chat.AgentStateWaiting,
 		DurationMs:        n.DurationMs,
 		TokensText:        chat.FormatAgentTokens(n.Tokens, locale),
+		WorktreeLabel:     worktreeLabel,
 	}
 }
 

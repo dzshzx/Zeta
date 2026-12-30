@@ -92,7 +92,56 @@ type AgentTreeBoardNode struct {
 	BranchActive  bool   `json:"branchActive,omitempty"`
 	AlertSeverity string `json:"alertSeverity,omitempty"`
 	DurationMs    int64  `json:"durationMs,omitempty"`
+	WorktreeLabel string `json:"worktreeLabel,omitempty"`
 	chronOrder    int
+}
+
+// FormatWorktreeLabel 将执行树节点关联的 worktree 状态格式化为单行本地化摘要；无有效信息时返回空串。
+func FormatWorktreeLabel(wt *sessionproto.AgentTreeWorktree, lang string) string {
+	if wt == nil {
+		return ""
+	}
+	msgs := locales.In(lang)
+	var parts []string
+	head := tasks.SingleLine(cmp.Or(wt.Branch, worktreeBaseName(wt.Path)))
+	if head != "" {
+		parts = append(parts, head)
+	}
+	if wt.Status == sessionproto.WorktreeStatusCleaned {
+		parts = append(parts, msgs.AgentTreeWorktreeCleaned())
+	} else {
+		if wt.ChangedFiles > 0 {
+			parts = append(parts, msgs.AgentTreeWorktreeChangedFiles(wt.ChangedFiles))
+		} else if wt.Dirty {
+			parts = append(parts, msgs.AgentTreeWorktreeDirty())
+		}
+		if wt.AheadCommits > 0 {
+			parts = append(parts, msgs.AgentTreeWorktreeAheadCommits(wt.AheadCommits))
+		}
+		if wt.Status == sessionproto.WorktreeStatusPreserved {
+			parts = append(parts, msgs.AgentTreeWorktreePreserved())
+		}
+	}
+	return strings.Join(parts, " · ")
+}
+
+func worktreeBaseName(p string) string {
+	p = strings.TrimRight(strings.TrimSpace(p), "/\\")
+	if p == "" {
+		return ""
+	}
+	if i := strings.LastIndexAny(p, "/\\"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// WorktreeLabelIn 返回按界面语言 lang 本地化的 worktree 摘要标签；无 worktree 信息时返回空串。
+func (n AgentTreeBoardNode) WorktreeLabelIn(lang string) string {
+	if lang == "" && n.WorktreeLabel != "" {
+		return n.WorktreeLabel
+	}
+	return FormatWorktreeLabel(n.Worktree, lang)
 }
 
 // BoostRound 表示单个 /boost 协调者的一轮执行阶段（支持多轮重入分组）。
@@ -1043,12 +1092,14 @@ func projectAgentTreeNodes(raw []coreapi.AgentTreeNode, alertSevByNode map[strin
 		if n.Failure != nil {
 			sev = mergeSwarmSeverity(sev, SwarmAlertSeverity(n.Failure.Kind))
 		}
+		n.Worktree = n.Worktree.Clone()
 		bn := AgentTreeBoardNode{
 			AgentTreeNode: n,
 			StageKind:     BoostStageKindOf(n.TypeName),
 			State:         agentNodeState(n.Status, n.Killed, live || n.Delegated),
 			AlertSeverity: sev,
 			DurationMs:    dur,
+			WorktreeLabel: FormatWorktreeLabel(n.Worktree, ""),
 			chronOrder:    i + 1,
 		}
 		nodes = append(nodes, bn)

@@ -1695,6 +1695,38 @@
       }
     }
   },
+  "agentTreeWorktreeDirty": "有未提交改动",
+  "@agentTreeWorktreeDirty": {
+    "description": "可写委派节点关联的 worktree 存在未提交改动但无具体文件数时的摘要标签。"
+  },
+  "agentTreeWorktreeChangedFiles": "{count} 个改动文件",
+  "@agentTreeWorktreeChangedFiles": {
+    "description": "可写委派节点关联的 worktree 改动文件数量。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "agentTreeWorktreeAheadCommits": "领先 {count} 个提交",
+  "@agentTreeWorktreeAheadCommits": {
+    "description": "可写委派节点关联的 worktree 相对基准提交领先的提交数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "agentTreeWorktreePreserved": "已保留",
+  "@agentTreeWorktreePreserved": {
+    "description": "可写委派节点结束后保留 worktree 现场供审阅的状态标签。"
+  },
+  "agentTreeWorktreeCleaned": "worktree 已清理",
+  "@agentTreeWorktreeCleaned": {
+    "description": "可写委派节点关联的 worktree 已被清理的状态标签。"
+  },
   "recordOngoing": "进行中",
   "@recordOngoing": {
     "description": "聊天里工作流、协同队伍那行记录：还在进行。"

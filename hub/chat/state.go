@@ -94,6 +94,7 @@ type State struct {
 }
 
 // EffectivePrompts 返回主对话自身待确认请求与跨工具委派子会话代理审批请求的合集（不修改原切片）。
+// 下游展示与轮次状态统一读此入口，避免散落漏看 DelegatedPrompts。
 func (s State) EffectivePrompts() []prompt.Prompt {
 	if len(s.DelegatedPrompts) == 0 {
 		return s.Prompts
@@ -105,6 +106,22 @@ func (s State) EffectivePrompts() []prompt.Prompt {
 	out = append(out, s.Prompts...)
 	out = append(out, s.DelegatedPrompts...)
 	return out
+}
+
+// HasPendingPrompt 报告是否存在任意待回应请求（含主对话自身与跨工具委派子会话代理审批）。
+func (s State) HasPendingPrompt() bool {
+	return len(s.Prompts) > 0 || len(s.DelegatedPrompts) > 0
+}
+
+// PrimaryBlockingPrompt 返回主对话自身首个阻断输入栏的待确认请求（排除异步提问与委派代理审批）；无则返回 nil。
+func (s State) PrimaryBlockingPrompt() *prompt.Prompt {
+	for i := range s.Prompts {
+		if !s.Prompts[i].AsyncQuestion {
+			p := s.Prompts[i]
+			return &p
+		}
+	}
+	return nil
 }
 
 // CanSwitchHarness 报告这个对话是否尚未开始（没有会话号、未起进程、无消息条目），仍可在输入栏切换 CLI 工具。
@@ -259,7 +276,7 @@ func (s State) SessionAlive() bool { return s.Process || s.Blocked }
 
 // HasRunningWork 报告对话是否正在进行（回答中、等待确认/提问、存在待审批的委派请求、运行中的后台任务、执行树节点或协同工作板工作中成员）。
 func (s State) HasRunningWork() bool {
-	return s.Busy || len(s.Prompts) > 0 || len(s.DelegatedPrompts) > 0 || s.ActiveBackgroundCount() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)
+	return s.Busy || s.HasPendingPrompt() || s.ActiveBackgroundCount() > 0 || (s.Swarm != nil && s.Swarm.WorkingCount > 0)
 }
 
 // EndNeedsConfirm 报告手动结束对话前是否需要二次确认：正在进行或被外部占用时需要确认，本端托管且空闲时直接结束。

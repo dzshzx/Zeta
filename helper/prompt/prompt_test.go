@@ -3,6 +3,7 @@ package prompt
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -568,5 +569,52 @@ func TestPromptCloneDeepCopiesExitCode(t *testing.T) {
 	*cp.Look.ExitCode = 1
 	if *orig.Look.ExitCode != 127 {
 		t.Fatalf("修改克隆体的 ExitCode 污染了原对象: got=%d", *orig.Look.ExitCode)
+	}
+}
+
+func TestPromptDelegatedWorktreeJSONAndClone(t *testing.T) {
+	plain := &Prompt{Kind: KindPermission, RequestID: "r-plain", Notice: "请求使用 Bash"}
+	rawPlain := string(marshal(t, plain))
+	for _, key := range []string{"delegated_access_mode", "delegated_worktree_path", "delegated_worktree_branch"} {
+		if strings.Contains(rawPlain, key) {
+			t.Fatalf("空字段 %s 应被 omitempty 省略: %s", key, rawPlain)
+		}
+	}
+
+	orig := &Prompt{
+		Kind:                    KindPermission,
+		RequestID:               "del:1:r2:p1",
+		DelegatedTaskID:         "del-1",
+		DelegatedHarness:        "codex",
+		DelegatedRound:          2,
+		DelegatedAccessMode:     "write",
+		DelegatedWorktreePath:   "/tmp/wt/del-1",
+		DelegatedWorktreeBranch: "task/del-1",
+		Notice:                  "请求使用 Bash",
+	}
+	raw := marshal(t, orig)
+	var decoded Prompt
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatalf("JSON 解码失败: %v", err)
+	}
+	if decoded.DelegatedAccessMode != "write" ||
+		decoded.DelegatedWorktreePath != "/tmp/wt/del-1" ||
+		decoded.DelegatedWorktreeBranch != "task/del-1" {
+		t.Fatalf("委派 worktree 字段 JSON 往返不匹配: %+v", decoded)
+	}
+
+	cp := orig.Clone()
+	cp.DelegatedAccessMode = "read-only"
+	cp.DelegatedWorktreePath = "/tmp/other"
+	cp.DelegatedWorktreeBranch = "task/other"
+	if orig.DelegatedAccessMode != "write" ||
+		orig.DelegatedWorktreePath != "/tmp/wt/del-1" ||
+		orig.DelegatedWorktreeBranch != "task/del-1" {
+		t.Fatalf("Clone 后修改副本不应污染原对象: orig=%+v", orig)
+	}
+	if cp2 := orig.Clone(); cp2.DelegatedAccessMode != "write" ||
+		cp2.DelegatedWorktreePath != "/tmp/wt/del-1" ||
+		cp2.DelegatedWorktreeBranch != "task/del-1" {
+		t.Fatalf("Clone 未拷贝委派 worktree 字段: cp=%+v", cp2)
 	}
 }

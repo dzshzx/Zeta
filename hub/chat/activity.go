@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -71,7 +72,7 @@ func (s State) computeTurnActivity(list []items.Item, locale string) TurnActivit
 		return TurnActivity{WorkRow: -1}
 	}
 	msgs := locales.In(locale)
-	if len(s.Prompts) > 0 && !s.Prompts[0].AsyncQuestion {
+	if hasBlockingPrompt(s.EffectivePrompts()) {
 		text := cmp.Or(s.StatusIn(locale), msgs.TurnActivityWaitingPrompt())
 		return TurnActivity{
 			Kind:      TurnPrompt,
@@ -100,6 +101,15 @@ func (s State) computeTurnActivity(list []items.Item, locale string) TurnActivit
 		QueueNote: msgs.TurnQueueWaitReply(),
 		WorkRow:   -1,
 	}
+}
+
+func hasBlockingPrompt(list []prompt.Prompt) bool {
+	for i := range list {
+		if !list[i].AsyncQuestion {
+			return true
+		}
+	}
+	return false
 }
 
 func activeListTurnActivity(list []items.Item, locale string, msgs locales.Messages) (TurnActivity, bool) {

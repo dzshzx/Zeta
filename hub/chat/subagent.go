@@ -40,6 +40,12 @@ type Subagent struct {
 	Skipped int `json:"skipped"`
 	// Harness 是子代理所属的工具（跨工具委派节点以执行树节点声明为准，否则跟随当前对话），仅在内存中供界面展示模型使用。
 	Harness string `json:"-"`
+	// AccessMode 是跨工具委派节点的访问模式（"read-only" | "write"），无则为空。
+	AccessMode string `json:"access_mode,omitempty"`
+	// Worktree 是跨工具可写委派节点关联的 Git worktree 状态。
+	Worktree *sessionproto.AgentTreeWorktree `json:"worktree,omitempty"`
+	// WorktreeLabel 是 Worktree 的单行本地化摘要。
+	WorktreeLabel string `json:"worktreeLabel,omitempty"`
 	// Items 是它的记录，和聊天条目同格式。每次推送换成新的切片，拿到的不会被后来的推送改掉；只读。
 	Items []items.Item `json:"-"`
 	// Rev 每收到一次推送加一：界面据此知道要不要换条目（ChangesSince）。
@@ -57,11 +63,22 @@ func (s Subagent) ErrorIn(lang string) string {
 	return s.ErrorMsg.InOr(lang, s.Error)
 }
 
-// In 返回失败原因按语言 lang 说好并剥离内部 ErrorMsg 的一份（不改 s）。
+// WorktreeLabelIn 返回关联 worktree 在界面语言 lang 下的单行摘要；无 worktree 时返回 WorktreeLabel 兜底值。
+func (s Subagent) WorktreeLabelIn(lang string) string {
+	if s.Worktree != nil {
+		return FormatWorktreeLabel(s.Worktree, lang)
+	}
+	return s.WorktreeLabel
+}
+
+// In 返回失败原因与 worktree 摘要按语言 lang 说好并剥离内部 ErrorMsg 的一份（不改 s）。
 func (s Subagent) In(lang string) Subagent {
 	if s.ErrorMsg != nil {
 		s.Error = s.ErrorIn(lang)
 		s.ErrorMsg = nil
+	}
+	if s.Worktree != nil {
+		s.WorktreeLabel = FormatWorktreeLabel(s.Worktree, lang)
 	}
 	return s
 }
@@ -179,6 +196,11 @@ func (c *Conversation) fillSubagentFromAgentTree(toolUseID string, s *Subagent, 
 			meta.Model = cmp.Or(meta.Model, n.Model)
 			meta.Effort = cmp.Or(meta.Effort, n.Effort)
 			nodeHarness = n.Harness
+			s.AccessMode = cmp.Or(s.AccessMode, n.AccessMode)
+			if s.Worktree == nil && n.Worktree != nil {
+				s.Worktree = n.Worktree.Clone()
+			}
+			s.WorktreeLabel = cmp.Or(s.WorktreeLabel, n.WorktreeLabel)
 			if s.Error == "" && n.Failure != nil && n.Failure.Text != "" && (s.State == "" || s.State == sessionproto.SubagentFailed) {
 				s.Error = n.Failure.Text
 				s.ErrorMsg = n.Failure.Msg

@@ -187,3 +187,60 @@ func TestReadSinceInTurnRunningWithoutStateBusy(t *testing.T) {
 		t.Fatalf("expected atomic TurnActivity when turnRunning=true, got busy=%v act=%+v", u.Busy, u.TurnActivity)
 	}
 }
+
+func TestDelegatedPromptsEffectiveAndTurnActivity(t *testing.T) {
+	onlyDelegated := State{
+		Busy:             true,
+		DelegatedPrompts: []prompt.Prompt{{RequestID: "del:1:r1:p1", DelegatedTaskID: "del-1"}},
+	}
+	if eff := onlyDelegated.EffectivePrompts(); len(eff) != 1 || eff[0].RequestID != "del:1:r1:p1" {
+		t.Fatalf("EffectivePrompts = %+v", eff)
+	}
+	if !onlyDelegated.HasPendingPrompt() || !onlyDelegated.HasRunningWork() {
+		t.Fatalf("仅 DelegatedPrompts 非空时 HasPendingPrompt 与 HasRunningWork 应为 true")
+	}
+	if bp := onlyDelegated.PrimaryBlockingPrompt(); bp != nil {
+		t.Fatalf("仅 DelegatedPrompts 非空时 PrimaryBlockingPrompt 应为 nil（不锁主对话输入栏），实际=%+v", bp)
+	}
+	if act := onlyDelegated.TurnActivity(nil, "zh-Hans"); act.Kind != TurnPrompt || !act.Prominent {
+		t.Fatalf("仅委派待审批时活动条应切到 TurnPrompt，实际=%+v", act)
+	}
+
+	asyncPlusDelegated := State{
+		Busy:             true,
+		Prompts:          []prompt.Prompt{{RequestID: "q-async", AsyncQuestion: true}},
+		DelegatedPrompts: []prompt.Prompt{{RequestID: "del:2:r1:p1", DelegatedTaskID: "del-2"}},
+	}
+	if len(asyncPlusDelegated.EffectivePrompts()) != 2 {
+		t.Fatalf("EffectivePrompts 应合并主对话与委派请求: %+v", asyncPlusDelegated.EffectivePrompts())
+	}
+	if bp := asyncPlusDelegated.PrimaryBlockingPrompt(); bp != nil {
+		t.Fatalf("异步提问 + 委派审批不应锁主对话输入栏，实际=%+v", bp)
+	}
+	if act := asyncPlusDelegated.TurnActivity(nil, "zh-Hans"); act.Kind != TurnPrompt {
+		t.Fatalf("异步提问 + 委派阻塞审批时活动条应切到 TurnPrompt，实际=%+v", act)
+	}
+
+	onlyAsyncDelegated := State{
+		Busy:             true,
+		DelegatedPrompts: []prompt.Prompt{{RequestID: "del:3:r1:q1", AsyncQuestion: true, DelegatedTaskID: "del-3"}},
+	}
+	if act := onlyAsyncDelegated.TurnActivity(nil, "zh-Hans"); act.Kind != TurnWaiting {
+		t.Fatalf("仅委派异步提问时不应误报 TurnPrompt，实际=%+v", act)
+	}
+
+	withPrimary := State{
+		Prompts: []prompt.Prompt{
+			{RequestID: "q-async", AsyncQuestion: true},
+			{RequestID: "p-block"},
+		},
+	}
+	bp := withPrimary.PrimaryBlockingPrompt()
+	if bp == nil || bp.RequestID != "p-block" {
+		t.Fatalf("PrimaryBlockingPrompt 应跳过异步提问返回首个阻塞项，实际=%+v", bp)
+	}
+	bp.RequestID = "mutated"
+	if withPrimary.Prompts[1].RequestID != "p-block" {
+		t.Fatalf("修改 PrimaryBlockingPrompt 返回值不应污染 State.Prompts")
+	}
+}

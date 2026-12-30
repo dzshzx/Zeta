@@ -4043,6 +4043,92 @@ func (msgs Messages) AgentTreeNodeTools(count int) string {
 	return Catalog.Format(msgs.locale, "agentTreeNodeTools", map[string]any{"count": count})
 }
 
+// AgentTreeWorktreeDirty says "有未提交改动"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree
+// 存在未提交改动但无具体文件数时的摘要标签。
+func AgentTreeWorktreeDirty() string {
+	return Catalog.Say("agentTreeWorktreeDirty", nil)
+}
+
+// AgentTreeWorktreeDirty says "有未提交改动"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree
+// 存在未提交改动但无具体文件数时的摘要标签。
+func (msgs Messages) AgentTreeWorktreeDirty() string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeDirty", nil)
+}
+
+// AgentTreeWorktreeChangedFiles says "{count} 个改动文件"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree 改动文件数量。
+func AgentTreeWorktreeChangedFiles(count int) string {
+	return Catalog.Say("agentTreeWorktreeChangedFiles", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreeChangedFiles says "{count} 个改动文件"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree 改动文件数量。
+func (msgs Messages) AgentTreeWorktreeChangedFiles(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeChangedFiles", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreeAheadCommits says "领先 {count} 个提交"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree
+// 相对基准提交领先的提交数。
+func AgentTreeWorktreeAheadCommits(count int) string {
+	return Catalog.Say("agentTreeWorktreeAheadCommits", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreeAheadCommits says "领先 {count} 个提交"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree
+// 相对基准提交领先的提交数。
+func (msgs Messages) AgentTreeWorktreeAheadCommits(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeAheadCommits", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreePreserved says "已保留"
+// in the language the app shows.
+//
+// 可写委派节点结束后保留 worktree
+// 现场供审阅的状态标签。
+func AgentTreeWorktreePreserved() string {
+	return Catalog.Say("agentTreeWorktreePreserved", nil)
+}
+
+// AgentTreeWorktreePreserved says "已保留"
+// in the language of msgs.
+//
+// 可写委派节点结束后保留 worktree
+// 现场供审阅的状态标签。
+func (msgs Messages) AgentTreeWorktreePreserved() string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreePreserved", nil)
+}
+
+// AgentTreeWorktreeCleaned says "worktree 已清理"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree 已被清理的状态标签。
+func AgentTreeWorktreeCleaned() string {
+	return Catalog.Say("agentTreeWorktreeCleaned", nil)
+}
+
+// AgentTreeWorktreeCleaned says "worktree 已清理"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree 已被清理的状态标签。
+func (msgs Messages) AgentTreeWorktreeCleaned() string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeCleaned", nil)
+}
+
 // RecordOngoing says "进行中"
 // in the language the app shows.
 //

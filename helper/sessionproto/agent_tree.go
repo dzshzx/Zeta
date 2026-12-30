@@ -21,6 +21,47 @@ const (
 	AgentNodeKilled    = "killed"
 )
 
+// 跨工具委派节点的访问模式与 worktree 生命周期状态取值。
+const (
+	DelegatedAccessReadOnly = "read-only"
+	DelegatedAccessWrite    = "write"
+
+	WorktreeStatusActive    = "active"
+	WorktreeStatusPreserved = "preserved"
+	WorktreeStatusCleaned   = "cleaned"
+)
+
+// AgentTreeWorktree 描述跨工具可写委派节点关联的 Git worktree 状态。
+type AgentTreeWorktree struct {
+	Path         string `json:"path,omitempty"`
+	Branch       string `json:"branch,omitempty"`
+	BaseCommit   string `json:"base_commit,omitempty"`
+	Dirty        bool   `json:"dirty,omitempty"`
+	ChangedFiles int    `json:"changed_files,omitempty"`
+	AheadCommits int    `json:"ahead_commits,omitempty"`
+	Status       string `json:"status,omitempty"` // "active" | "preserved" | "cleaned"
+}
+
+// Clone 返回 AgentTreeWorktree 的副本；接收者为 nil 时返回 nil。
+func (w *AgentTreeWorktree) Clone() *AgentTreeWorktree {
+	if w == nil {
+		return nil
+	}
+	cp := *w
+	return &cp
+}
+
+func (w *AgentTreeWorktree) present() bool {
+	if w == nil {
+		return false
+	}
+	return w.Path != "" || w.Branch != "" || w.BaseCommit != "" || w.Status != "" || w.Dirty || w.ChangedFiles > 0 || w.AheadCommits > 0
+}
+
+func (w *AgentTreeWorktree) isDirtyPreserved() bool {
+	return w != nil && w.Status != WorktreeStatusCleaned && (w.Dirty || w.ChangedFiles > 0)
+}
+
 // AgentTypeWorkflow 是一次工作流（Workflow 工具）运行那个节点的 TypeName：它的子节点是派出的子代理，各带所在阶段 Phase。
 const AgentTypeWorkflow = "workflow"
 
@@ -95,17 +136,19 @@ func (a AgentTreeAlert) In(lang string) AgentTreeAlert {
 
 // AgentTreeNode 是多代理执行树中的单个子代理节点（不含顶层主会话本身）。
 type AgentTreeNode struct {
-	ID        string `json:"id"`
-	ParentID  string `json:"parentId,omitempty"`
-	Depth     int    `json:"depth"`
-	TypeName  string `json:"typeName,omitempty"`
-	Role      string `json:"role,omitempty"`
-	Label     string `json:"label,omitempty"`
-	Harness   string `json:"harness,omitempty"`
-	SessionID string `json:"sessionId,omitempty"`
-	Delegated bool   `json:"delegated,omitempty"`
-	Round     int    `json:"round,omitempty"`
-	Phase     string `json:"phase,omitempty"` // 工作流子代理所在的阶段
+	ID         string             `json:"id"`
+	ParentID   string             `json:"parentId,omitempty"`
+	Depth      int                `json:"depth"`
+	TypeName   string             `json:"typeName,omitempty"`
+	Role       string             `json:"role,omitempty"`
+	Label      string             `json:"label,omitempty"`
+	Harness    string             `json:"harness,omitempty"`
+	SessionID  string             `json:"sessionId,omitempty"`
+	Delegated  bool               `json:"delegated,omitempty"`
+	Round      int                `json:"round,omitempty"`
+	AccessMode string             `json:"access_mode,omitempty"`
+	Worktree   *AgentTreeWorktree `json:"worktree,omitempty"`
+	Phase      string             `json:"phase,omitempty"` // 工作流子代理所在的阶段
 	// ToolUseID 是发起这次工作流的工具调用，Workflow 是它各阶段的进度；只有工作流节点有。
 	ToolUseID    string    `json:"toolUseId,omitempty"`
 	Workflow     *Workflow `json:"workflow,omitempty"`
@@ -182,18 +225,20 @@ type AgentTreeMessage struct {
 
 // AgentTreeRootSummary 是顶层子代理根节点的轻量摘要（随 conv.state.agent_tree 推送）。
 type AgentTreeRootSummary struct {
-	ID               string `json:"id"`
-	TypeName         string `json:"typeName,omitempty"`
-	Role             string `json:"role,omitempty"`
-	Label            string `json:"label,omitempty"`
-	Harness          string `json:"harness,omitempty"`
-	Delegated        bool   `json:"delegated,omitempty"`
-	Model            string `json:"model,omitempty"`
-	Effort           string `json:"effort,omitempty"`
-	Status           string `json:"status"`
-	Killed           bool   `json:"killed,omitempty"`
-	Swarm            bool   `json:"swarm,omitempty"`
-	HasNonSwarmChild bool   `json:"hasNonSwarmChild,omitempty"`
+	ID                  string `json:"id"`
+	TypeName            string `json:"typeName,omitempty"`
+	Role                string `json:"role,omitempty"`
+	Label               string `json:"label,omitempty"`
+	Harness             string `json:"harness,omitempty"`
+	Delegated           bool   `json:"delegated,omitempty"`
+	Model               string `json:"model,omitempty"`
+	Effort              string `json:"effort,omitempty"`
+	Status              string `json:"status"`
+	Killed              bool   `json:"killed,omitempty"`
+	Swarm               bool   `json:"swarm,omitempty"`
+	HasNonSwarmChild    bool   `json:"hasNonSwarmChild,omitempty"`
+	HasWritableWorktree bool   `json:"hasWritableWorktree,omitempty"`
+	DirtyWorktrees      int    `json:"dirtyWorktrees,omitempty"`
 	// Activity 是该根子树里最深一层运行中节点的当前动作（同 AgentTreeState.ActiveAction 的取法，限本子树），无运行节点时为空。
 	Activity    string       `json:"activity,omitempty"`
 	ActivityMsg *locales.Msg `json:"activityMsg,omitempty"`
@@ -540,24 +585,36 @@ func (s *AgentTreeSnapshot) State() *AgentTreeState {
 		if IsAgentNodeTerminal(n.Status) {
 			endedAt = n.UpdatedAt
 		}
+		var hasWritableWorktree bool
+		var dirtyWorktrees int
+		for _, sn := range subtrees[id] {
+			if sn.AccessMode == DelegatedAccessWrite || sn.Worktree.present() {
+				hasWritableWorktree = true
+			}
+			if sn.Worktree.isDirtyPreserved() {
+				dirtyWorktrees++
+			}
+		}
 		roots = append(roots, AgentTreeRootSummary{
-			EndedAt:          endedAt,
-			ID:               n.ID,
-			TypeName:         n.TypeName,
-			Role:             n.Role,
-			Label:            n.Label,
-			Harness:          n.Harness,
-			Delegated:        n.Delegated,
-			Model:            n.Model,
-			Effort:           n.Effort,
-			Status:           n.Status,
-			Killed:           n.Killed,
-			Swarm:            n.SwarmMember,
-			HasNonSwarmChild: hasNonSwarmChild[id],
-			Activity:         action,
-			ActivityMsg:      actionMsg,
-			ActiveCount:      count,
-			StartedAt:        n.StartedAt,
+			EndedAt:             endedAt,
+			ID:                  n.ID,
+			TypeName:            n.TypeName,
+			Role:                n.Role,
+			Label:               n.Label,
+			Harness:             n.Harness,
+			Delegated:           n.Delegated,
+			Model:               n.Model,
+			Effort:              n.Effort,
+			Status:              n.Status,
+			Killed:              n.Killed,
+			Swarm:               n.SwarmMember,
+			HasNonSwarmChild:    hasNonSwarmChild[id],
+			HasWritableWorktree: hasWritableWorktree,
+			DirtyWorktrees:      dirtyWorktrees,
+			Activity:            action,
+			ActivityMsg:         actionMsg,
+			ActiveCount:         count,
+			StartedAt:           n.StartedAt,
 		})
 	}
 	runs := make([]WorkflowRunSummary, len(workflows))
