@@ -6,7 +6,7 @@
 
 ## 接下来做
 
-- [ ] **在单层只读跨工具委派跑稳后，为 Antigravity 与 Codex 引入 Go 核心托管 Git worktree 的受控可写并行委派（里程碑 3）。** [docs/task/26-12-13-agent-coordination.md](docs/task/26-12-13-agent-coordination.md)
+（暂无排期项）
 
 ## 先核实
 
@@ -29,7 +29,6 @@
 ### 会话、桥接与工具链
 
 - [ ] **补齐 Antigravity 对话进行中实时显示 SessionStart hook 注入内容，并与重开历史一致去重。**（起点 `helper/conv/hookcontext.go`）
-- [ ] **将 `codexbridge` 与 `agybridge` 的禁用工具及 MCP 表单匹配逻辑收口至 `helper/bridgekit`，补齐 `codexbridge` 对 `mcp(<server>)` 规则与局部参数模式的正确拦截。**（起点 `helper/codexbridge/prompts.go` 的 `isElicitationDenied`）
 - [ ] **将 `client/sshlink` 旧测试中剩余的无钉扎 `Links.ProbeWithKey` 调用迁移至 `ProbePinnedKey`，并下线 `ProbeWithKey` 及空主机公钥放行分支。**（起点 `client/sshlink/links.go` 的 `ProbeWithKey`）
 - [ ] **在 `helper/bridgeproto` 收口双桥权限响应裁决与无歧义 fail-closed 答案匹配，消除 `agybridge` 同名冲突盲选与 `allow` 命中拒绝项误触发 `SetMode`。**（起点 `helper/bridgeproto/frames.go` 的 `PermissionResponseBody`）
 - [ ] **将 `helper/conv` 打开会话时的引擎解析与配置读取移出全局互斥锁临界区。**（起点 `helper/conv/manager.go` 的 `open`）
@@ -42,7 +41,6 @@
 - [ ] **将常见模型接口报错分类并翻译为易懂提示与处理建议。**（起点 `helper/conv/events.go` 的 `addTurnFailure`）
 - [ ] **补齐 `hub/mobile` 跨对话侧栏后台任务汇总与 `SessionTitle` 统一、Android 侧栏剩余会话操作切 `pinKey` 及导出迁中枢，并收敛两端侧栏与后台任务文案表。** [docs/task/26-12-07-sidebar-and-background-tasks.md](docs/task/26-12-07-sidebar-and-background-tasks.md)
 - [ ] **将 Windows 端独占一行的本地音视频卡片迁入 `mygo/ui/markdown` 的 `Options.Block` 原生块渲染，消除 `zeta-media` 合成围栏。**（起点 `windows/internal/ui/chatview/richblocks.go` 的 `rewriteMediaImages`）
-- [ ] **将主对话审批与委派代理审批的展示投影统一收口至中枢单轨字段，消除 `hub/chat` 与桌面端漏看 `DelegatedPrompts` 的分支漂移。**（起点 `hub/chat/state.go` 的 `EffectivePrompts`）
 - [ ] **在 `hub/androidbridge` 与 `hub/mobile` 补齐在途异步请求的取消路由与 `Context` 透传。**（起点 `hub/androidbridge/bridge.go` 的 `handleCall`）
 - [ ] **收口 `ZetaHubClient` 剩余子进程终态迁移路径，并将冷启动与异步调用的多层 `CompletableFuture` 收敛为单层请求句柄。**（起点 `app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt`）
 
