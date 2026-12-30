@@ -42,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.applyMultilineHangingIndent
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
@@ -82,17 +84,17 @@ internal fun NestedCodeCardHeader(
                 Modifier.fillMaxWidth()
                     .heightIn(min = minHeight)
                     .background(style.container)
-                    .padding(start = 14.dp, end = 14.dp - IconButtonSize.Small.inset),
+                    .padding(start = ZetaSpacing.MdPlus, end = 14.dp - IconButtonSize.Small.inset),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(ZetaIconSize.Sm),
                     tint = style.secondaryColor,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(ZetaSpacing.XsPlus))
             }
             Text(
                 text = title,
@@ -296,7 +298,11 @@ internal fun CodeBlockView(
                 onTextLayout = { textLayout = it },
             )
         }
-        ContentFoldToggle(fold, contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp))
+        ContentFoldToggle(
+            fold,
+            contentPadding =
+                PaddingValues(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.XsPlus),
+        )
     }
 }
 

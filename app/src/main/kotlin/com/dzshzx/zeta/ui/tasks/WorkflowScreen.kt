@@ -42,6 +42,7 @@ import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.WorkflowBar
 import com.dzshzx.zeta.ui.components.WorkflowMarkIcon
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.Chevron
@@ -194,7 +195,7 @@ private fun WorkflowSummaryCard(run: WorkflowRun) {
     ZetaCard(
         Modifier.fillMaxWidth()
             .padding(horizontal = CardGroupHorizontalPadding)
-            .padding(top = 4.dp, bottom = 8.dp),
+            .padding(top = ZetaSpacing.Xs, bottom = ZetaSpacing.Sm),
     ) {
         Column(Modifier.fillMaxWidth().padding(CardRowHorizontalPadding)) {
             Row(Modifier.fillMaxWidth()) {
@@ -205,7 +206,7 @@ private fun WorkflowSummaryCard(run: WorkflowRun) {
                     color = colors.onBackground,
                     modifier = Modifier.alignByBaseline(),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(ZetaSpacing.Sm))
                 Text(
                     text = Strings.workflowEnded(),
                     style = MiuixTheme.textStyles.body2,
@@ -227,7 +228,7 @@ private fun WorkflowSummaryCard(run: WorkflowRun) {
                     modifier = Modifier.alignByBaseline(),
                 )
             }
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(ZetaSpacing.SmPlus))
             WorkflowBar(
                 run.ended,
                 run.failed,
@@ -235,7 +236,7 @@ private fun WorkflowSummaryCard(run: WorkflowRun) {
                 Modifier.fillMaxWidth(),
                 thickness = 5.dp,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(ZetaSpacing.SmPlus))
             WorkflowCost(run)
         }
     }
@@ -286,7 +287,7 @@ private fun WorkflowGroupHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         WorkflowMarkIcon(group.mark)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(ZetaSpacing.Md))
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = group.title,
@@ -297,7 +298,7 @@ private fun WorkflowGroupHeader(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false).semantics { heading() },
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             Text(
                 text =
                     listOf(group.progress, group.elapsed)

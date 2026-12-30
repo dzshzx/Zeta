@@ -9,7 +9,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.formatBytes
@@ -20,6 +19,7 @@ import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -119,7 +119,10 @@ internal fun UpdateScreen(onBack: () -> Unit) {
                                 tone = MarkdownTone.Answer,
                                 modifier =
                                     Modifier.fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(
+                                            horizontal = ZetaSpacing.Lg,
+                                            vertical = ZetaSpacing.MdPlus,
+                                        ),
                             )
                         }
                     }

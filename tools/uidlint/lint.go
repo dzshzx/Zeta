@@ -63,6 +63,8 @@ var tokenSourceExempt = map[string]bool{
 	androidPrefix + "ui/components/StatusTone.kt":     true,
 	androidPrefix + "ui/components/miuix/Surfaces.kt": true,
 	androidPrefix + "ui/components/miuix/Dividers.kt": true,
+	// Markdown 排版阶梯（标题/正文/表格/公式/代码字号与行高）本身即渲染规格真源，不拆散进 ZetaType。
+	androidPrefix + "ui/markdown/MarkdownStyle.kt": true,
 }
 
 // ScanSource 对单个 Kotlin 源码文本扫描三类语义槽。

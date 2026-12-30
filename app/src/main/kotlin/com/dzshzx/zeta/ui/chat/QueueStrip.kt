@@ -123,7 +123,12 @@ private fun QueueWaitNote(steering: Boolean, waitNote: () -> String?) {
             SmallNote(
                 it,
                 maxLines = 1,
-                modifier = Modifier.padding(start = 14.dp, end = ZetaSpacing.Md, bottom = 6.dp),
+                modifier =
+                    Modifier.padding(
+                        start = ZetaSpacing.MdPlus,
+                        end = ZetaSpacing.Md,
+                        bottom = ZetaSpacing.XsPlus,
+                    ),
             )
         }
     }
@@ -150,7 +155,7 @@ private fun RowScope.QueueStripHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (!isExpanded) {
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(ZetaSpacing.XsPlus))
                 Preview(
                     head,
                     onClick = if (head.canCancel) ({ onRecall(head) }) else null,
@@ -189,7 +194,7 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
                         )
                     else Modifier,
                 )
-                .padding(end = 2.dp, top = 4.dp, bottom = 4.dp),
+                .padding(end = ZetaSpacing.Xxs, top = ZetaSpacing.Xs, bottom = ZetaSpacing.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDotLabel(
@@ -200,7 +205,7 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
                 else -> Strings.chatQueued()
             },
         )
-        if (multiple) Chevron(expanded, Modifier.padding(start = 4.dp))
+        if (multiple) Chevron(expanded, Modifier.padding(start = ZetaSpacing.Xs))
     }
 }
 
@@ -257,7 +262,7 @@ private fun Preview(
                         )
                     else Modifier,
                 )
-                .padding(horizontal = 4.dp, vertical = 5.dp),
+                .padding(horizontal = ZetaSpacing.Xs, vertical = 5.dp),
     ) {
         PreviewText(message, MiuixTheme.textStyles.body2)
     }
@@ -287,7 +292,7 @@ private fun PreviewText(message: ConvMessage, style: TextStyle) {
             modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
         )
         if (line.isNotEmpty() && extra > 0) {
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(ZetaSpacing.Xs))
             Text(
                 "+$extra",
                 style = MiuixTheme.textStyles.footnote2,

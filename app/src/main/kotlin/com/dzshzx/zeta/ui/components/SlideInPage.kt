@@ -381,7 +381,7 @@ fun SlideInPage(
                         if (p > 0.001f) {
                             val cornerProgress = (p * 4f).coerceAtMost(1f)
                             val cornerPx = scrubCardCornerDp(cornerProgress, maxCardCorner).toPx()
-                            val strokePx = SolidSurface.RimWidth.toPx()
+                            val strokePx = SolidSurface.RimWidth.dp.toPx()
                             drawRoundRect(
                                 brush = rimBrush,
                                 topLeft = Offset(strokePx / 2f, strokePx / 2f),

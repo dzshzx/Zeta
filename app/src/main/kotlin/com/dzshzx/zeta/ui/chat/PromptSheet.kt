@@ -1086,7 +1086,7 @@ private fun QuestionStepChip(
                 .clip(CircleShape)
                 .background(bg, CircleShape)
                 .then(
-                    if (selected) Modifier.border(ZetaStroke.Focus, borderColor, CircleShape)
+                    if (selected) Modifier.border(ZetaStroke.Focus.dp, borderColor, CircleShape)
                     else Modifier,
                 )
                 .semantics { this.selected = selected }

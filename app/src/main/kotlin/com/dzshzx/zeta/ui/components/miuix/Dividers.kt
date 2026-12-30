@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import top.yukonga.miuix.kmp.basic.DividerDefaults
 
@@ -14,12 +13,12 @@ import top.yukonga.miuix.kmp.basic.DividerDefaults
 @Composable
 fun HorizontalDivider(
     modifier: Modifier = Modifier,
-    thickness: Dp = ZetaStroke.Hairline,
+    thickness: ZetaStroke = ZetaStroke.Hairline,
     color: Color = DividerDefaults.DividerColor,
 ) {
     top.yukonga.miuix.kmp.basic.HorizontalDivider(
         modifier = modifier,
-        thickness = thickness,
+        thickness = thickness.dp,
         color = color,
     )
 }
@@ -31,12 +30,12 @@ fun HorizontalDivider(
 @Composable
 fun VerticalDivider(
     modifier: Modifier = Modifier,
-    thickness: Dp = ZetaStroke.Hairline,
+    thickness: ZetaStroke = ZetaStroke.Hairline,
     color: Color = DividerDefaults.DividerColor,
 ) {
     top.yukonga.miuix.kmp.basic.VerticalDivider(
         modifier = modifier,
-        thickness = thickness,
+        thickness = thickness.dp,
         color = color,
     )
 }

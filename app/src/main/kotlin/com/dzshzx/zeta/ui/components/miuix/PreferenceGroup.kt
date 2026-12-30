@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.statusColor
@@ -161,7 +162,7 @@ fun SettingsIcon(icon: ImageVector, enabled: Boolean = true, tint: Color = Color
     Icon(
         imageVector = icon,
         contentDescription = null,
-        modifier = Modifier.size(24.dp),
+        modifier = Modifier.size(ZetaIconSize.Xxl),
         tint = if (enabled) tint.takeOrElse { colors.primary } else colors.disabledOnSurface,
     )
 }

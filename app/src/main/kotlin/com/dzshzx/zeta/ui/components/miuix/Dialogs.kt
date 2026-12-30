@@ -125,13 +125,13 @@ fun PageDialog(
         onDismissRequest = guardedDismiss,
         outsideMargin = DialogOutsideMargin,
         insideMargin = PanelInsideMargin,
-        cornerRadius = DialogCornerRadius,
+        cornerRadius = DialogCornerRadius.dp,
         dimColor = MiuixTheme.colorScheme.windowDimming,
         surface = surface,
     ) {
         CompositionLocalProvider(
             LocalInFloatingBar provides false,
-            LocalPanelButtonCorner provides ZetaCorner.Card,
+            LocalPanelButtonCorner provides ZetaCorner.Card.dp,
         ) {
             Column(
                 Modifier.fillMaxWidth(),

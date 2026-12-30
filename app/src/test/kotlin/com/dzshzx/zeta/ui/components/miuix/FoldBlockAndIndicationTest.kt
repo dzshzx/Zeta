@@ -94,7 +94,7 @@ class FoldBlockAndIndicationTest : ComposeUiTest() {
         val interactionSource = MutableInteractionSource()
         val indication =
             SquircleIndication(
-                cornerRadius = ZetaCorner.Control,
+                cornerRadius = ZetaCorner.Control.dp,
                 color = Color.Black,
                 pressAlpha = 0.08f,
                 hoverAlpha = 0.08f,

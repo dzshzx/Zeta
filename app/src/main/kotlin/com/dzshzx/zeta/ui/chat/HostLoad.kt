@@ -8,7 +8,6 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -17,6 +16,7 @@ import com.dzshzx.zeta.core.hostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.statusColor
 import kotlinx.coroutines.Dispatchers
@@ -71,7 +71,7 @@ internal fun HostCpuSection(host: String, cpu: HostCpu?) {
             fraction = percent / 100f,
             foregroundColor = statusColor(cpuLoadTone(percent)),
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(ZetaSpacing.Sm))
         SmallNote(Strings.chatCpuUsage(percent, cpu.cores))
     } else {
         val reading = if (cpu == null) Strings.chatCpuNotRead() else Strings.chatCpuNoAccess()

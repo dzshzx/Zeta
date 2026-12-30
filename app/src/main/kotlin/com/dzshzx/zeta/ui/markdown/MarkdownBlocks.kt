@@ -43,6 +43,8 @@ import com.dzshzx.zeta.core.fileBaseName
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -268,10 +270,10 @@ private fun normalGap(previous: MarkdownBlock, current: MarkdownBlock): Float {
 
 private val QuoteShape =
     RoundedCornerShape(
-        topStart = ZetaCorner.Micro,
-        bottomStart = ZetaCorner.Micro,
-        topEnd = ZetaCorner.Nested,
-        bottomEnd = ZetaCorner.Nested,
+        topStart = ZetaCorner.Micro.dp,
+        bottomStart = ZetaCorner.Micro.dp,
+        topEnd = ZetaCorner.Nested.dp,
+        bottomEnd = ZetaCorner.Nested.dp,
     )
 
 @Composable
@@ -304,7 +306,7 @@ private fun QuoteView(
                 .drawBehind { drawRect(bar, size = size.copy(width = 2.5.dp.toPx())) }
                 .padding(
                     start = 13.dp,
-                    end = 12.dp,
+                    end = ZetaSpacing.Md,
                     top = QuoteTopPadding,
                     bottom = QuoteTopPadding,
                 ),
@@ -330,7 +332,7 @@ private fun QuoteView(
                         )
                     }
                 }
-                .padding(start = 12.dp),
+                .padding(start = ZetaSpacing.Md),
             firstLineSink = innerSink,
         )
     }
@@ -372,7 +374,7 @@ private fun AlertView(
         modifier
             .fillMaxWidth()
             .noticeSurface(colors.accent, ZetaCorner.Nested)
-            .padding(horizontal = 14.dp, vertical = AlertVerticalPadding),
+            .padding(horizontal = ZetaSpacing.MdPlus, vertical = AlertVerticalPadding),
     ) {
         DisableTextSelection {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -382,7 +384,7 @@ private fun AlertView(
                     modifier = Modifier.size(AlertIconSize),
                     tint = colors.accent,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(ZetaSpacing.XsPlus))
                 if (onTitleLayout != null) {
                     Text(
                         text = alertTitle(block.kind),
@@ -400,7 +402,7 @@ private fun AlertView(
             }
         }
         if (block.blocks.isNotEmpty()) {
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(ZetaSpacing.XsPlus))
             MarkdownBlocks(block.blocks, scope)
         }
     }
@@ -521,12 +523,12 @@ private fun MarkdownFileCard(
                     .clickable(enabled = onClick != null, role = Role.Button) { onClick?.invoke() }
                     .padding(CardRowPadding),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus),
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = badge,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(ZetaIconSize.Xl),
                 tint = colors.primary,
             )
             Column(modifier = Modifier.weight(1f)) {

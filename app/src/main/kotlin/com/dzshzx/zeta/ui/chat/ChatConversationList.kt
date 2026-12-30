@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -1022,7 +1023,9 @@ private fun FlattenedAnswerFooter(
     val statsData = rememberTurnStatsData(item.id, rows.turns, rows.conversation)
     DisableTextSelection {
         Column(
-            modifier = Modifier.fillMaxWidth().padding(start = inset, end = inset, bottom = 6.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(start = inset, end = inset, bottom = ZetaSpacing.XsPlus),
         ) {
             AnswerImageGroups(imageGroups)
             AnswerActionRow(

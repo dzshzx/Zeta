@@ -16,6 +16,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaControlSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.disabledDestructiveText
 import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.isDark
@@ -27,7 +28,7 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val LocalPanelButtonCorner = staticCompositionLocalOf { ZetaCorner.Card }
+internal val LocalPanelButtonCorner = staticCompositionLocalOf { ZetaCorner.Card.dp }
 
 enum class ButtonRole {
     Normal,
@@ -60,7 +61,7 @@ fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
     }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
         rows.forEach { row -> ButtonBarRow(row, inPanel, Modifier) }
     }
@@ -181,6 +182,9 @@ private fun ButtonLabel(action: ButtonBarAction) {
 private const val MinWeightChars = 2
 private const val PaddingWeightChars = 1
 private val PanelButtonMinHeight = ZetaControlSize.SheetButton
-private val PanelButtonInsideMargin = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+private val PanelButtonInsideMargin = PaddingValues(horizontal = ZetaSpacing.Sm, vertical = 0.dp)
 private val PageButtonInsideMargin =
-    PaddingValues(horizontal = 8.dp, vertical = ButtonDefaults.InsideMargin.calculateTopPadding())
+    PaddingValues(
+        horizontal = ZetaSpacing.Sm,
+        vertical = ButtonDefaults.InsideMargin.calculateTopPadding(),
+    )

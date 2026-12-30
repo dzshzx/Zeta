@@ -31,7 +31,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.BackgroundUsageView
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.UsageTurnView
@@ -50,6 +49,8 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -299,12 +300,12 @@ private fun TotalsSection(usage: UsageView) {
     )
     TotalsLines(usage)
     val notes = totalsNotes(usage)
-    if (notes.isNotEmpty()) SmallNote(notes, Modifier.padding(top = 8.dp))
+    if (notes.isNotEmpty()) SmallNote(notes, Modifier.padding(top = ZetaSpacing.Sm))
 }
 
 @Composable
 private fun TotalsLines(usage: UsageView) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus)) {
         StatLine(Strings.composerInput(), usage.input)
         if (usage.showCacheRead) {
             StatLine(Strings.composerCacheRead(), usage.cacheRead)
@@ -337,15 +338,8 @@ private fun TotalsLines(usage: UsageView) {
 private fun TurnsSection(usage: UsageView) {
     UsageSectionHeader(Strings.composerPerTurn(), null)
     val baseFootnote = MiuixTheme.textStyles.footnote1
-    val detailStyle =
-        remember(baseFootnote) {
-            baseFootnote.copy(
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                fontFeatureSettings = "tnum",
-            )
-        }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val detailStyle = ZetaType.Caption
+    Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus)) {
         usage.background?.let { bg -> BackgroundUsageRow(bg, detailStyle) }
         for (turn in usage.turns) {
             key(turn.n) { TurnRow(turn, detailStyle) }
@@ -390,7 +384,7 @@ private fun ContextSection(usage: UsageView) {
             fraction = fraction,
             foregroundColor = levelColor(usage.level),
         )
-        if (detail.isNotEmpty()) Spacer(Modifier.height(8.dp))
+        if (detail.isNotEmpty()) Spacer(Modifier.height(ZetaSpacing.Sm))
     }
     if (detail.isNotEmpty()) {
         SmallNote(detail.joinToString("\n"))
@@ -399,7 +393,8 @@ private fun ContextSection(usage: UsageView) {
 
 internal val UsageSectionGap = 18.dp
 
-private val UsageCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+private val UsageCardPadding =
+    PaddingValues(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.MdPlus)
 
 @Composable
 internal fun UsageMeterBar(
@@ -431,16 +426,12 @@ internal fun UsageSectionHeader(
 ) {
     val ink = MiuixTheme.colorScheme.onBackground
     Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            style =
-                MiuixTheme.textStyles.body2.copy(
-                    fontSize = 14.sp,
-                    fontWeight = ZetaFontWeight.SectionTitle,
-                ),
+            style = ZetaType.BodyMedium.copy(fontWeight = ZetaFontWeight.SectionTitle),
             color = ink,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
@@ -448,8 +439,7 @@ internal fun UsageSectionHeader(
             Text(
                 text = value,
                 style =
-                    MiuixTheme.textStyles.body2.copy(
-                        fontSize = 14.sp,
+                    ZetaType.BodyMedium.copy(
                         fontWeight = ZetaFontWeight.ItemTitle,
                         fontFeatureSettings = "tnum",
                     ),

@@ -33,12 +33,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaAlpha
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.mediaScrim
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.onMediaScrim
@@ -131,7 +131,7 @@ private fun GalleryPage(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (ref is RemoteImage && waitsForTap(ref)) {
             RemoteImagePrompt(ref)
-            PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(ZetaSpacing.Sm))
         } else {
             LoadedPage(ref, counter, onRatio, onOpen)
         }
@@ -161,12 +161,12 @@ private fun BoxScope.LoadedPage(
                             .clip(ChatImageShape)
                             .clickable(role = Role.Button, onClick = onOpen),
                 )
-                PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+                PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(ZetaSpacing.Sm))
             }
         }
         else -> {
             if (loaded == null) ImageLoading(Modifier.fillMaxSize()) else ImageUnavailable(ref)
-            PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(ZetaSpacing.Sm))
         }
     }
 }
@@ -176,7 +176,7 @@ private fun PageCounter(text: String, modifier: Modifier) {
     val colors = MiuixTheme.colorScheme
     Text(
         text = text,
-        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+        style = ZetaType.Caption,
         color = colors.onMediaScrim,
         modifier =
             modifier

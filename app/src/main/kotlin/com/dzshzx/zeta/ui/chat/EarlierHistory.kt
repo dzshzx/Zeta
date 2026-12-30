@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Text
@@ -57,7 +58,7 @@ fun EarlierHistoryRow(
                     if (retry) Modifier.clickable(role = Role.Button, onClick = onLoad)
                     else Modifier,
                 )
-                .padding(horizontal = 20.dp, vertical = 4.dp),
+                .padding(horizontal = ZetaSpacing.Xl, vertical = ZetaSpacing.Xs),
         contentAlignment = Alignment.Center,
     ) {
         when (state) {

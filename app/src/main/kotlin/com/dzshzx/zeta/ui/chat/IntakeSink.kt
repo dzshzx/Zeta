@@ -30,6 +30,7 @@ import com.dzshzx.zeta.core.intakeTarget
 import com.dzshzx.zeta.core.placeIntake
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -297,13 +298,13 @@ internal fun IntakeChooserDialog(
         title = Strings.composerIntakeTitle(),
         summary = message,
         onDismissRequest = guardedDismiss,
-        cornerRadius = ZetaCorner.Sheet,
+        cornerRadius = ZetaCorner.Sheet.dp,
         outsideMargin = DialogOutsideMargin,
         insideMargin = DpSize(DialogContentPadding, DialogContentPadding),
     ) {
         SyncDialogSystemBarsAppearance()
         InPanelSurface {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus)) {
                 ButtonBar(
                     ButtonBarAction(
                         Strings.composerContinueThis(),

@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.rememberWrapLines
@@ -90,7 +92,7 @@ private fun CollapsibleText(text: String, mono: Boolean, horizontalScroll: Scrol
         )
         TextOverflowFoldToggle(
             state = fold,
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            contentPadding = PaddingValues(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Md),
         )
     }
 }
@@ -108,12 +110,12 @@ private fun BlockText(
     val wrap = !mono || rememberWrapLines()
     val style =
         if (mono) {
-            MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp, lineHeight = 17.sp)
+            ZetaType.CodeCompact
         } else {
             MiuixTheme.textStyles.body2.copy(lineHeight = 21.sp)
         }
     val paddingModifier =
-        Modifier.padding(horizontal = 16.dp)
+        Modifier.padding(horizontal = ZetaSpacing.Lg)
             .padding(top = if (first) 12.dp else 0.dp, bottom = if (last) 12.dp else 0.dp)
     TextSelectionContainer(Modifier.fillMaxWidth()) {
         val outer =

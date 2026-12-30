@@ -50,6 +50,8 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.fieldPlaceholder
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
@@ -87,7 +89,7 @@ internal fun ExpandEditorButton(onClick: () -> Unit, modifier: Modifier = Modifi
             imageVector = ZetaIcons.Expand,
             contentDescription = null,
             tint = colors.onSurfaceVariantSummary,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(ZetaIconSize.Md),
         )
     }
 }
@@ -192,7 +194,12 @@ internal fun ComposerFullScreenEditor(
                 modifier =
                     Modifier.fillMaxWidth()
                         .heightIn(min = 52.dp)
-                        .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(
+                            start = 18.dp,
+                            end = ZetaSpacing.XsPlus,
+                            top = ZetaSpacing.XsPlus,
+                            bottom = ZetaSpacing.XsPlus,
+                        ),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -215,7 +222,7 @@ internal fun ComposerFullScreenEditor(
                 modifier =
                     Modifier.weight(1f)
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.SmPlus),
             ) {
                 when {
                     slash.suggestions.isNotEmpty() ->
@@ -242,7 +249,7 @@ internal fun ComposerFullScreenEditor(
                     )
                 }
                 Box(
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(top = ZetaSpacing.Xs),
                     contentAlignment = Alignment.TopStart,
                 ) {
                     if (state.text.isEmpty()) {
@@ -273,8 +280,10 @@ internal fun ComposerFullScreenEditor(
             }
             HorizontalDivider(color = colors.dividerLine)
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = ZetaSpacing.MdPlus, vertical = ZetaSpacing.Sm),
+                horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Md, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Spacer(Modifier.weight(1f))

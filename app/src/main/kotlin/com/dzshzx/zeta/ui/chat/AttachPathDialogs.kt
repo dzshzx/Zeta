@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachPathCore
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Conversation
@@ -25,6 +24,7 @@ import com.dzshzx.zeta.core.PathResolution
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -161,13 +161,13 @@ private fun PathDialogContent(
                                 else colors.onSurfaceVariantSummary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 8.dp),
+                            modifier = Modifier.padding(start = ZetaSpacing.Sm),
                         )
                     }
                 },
         )
         (current as? UiResolution.Problem)?.message?.let {
-            SmallNote(it, Modifier.padding(vertical = 8.dp), error = true)
+            SmallNote(it, Modifier.padding(vertical = ZetaSpacing.Sm), error = true)
         }
     }
 }

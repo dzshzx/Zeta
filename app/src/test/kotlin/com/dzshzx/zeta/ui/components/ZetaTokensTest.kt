@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.computeBottomFadeGeometry
 import com.dzshzx.zeta.ui.overlay.CapsuleLayout
@@ -12,21 +13,88 @@ import org.junit.Test
 class ZetaTokensTest {
     @Test
     fun spacingAndStrokeFollowMonotonicScale() {
+        val spacingScale =
+            listOf(
+                ZetaSpacing.Xxs,
+                ZetaSpacing.Xs,
+                ZetaSpacing.XsPlus,
+                ZetaSpacing.Sm,
+                ZetaSpacing.SmPlus,
+                ZetaSpacing.Md,
+                ZetaSpacing.MdPlus,
+                ZetaSpacing.Lg,
+                ZetaSpacing.Xl,
+                ZetaSpacing.Xxl,
+            )
+        assertTrue(spacingScale.zipWithNext().all { (a, b) -> a < b })
         assertEquals(2.dp, ZetaSpacing.Xxs)
         assertEquals(4.dp, ZetaSpacing.Xs)
+        assertEquals(6.dp, ZetaSpacing.XsPlus)
         assertEquals(8.dp, ZetaSpacing.Sm)
+        assertEquals(10.dp, ZetaSpacing.SmPlus)
         assertEquals(12.dp, ZetaSpacing.Md)
+        assertEquals(14.dp, ZetaSpacing.MdPlus)
         assertEquals(16.dp, ZetaSpacing.Lg)
         assertEquals(20.dp, ZetaSpacing.Xl)
         assertEquals(24.dp, ZetaSpacing.Xxl)
 
-        assertTrue(ZetaStroke.Hairline < ZetaStroke.Rim)
-        assertTrue(ZetaStroke.Rim < ZetaStroke.Focus)
-        assertTrue(ZetaStroke.Focus < ZetaStroke.Emphasis)
-        assertTrue(ZetaStroke.Emphasis < ZetaStroke.AccentBar)
-        assertEquals(0.5.dp, ZetaStroke.Hairline)
-        assertEquals(0.75.dp, ZetaStroke.Rim)
-        assertEquals(1.dp, ZetaStroke.Focus)
+        val strokeScale =
+            listOf(
+                ZetaStroke.Hairline.dp,
+                ZetaStroke.Rim.dp,
+                ZetaStroke.Focus.dp,
+                ZetaStroke.Emphasis.dp,
+                ZetaStroke.AccentBar.dp,
+            )
+        assertTrue(strokeScale.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(0.5.dp, ZetaStroke.Hairline.dp)
+        assertEquals(0.75.dp, ZetaStroke.Rim.dp)
+        assertEquals(1.dp, ZetaStroke.Focus.dp)
+        assertEquals(1.5.dp, ZetaStroke.Emphasis.dp)
+        assertEquals(2.dp, ZetaStroke.AccentBar.dp)
+
+        val elevationScale =
+            listOf(
+                ZetaElevation.None.dp,
+                ZetaElevation.Capsule.dp,
+                ZetaElevation.Panel.dp,
+                ZetaElevation.Menu.dp,
+                ZetaElevation.Overlay.dp,
+            )
+        assertTrue(elevationScale.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(0.dp, ZetaElevation.None.dp)
+        assertEquals(4.dp, ZetaElevation.Capsule.dp)
+        assertEquals(8.dp, ZetaElevation.Panel.dp)
+        assertEquals(12.dp, ZetaElevation.Menu.dp)
+        assertEquals(16.dp, ZetaElevation.Overlay.dp)
+
+        val cornerScale =
+            listOf(
+                ZetaCorner.Micro.dp,
+                ZetaCorner.Compact.dp,
+                ZetaCorner.Control.dp,
+                ZetaCorner.Nested.dp,
+                ZetaCorner.Card.dp,
+                ZetaCorner.Surface.dp,
+                ZetaCorner.Menu.dp,
+                ZetaCorner.Panel.dp,
+                ZetaCorner.Sheet.dp,
+            )
+        assertTrue(cornerScale.zipWithNext().all { (a, b) -> a < b })
+        assertEquals(4.dp, ZetaCorner.Micro.dp)
+        assertEquals(6.dp, ZetaCorner.Compact.dp)
+        assertEquals(8.dp, ZetaCorner.Control.dp)
+        assertEquals(12.dp, ZetaCorner.Nested.dp)
+        assertEquals(16.dp, ZetaCorner.Card.dp)
+        assertEquals(20.dp, ZetaCorner.Surface.dp)
+        assertEquals(22.dp, ZetaCorner.Menu.dp)
+        assertEquals(24.dp, ZetaCorner.Panel.dp)
+        assertEquals(32.dp, ZetaCorner.Sheet.dp)
+
+        assertEquals(12.sp, ZetaType.CodeCompact.fontSize)
+        assertEquals(17.sp, ZetaType.CodeCompact.lineHeight)
+        assertEquals(0f, ZetaType.CodeCompact.fontSize.value % 1f, 0f)
+        assertEquals(0f, ZetaType.CodeCompact.lineHeight.value % 1f, 0f)
     }
 
     @Test
@@ -55,8 +123,8 @@ class ZetaTokensTest {
 
     @Test
     fun overlayCapsuleCornersAlignWithZetaCornerAndStayConcentric() {
-        assertEquals(ZetaCorner.Nested.value, CapsuleLayout.DOCKED_PIP_CORNER_DP, 0.001f)
-        assertEquals(ZetaCorner.Control.value, CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP, 0.001f)
+        assertEquals(ZetaCorner.Nested.dp.value, CapsuleLayout.DOCKED_PIP_CORNER_DP, 0.001f)
+        assertEquals(ZetaCorner.Control.dp.value, CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP, 0.001f)
         assertTrue(
             "画中画内角须严格小于外角保持同心圆角",
             CapsuleLayout.DOCKED_PIP_INNER_CORNER_DP < CapsuleLayout.DOCKED_PIP_CORNER_DP,

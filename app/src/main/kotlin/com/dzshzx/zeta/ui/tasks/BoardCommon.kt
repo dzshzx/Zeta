@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.FirstLineAlignedRow
 import com.dzshzx.zeta.ui.components.FirstLineTrailingAlignment
@@ -42,6 +41,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.alertSeverityTone
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
@@ -61,8 +61,11 @@ internal fun BoardAlertsList(
     onOpenTarget: (String) -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = ZetaSpacing.Md)
+                .padding(bottom = ZetaSpacing.SmPlus),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
         items.forEach { item ->
             val targetId = item.targetId
@@ -115,7 +118,7 @@ internal fun BoardFollowEffects(
 /** 看板消息的收发人和标题共用此字号，与正文保持相同行宽。 */
 @Composable
 internal fun boardItemTitleStyle(): TextStyle =
-    MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, fontWeight = ZetaFontWeight.ItemTitle)
+    ZetaType.BodyMedium.copy(fontWeight = ZetaFontWeight.ItemTitle)
 
 /** 看板先给时间、类型和频道留出位置，收发人过长时在行尾省略。 */
 @Composable
@@ -129,15 +132,16 @@ internal fun BoardMessageHeader(
 ) {
     val colors = MiuixTheme.colorScheme
     val secondary = colors.onSurfaceVariantSummary
+    val recipientSize = ZetaType.Label.fontSize
     val route =
-        remember(sender, recipients, secondary) {
+        remember(sender, recipients, secondary, recipientSize) {
             buildAnnotatedString {
                 append(sender)
                 if (recipients.isNotEmpty()) {
                     withStyle(
                         SpanStyle(
                             color = secondary,
-                            fontSize = 13.sp,
+                            fontSize = recipientSize,
                             fontWeight = ZetaFontWeight.Body,
                         ),
                     ) {
@@ -150,7 +154,7 @@ internal fun BoardMessageHeader(
         Row(
             Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
         ) {
             leading?.invoke()
             Text(
@@ -164,10 +168,10 @@ internal fun BoardMessageHeader(
             trailing?.invoke()
         }
         if (time.isNotBlank()) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             Text(
                 text = time,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+                style = ZetaType.Caption,
                 color = colors.onSurfaceVariantActions,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -219,13 +223,13 @@ internal fun BoardMemberRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         leading()
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(ZetaSpacing.Md))
         Column(Modifier.weight(1f)) {
             content()
             supporting?.invoke()
         }
         if (status != null) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             status()
         }
         if (onOpen != null) RowArrow() else if (status != null) Spacer(Modifier.width(18.dp))

@@ -58,7 +58,9 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
@@ -432,7 +434,7 @@ internal fun ConfigDocumentEditor(
                     modifier = Modifier.weight(1f).padding(horizontal = CardGroupHorizontalPadding),
                 )
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(ZetaSpacing.Md))
         }
 
         ConfigNoticeDialog(notice) { notice = null }
@@ -627,10 +629,10 @@ internal fun DocumentCardHeader(
         Icon(
             imageVector = MiuixSymbolIcons.Notes,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(ZetaIconSize.Lg),
             tint = colors.primary,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = fileLabel,
@@ -646,7 +648,7 @@ internal fun DocumentCardHeader(
                 color = if (overLimit) colors.error else colors.onSurfaceVariantSummary,
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         SegmentedTabs(
             tabs = listOf(Strings.setupHarnessPreview(), Strings.setupHarnessEdit()),
             selectedIndex = DocumentMode.entries.indexOf(mode),
@@ -711,7 +713,7 @@ private fun DocumentPreview(
         content = body,
         tone = MarkdownTone.Answer,
         modifier = Modifier.fillMaxSize().overScrollVertical(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        contentPadding = PaddingValues(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.MdPlus),
         listState = listState,
     )
 }
@@ -742,7 +744,7 @@ private fun DocumentEditor(
                     .overScrollVertical()
                     .verticalScroll(verticalScroll)
                     .let { if (wrapLines) it else it.horizontalScroll(horizontalScroll) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                    .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.MdPlus),
         ) {
             if (value.isEmpty())
                 Text(
@@ -774,18 +776,22 @@ private fun SaveBar(
     FloatingBarVisibility(
         visible = visible,
         placement = FloatingBarPlacement.AtBottom,
-        shadowBleed = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
+        shadowBleed = PaddingValues(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.MdPlus),
         label = "save-bar",
     ) {
-        Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Box(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.SmPlus),
+        ) {
             Box(modifier = Modifier.matchParentSize().chatPanelSurface())
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
                         .clip(ChatPanelShape)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = ZetaSpacing.MdPlus, vertical = ZetaSpacing.SmPlus),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Md),
             ) {
                 InPanelSurface {
                     UnsavedHint(overLimit, Modifier.weight(1f))

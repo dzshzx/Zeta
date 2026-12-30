@@ -466,8 +466,8 @@ fun SubagentPage(
             title = title,
             titleContent = {
                 Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = ZetaSpacing.XsPlus),
+                    horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AgentAvatar(root?.id ?: log.toolUseId)
@@ -643,12 +643,12 @@ private fun SubagentFollowUpBar(
                 .padding(horizontal = CardGroupHorizontalPadding, vertical = ZetaSpacing.Sm)
                 .squircleBackground(
                     color = SolidSurface.capsuleFill(),
-                    cornerRadius = ZetaCorner.Card,
+                    cornerRadius = ZetaCorner.Card.dp,
                 )
                 .squircleBorder(
-                    width = SolidSurface.StrokeWidth,
+                    width = SolidSurface.StrokeWidth.dp,
                     color = SolidSurface.strokeColor(),
-                    cornerRadius = ZetaCorner.Card,
+                    cornerRadius = ZetaCorner.Card.dp,
                 )
                 .padding(
                     start = ZetaSpacing.Md,
@@ -869,7 +869,7 @@ private fun SubagentInfoLine(
     ) {
         Row(
             Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (modelLabel.isNotEmpty())
@@ -930,7 +930,7 @@ private fun SubagentSummary(
     val entry = task?.task
     val (state, color) = stateLabel(log)
     val description = log.meta?.description?.takeIf { it.isNotBlank() } ?: entry?.description
-    SheetSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
+    SheetSectionCard(insideMargin = PaddingValues(vertical = ZetaSpacing.Xs)) {
         BasicComponent(
             title = title,
             summary = description?.takeIf { it.isNotBlank() && it != title },
@@ -1040,7 +1040,7 @@ private fun SubagentStep(
     liveItemText: ((Int, ChatItem) -> String)?,
     externalSelectionActive: Boolean,
 ) {
-    if (index == 0) Spacer(Modifier.height(10.dp))
+    if (index == 0) Spacer(Modifier.height(ZetaSpacing.SmPlus))
     when (item) {
         is AnswerItem ->
             AnswerBlock(
@@ -1079,5 +1079,5 @@ private fun SubagentStep(
         is UserItem -> DisableTextSelection { UserBubble(item, onExpandText = onExpandUser) }
         is NoticeItem -> NoticeRow(item, wrapSelection = false)
     }
-    if (index == count - 1) Spacer(Modifier.height(10.dp))
+    if (index == count - 1) Spacer(Modifier.height(ZetaSpacing.SmPlus))
 }

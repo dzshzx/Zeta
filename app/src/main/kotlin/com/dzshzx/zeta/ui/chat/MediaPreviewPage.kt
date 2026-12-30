@@ -54,6 +54,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -457,7 +458,7 @@ private fun NativeMediaPlayerView(
     }
 
     Column(
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 16.dp),
+        modifier = modifier.padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Lg),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -526,7 +527,7 @@ private fun NativeMediaPlayerView(
                     )
                 }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(ZetaSpacing.Xl))
         } else {
             Box(
                 modifier = Modifier.size(96.dp).clip(CircleShape).background(colors.tonalFill),
@@ -539,7 +540,7 @@ private fun NativeMediaPlayerView(
                     tint = colors.primary,
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(ZetaSpacing.Lg))
             Text(
                 text = title,
                 style = styles.body1,
@@ -548,12 +549,12 @@ private fun NativeMediaPlayerView(
                 maxLines = 2,
                 overflow = TextOverflow.MiddleEllipsis,
             )
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(ZetaSpacing.Xl))
         }
 
         Column(
-            modifier = Modifier.fillMaxWidth().cardSurface().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().cardSurface().padding(ZetaSpacing.Lg),
+            verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Md),
         ) {
             MediaProgressSlider(
                 positionState = positionState,

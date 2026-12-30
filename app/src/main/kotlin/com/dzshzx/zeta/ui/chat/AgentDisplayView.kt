@@ -42,9 +42,11 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
+import com.dzshzx.zeta.ui.components.mediaScrim
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -55,12 +57,13 @@ import com.dzshzx.zeta.ui.components.miuix.PageTopBarTotalHeight
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
 import com.dzshzx.zeta.ui.components.miuix.topBarScrim
+import com.dzshzx.zeta.ui.components.onMediaScrim
 import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
-private val LiveScreenCardShape = RoundedCornerShape(ZetaCorner.Card)
+private val LiveScreenCardShape = RoundedCornerShape(ZetaCorner.Card.dp)
 
 /**
  * 全屏查看后台屏幕的实时画面（只能看）。开着时后台屏幕保持醒着（在休眠就唤醒，关掉后睡回去）。后台屏幕没了自动关闭。 是一个全屏的黑底窗口，像看图那样，不随深浅色变；Miuix
@@ -107,7 +110,7 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                     Column(
                         modifier =
                             Modifier.fillMaxSize()
-                                .background(Color.Black)
+                                .background(MiuixTheme.colorScheme.mediaScrim)
                                 .windowInsetsPadding(
                                     barSafeInsets()
                                         .only(
@@ -117,11 +120,11 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                                         ),
                                 )
                                 .padding(top = PageTopBarTotalHeight)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                                .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Sm),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Box(
-                            Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
+                            Modifier.weight(1f).fillMaxWidth().padding(vertical = ZetaSpacing.Md),
                             contentAlignment = Alignment.Center,
                         ) {
                             LiveScreen(
@@ -134,8 +137,8 @@ internal fun AgentDisplayViewer(show: Boolean, phone: PhoneTools, onDismiss: () 
                                         )
                                         .clip(LiveScreenCardShape)
                                         .border(
-                                            ZetaStroke.Hairline,
-                                            Color.White.copy(alpha = 0.2f),
+                                            ZetaStroke.Hairline.dp,
+                                            MiuixTheme.colorScheme.onMediaScrim.copy(alpha = 0.2f),
                                             LiveScreenCardShape,
                                         ),
                             )
@@ -201,7 +204,7 @@ internal fun LiveScreen(
 ) {
     LiveFrames(screen, rate, keepAwake)
     val frame = screen.frames.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    Canvas(modifier.background(Color.Black)) {
+    Canvas(modifier.background(MiuixTheme.colorScheme.mediaScrim)) {
         frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
     }
 }

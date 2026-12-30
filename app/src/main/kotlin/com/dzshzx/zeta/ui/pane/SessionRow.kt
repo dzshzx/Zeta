@@ -50,19 +50,21 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.LongPressDragHandler
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -72,7 +74,7 @@ internal val RowHorizontalPadding = CardRowHorizontalPadding
 internal val SessionRowVerticalMargin = 1.5.dp
 private val SessionHarnessIconSize = 26.dp
 
-internal val RowCardCorner = CardDefaults.CornerRadius
+internal val RowCardCorner = ZetaCorner.Card
 
 @Immutable
 internal class RowActions(
@@ -237,7 +239,7 @@ private fun SessionRow(
             }
             .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = rememberSquircleIndication(CardDefaults.CornerRadius),
+                indication = rememberSquircleIndication(ZetaCorner.Card),
                 role = if (selecting) Role.Checkbox else Role.Button,
                 onClick = { rowClick(session, selecting, actions) },
                 onLongClick =
@@ -269,7 +271,7 @@ private fun SessionRow(
                     highlight = highlight,
                 )
                 if (selecting) {
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(ZetaSpacing.SmPlus))
                     Checkbox(state = ToggleableState(checked), onClick = null)
                 }
             }
@@ -289,7 +291,7 @@ internal fun SessionRowSurface(
                 .heightIn(min = 44.dp)
                 .then(surfaceModifier)
                 .then(modifier)
-                .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
+                .padding(horizontal = RowHorizontalPadding, vertical = ZetaSpacing.SmPlus),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
@@ -306,7 +308,7 @@ internal fun RowScope.SessionRowContent(
     highlight: String,
 ) {
     SessionHarnessMark(harness = session.harness, live = session.live)
-    Spacer(Modifier.width(10.dp))
+    Spacer(Modifier.width(ZetaSpacing.SmPlus))
     SessionRowText(session, highlighted, draft, snippet, highlight)
     SessionRowMark(status, showPin)
 }
@@ -496,15 +498,15 @@ private fun sessionPlace(session: SessionSummary, highlight: String, host: Strin
 private fun SessionRowMark(status: SessionStatus?, showPin: Boolean) {
     when {
         status != null -> {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             SessionStatusLabel(status, announce = false)
         }
         showPin -> {
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(ZetaSpacing.XsPlus))
             Icon(
                 imageVector = MiuixSymbolIcons.Pin,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(ZetaIconSize.Md),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }

@@ -14,15 +14,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.safeCut
+import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
-import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -75,9 +75,9 @@ fun MonoBlock(
         if (onPage) Modifier.pageBlock(outlined = title != null) else Modifier.nestedBlock()
     val textStyle =
         if (onPage) {
-            MiuixTheme.textStyles.footnote2.mono(fontSize = 12.sp, lineHeight = 16.sp)
+            ZetaType.Caption.copy(fontFamily = MonoFont)
         } else {
-            MiuixTheme.textStyles.footnote1.mono(fontSize = 12.sp)
+            ZetaType.CodeCompact
         }
     val textColor = if (muted) colors.onSurfaceVariantSummary else colors.onBackground
     Column(modifier.fillMaxWidth().then(surface)) {

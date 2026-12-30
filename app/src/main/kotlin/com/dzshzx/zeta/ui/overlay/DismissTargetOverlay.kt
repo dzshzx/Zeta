@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -249,14 +251,14 @@ private fun DragTargetRing(
                     }
                     .clip(CircleShape)
                     .background(bg)
-                    .border(ZetaStroke.Hairline, borderColor, CircleShape),
+                    .border(ZetaStroke.Hairline.dp, borderColor, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = fg,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(ZetaIconSize.Xxl),
             )
         }
         // 固定占位高度对齐 DragTargetZones.LABEL_AREA_HEIGHT_DP，保证视觉圆心与几何磁吸圆心严格重合；
@@ -272,8 +274,8 @@ private fun DragTargetRing(
                     Modifier.heightIn(max = DragTargetZones.LABEL_PILL_HEIGHT_DP.dp)
                         .clip(CircleShape)
                         .background(bg)
-                        .border(ZetaStroke.Hairline, borderColor, CircleShape)
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .border(ZetaStroke.Hairline.dp, borderColor, CircleShape)
+                        .padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Xxs),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

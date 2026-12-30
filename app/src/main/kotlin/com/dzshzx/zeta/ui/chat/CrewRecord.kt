@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.conv.CrewGroup
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -52,7 +53,7 @@ private fun CrewRecordRow(
 ) {
     ZetaCard(
         Modifier.fillMaxWidth()
-            .padding(horizontal = LocalChatItemInsets.current.card, vertical = 4.dp),
+            .padding(horizontal = LocalChatItemInsets.current.card, vertical = ZetaSpacing.Xs),
     ) {
         val colors = MiuixTheme.colorScheme
         Row(
@@ -60,11 +61,14 @@ private fun CrewRecordRow(
                 Modifier.fillMaxWidth()
                     .heightIn(min = FoldHeaderLevel.Card.minHeight)
                     .clickable(role = Role.Button, onClick = onClick)
-                    .padding(horizontal = FoldHeaderLevel.Card.inset, vertical = 6.dp),
+                    .padding(
+                        horizontal = FoldHeaderLevel.Card.inset,
+                        vertical = ZetaSpacing.XsPlus,
+                    ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(icon, null, Modifier.size(17.dp), tint = colors.onBackground)
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(ZetaSpacing.SmPlus))
             Column(Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -76,7 +80,7 @@ private fun CrewRecordRow(
                 if (!ongoing) SmallNote(record, maxLines = 1)
             }
             if (ongoing) {
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(ZetaSpacing.SmPlus))
                 SmallNote(record, maxLines = 1)
             }
             RowArrow()

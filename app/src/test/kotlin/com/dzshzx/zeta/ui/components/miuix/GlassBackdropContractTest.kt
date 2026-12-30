@@ -557,8 +557,8 @@ class GlassBackdropContractTest : ComposeUiTest() {
             "ZetaTheme 应统一启用 Miuix 原生 G2 连续超椭圆曲线",
             squircleEnabledInTheme,
         )
-        assertEquals("标准发丝线描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth)
-        assertEquals("HyperOS 4.0 定向高光描边线宽应锁定为 0.75dp", 0.75.dp, SolidSurface.RimWidth)
+        assertEquals("标准发丝线描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth.dp)
+        assertEquals("HyperOS 4.0 定向高光描边线宽应锁定为 0.75dp", 0.75.dp, SolidSurface.RimWidth.dp)
         val translucentFills =
             listOf(
                 "lightCapsule" to lightCapsule,

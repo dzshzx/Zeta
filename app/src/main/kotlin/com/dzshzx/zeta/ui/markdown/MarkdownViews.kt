@@ -34,13 +34,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.ui.components.DefaultSelectionEdgeZone
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ContentFoldToggle
 import com.dzshzx.zeta.ui.components.miuix.rememberContentFoldState
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -135,7 +135,10 @@ private fun CollapsibleStaticMarkdownBlocks(
         }
     Column(modifier) {
         MarkdownBlocks(shown, scope, Modifier.fillMaxWidth())
-        ContentFoldToggle(fold, contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp))
+        ContentFoldToggle(
+            fold,
+            contentPadding = PaddingValues(top = ZetaSpacing.Sm, bottom = ZetaSpacing.Xxs),
+        )
     }
 }
 

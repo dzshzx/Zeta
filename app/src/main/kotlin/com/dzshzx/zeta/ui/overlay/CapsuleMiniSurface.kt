@@ -220,7 +220,7 @@ private fun DrawScope.drawPipTouch(mark: TouchMark?, p: Float, accent: Color) {
                 color = accent.copy(alpha = 0.65f * p),
                 start = start,
                 end = cur,
-                strokeWidth = ZetaStroke.AccentBar.toPx(),
+                strokeWidth = ZetaStroke.AccentBar.dp.toPx(),
                 cap = StrokeCap.Round,
             )
             cur

@@ -555,7 +555,7 @@ private fun LaneBadge(
                 Modifier.size(size)
                     .solidCapsule(fallbackFill = cardSurfaceColor())
                     .background(fill, CircleShape)
-                    .border(ZetaStroke.Rim, border, CircleShape)
+                    .border(ZetaStroke.Rim.dp, border, CircleShape)
                     .clip(CircleShape)
                     .clickable(role = Role.Button, onClickLabel = clickLabel, onClick = onClick)
                     .clearAndSetSemantics {
@@ -667,7 +667,7 @@ private fun AgentPillContent(
                 }
                 .then(modifier),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
     ) {
         StatusDot(tone = agents.tone, breathing = agents.breathing)
         Text(
@@ -744,7 +744,7 @@ private fun TodoStatusPill(
                     total = todos.total,
                     allDone = todos.allDone,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(ZetaSpacing.XsPlus))
                 Text(
                     text = "$position/${todos.total}",
                     style = ZetaType.Metric,
@@ -756,7 +756,7 @@ private fun TodoStatusPill(
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.width(6.dp))
+                Spacer(Modifier.width(ZetaSpacing.XsPlus))
                 Text(
                     text = summary,
                     style = MiuixTheme.textStyles.footnote1.copy(fontWeight = ZetaFontWeight.Label),
@@ -789,7 +789,7 @@ internal fun TodoProgressRing(position: Int, total: Int, allDone: Boolean) {
     CircularProgressIndicator(
         progress = { fraction },
         modifier = Modifier.clearAndSetSemantics {},
-        strokeWidth = ZetaStroke.AccentBar,
+        strokeWidth = ZetaStroke.AccentBar.dp,
         size = StatusMarkSize.Regular.diameter,
     )
 }

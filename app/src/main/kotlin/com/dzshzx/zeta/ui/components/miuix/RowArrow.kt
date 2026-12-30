@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Next
 import top.yukonga.miuix.kmp.symbol.SymbolWeights
@@ -33,7 +34,7 @@ fun RowScope.RowArrow(leadingGap: Boolean = true) {
         } else {
             Modifier
         }
-    if (leadingGap) Spacer(Modifier.width(8.dp))
+    if (leadingGap) Spacer(Modifier.width(ZetaSpacing.Sm))
     Image(
         painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, SymbolWeights.Light),
         contentDescription = null,

@@ -47,7 +47,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
 internal class Loaded(val bitmap: ImageBitmap?, val original: ImageOriginal?)
 
-val ChatImageShape = RoundedCornerShape(ZetaCorner.Nested)
+val ChatImageShape = RoundedCornerShape(ZetaCorner.Nested.dp)
 
 val LocalBackend = staticCompositionLocalOf { "" }
 

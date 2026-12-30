@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AccountsState
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LoginState
@@ -19,6 +18,7 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -218,5 +218,8 @@ private fun LazyListScope.loginCodeItems(
 
 @Composable
 private fun ListButtonBar(action: ButtonBarAction) {
-    ButtonBar(action, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+    ButtonBar(
+        action,
+        modifier = Modifier.padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm),
+    )
 }

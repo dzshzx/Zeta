@@ -192,7 +192,7 @@ fun PageBottomSheet(
     endAction: (@Composable () -> Unit)? = null,
     headerBottomContent: (@Composable () -> Unit)? = null,
     bottomBar: (@Composable () -> Unit)? = null,
-    cornerRadius: Dp = ZetaCorner.Sheet,
+    cornerRadius: ZetaCorner = ZetaCorner.Sheet,
     outsideMargin: DpSize = SheetOutsideMargin,
     insideMargin: DpSize = SheetInsideMargin,
     allowDismiss: Boolean = true,
@@ -208,7 +208,7 @@ fun PageBottomSheet(
     val imeInsets = WindowInsets.ime
     val windowInfo = LocalWindowInfo.current
     val cache = remember { SheetMetricsCache() }
-    val buttonCorner = (cornerRadius - insideMargin.width).coerceAtLeast(ZetaCorner.Nested)
+    val buttonCorner = (cornerRadius.dp - insideMargin.width).coerceAtLeast(ZetaCorner.Nested.dp)
     val fill = SolidSurface.panelFill()
     val stroke = SolidSurface.panelStrokeColor()
     val dimColor = MiuixTheme.colorScheme.windowDimming
@@ -363,7 +363,7 @@ fun PageBottomSheet(
             )
             headerBottom?.invoke()
         },
-        cornerRadius = cornerRadius,
+        cornerRadius = cornerRadius.dp,
         dimColor = dimColor,
         onDismissRequest = guardedDismiss,
         onDismissFinished = onDismissFinished,
@@ -513,7 +513,7 @@ private fun SheetBody(
 @Composable
 fun SheetSectionCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = ZetaCorner.Surface,
+    cornerRadius: ZetaCorner = ZetaCorner.Surface,
     insideMargin: PaddingValues = CardDefaults.InsideMargin,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -531,7 +531,7 @@ fun SheetSectionCard(
             LocalContentColor provides MiuixTheme.colorScheme.onSurfaceContainer,
             LocalOptionRowPadding provides (CardRowHorizontalPadding - outerH).coerceAtLeast(0.dp),
             LocalPanelButtonCorner provides
-                (cornerRadius - outerH).coerceAtLeast(ZetaCorner.Nested),
+                (cornerRadius.dp - outerH).coerceAtLeast(ZetaCorner.Nested.dp),
         ) {
             content()
         }

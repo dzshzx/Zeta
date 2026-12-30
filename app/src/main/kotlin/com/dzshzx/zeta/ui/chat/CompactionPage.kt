@@ -20,7 +20,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Compaction
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.NoticeDetailData
@@ -29,6 +28,7 @@ import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.noticeDetail
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -44,7 +44,8 @@ import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val CompactionCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+private val CompactionCardPadding =
+    PaddingValues(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.MdPlus)
 
 @Immutable
 internal data class CompactionMetadata(
@@ -184,14 +185,14 @@ internal fun CompactionPage(
                     item(key = "compaction-stats") {
                         CompactionStatsCard(
                             metadata = metadata,
-                            modifier = Modifier.padding(bottom = 14.dp),
+                            modifier = Modifier.padding(bottom = ZetaSpacing.MdPlus),
                         )
                     }
                 }
                 item(key = "compaction-summary-header") {
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                     ) {
                         UsageSectionHeader(Strings.compactionSummaryTitle(), null)
                         if (summaryText.isEmpty()) {
@@ -210,7 +211,7 @@ internal fun CompactionPage(
                         item(key = "compaction-truncated") {
                             SmallNote(
                                 text = Strings.compactionSummaryTruncated(),
-                                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                                modifier = Modifier.fillMaxWidth().padding(top = ZetaSpacing.Md),
                             )
                         }
                     }
@@ -227,7 +228,7 @@ private fun CompactionStatsCard(
     modifier: Modifier = Modifier,
 ) {
     ZetaCard(modifier = modifier.fillMaxWidth(), insideMargin = CompactionCardPadding) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus)) {
             compactionTriggerLabel(metadata.trigger)?.let { triggerLabel ->
                 StatLine(Strings.compactionTrigger(), triggerLabel)
             }
@@ -247,7 +248,7 @@ private fun CompactionStatsCard(
         if (metadata.postTokensExcludesSystem) {
             SmallNote(
                 text = Strings.compactionPostExcludesSystem(),
-                modifier = Modifier.padding(top = 8.dp),
+                modifier = Modifier.padding(top = ZetaSpacing.Sm),
             )
         }
     }
@@ -269,7 +270,7 @@ private fun CompactionSummaryFallback(
                 Text(
                     text = Strings.commonRetry(),
                     modifier =
-                        Modifier.padding(top = 8.dp)
+                        Modifier.padding(top = ZetaSpacing.Sm)
                             .clickable(role = Role.Button, onClick = onRetry),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.primary,

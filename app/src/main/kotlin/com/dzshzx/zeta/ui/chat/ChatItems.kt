@@ -92,7 +92,6 @@ import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -164,10 +163,10 @@ val LocalChatItemInsets = staticCompositionLocalOf { ChatItemInsets() }
 
 internal val UserBubbleShape =
     RoundedCornerShape(
-        topStart = ZetaCorner.Surface,
-        topEnd = ZetaCorner.Surface,
-        bottomEnd = ZetaCorner.Micro,
-        bottomStart = ZetaCorner.Surface,
+        topStart = ZetaCorner.Surface.dp,
+        topEnd = ZetaCorner.Surface.dp,
+        bottomEnd = ZetaCorner.Micro.dp,
+        bottomStart = ZetaCorner.Surface.dp,
     )
 
 /** 聊天与子代理共用的用户消息气泡容器：统一 `20dp / 4dp` 气泡轮廓、`userBubble` 纯实色底板与内边距。 */
@@ -175,7 +174,8 @@ internal val UserBubbleShape =
 internal fun UserBubbleContainer(
     modifier: Modifier = Modifier,
     editing: Boolean = false,
-    contentPadding: PaddingValues = PaddingValues(horizontal = ZetaSpacing.Lg, vertical = 10.dp),
+    contentPadding: PaddingValues =
+        PaddingValues(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.SmPlus),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -186,7 +186,8 @@ internal fun UserBubbleContainer(
                 .clip(UserBubbleShape)
                 .background(colors.userBubble, UserBubbleShape)
                 .then(
-                    if (editing) Modifier.border(ZetaStroke.Focus, colors.primary, UserBubbleShape)
+                    if (editing)
+                        Modifier.border(ZetaStroke.Focus.dp, colors.primary, UserBubbleShape)
                     else Modifier,
                 )
                 .padding(contentPadding),
@@ -259,7 +260,14 @@ private fun PeerMessage(
     val canToggle = fold.overflows && !found
     Column(
         modifier =
-            modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = inset,
+                    end = inset,
+                    top = ZetaSpacing.Lg,
+                    bottom = ZetaSpacing.XsPlus,
+                ),
         horizontalAlignment = Alignment.End,
     ) {
         LongPressMenu(
@@ -301,7 +309,14 @@ private fun PeerMessage(
                     onOverflowChange = fold::updateVisualOverflow,
                 )
                 if (peerSession != null && openConversation != null) {
-                    Box(modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
+                    Box(
+                        modifier =
+                            Modifier.padding(
+                                start = ZetaSpacing.MdPlus,
+                                end = ZetaSpacing.MdPlus,
+                                bottom = ZetaSpacing.Sm,
+                            ),
+                    ) {
                         Text(
                             text = Strings.chatOpenPeerConversation(),
                             modifier =
@@ -338,7 +353,12 @@ private fun PeerBody(
             lineHeightStyle = EditorialLineHeightStyle,
         )
     val color = MiuixTheme.colorScheme.onBackground
-    val modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+    val modifier =
+        Modifier.padding(
+            start = ZetaSpacing.MdPlus,
+            end = ZetaSpacing.MdPlus,
+            bottom = ZetaSpacing.SmPlus,
+        )
     if (open) {
         val chunks = remember(item.text) { splitUserTextChunks(item.text) }
         Column(modifier = modifier) {
@@ -391,7 +411,14 @@ private fun OwnUserBubble(
     val hasMenu = hasText || canSave || onEdit != null || onDelete != null
     Column(
         modifier =
-            modifier.fillMaxWidth().padding(start = inset, end = inset, top = 16.dp, bottom = 6.dp),
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = inset,
+                    end = inset,
+                    top = ZetaSpacing.Lg,
+                    bottom = ZetaSpacing.XsPlus,
+                ),
         horizontalAlignment = Alignment.End,
     ) {
         val files =
@@ -488,7 +515,7 @@ private fun UserImages(
     onOpenImage: (Int) -> Unit,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
         modifier =
             Modifier.padding(
                 bottom = if (last) 0.dp else 6.dp,
@@ -553,7 +580,7 @@ private fun UserTextBubble(
         }
         TextOverflowFoldToggle(
             state = fold,
-            contentPadding = PaddingValues(top = 8.dp, bottom = 2.dp),
+            contentPadding = PaddingValues(top = ZetaSpacing.Sm, bottom = ZetaSpacing.Xxs),
             onExpand = onExpandText,
         )
     }
@@ -676,10 +703,17 @@ fun AnswerBlock(
             (externallyDriven || item.streaming || !effectiveRevealComplete || selectionActive)
     Column(
         modifier =
-            modifier.fillMaxWidth().padding(start = inset, end = inset, top = 4.dp, bottom = 6.dp),
+            modifier
+                .fillMaxWidth()
+                .padding(
+                    start = inset,
+                    end = inset,
+                    top = ZetaSpacing.Xs,
+                    bottom = ZetaSpacing.XsPlus,
+                ),
     ) {
         if (item.streaming && item.text.isBlank()) {
-            TypingIndicator(Modifier.padding(top = 4.dp))
+            TypingIndicator(Modifier.padding(top = ZetaSpacing.Xs))
         } else {
             val content: @Composable () -> Unit = {
                 if (useStreaming && streamingState != null) {
@@ -735,7 +769,7 @@ private fun StreamingAnswerContent(
 ) {
     val placeholder: (@Composable () -> Unit)? =
         if (isStreaming) {
-            { TypingIndicator(Modifier.padding(top = 4.dp)) }
+            { TypingIndicator(Modifier.padding(top = ZetaSpacing.Xs)) }
         } else {
             null
         }
@@ -807,7 +841,7 @@ internal fun AnswerActionRow(
     val bar: @Composable (Modifier) -> Unit = { barModifier ->
         val selectText = LocalSelectText.current
         ChatActionBar(
-            modifier = barModifier.padding(top = 6.dp),
+            modifier = barModifier.padding(top = ZetaSpacing.XsPlus),
             trailing = trailing,
         ) {
             CopyIconButton(
@@ -841,8 +875,9 @@ internal fun AnswerActionRow(
 internal fun AnswerImageGroups(groups: List<List<ImageRef>>) {
     groups.forEach { group ->
         key(group.first().key) {
-            if (group.size == 1) ChatImage(group.first(), Modifier.padding(top = 10.dp))
-            else ImageGallery(group, Modifier.padding(top = 10.dp))
+            if (group.size == 1)
+                ChatImage(group.first(), Modifier.padding(top = ZetaSpacing.SmPlus))
+            else ImageGallery(group, Modifier.padding(top = ZetaSpacing.SmPlus))
         }
     }
 }
@@ -859,7 +894,8 @@ fun NoticeRow(
     val colors = MiuixTheme.colorScheme
     if (item.error || item.isHookContext) {
         val horizontal = if (item.error) cardInset else inset
-        val rowModifier = modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = 6.dp)
+        val rowModifier =
+            modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = ZetaSpacing.XsPlus)
         val content: @Composable () -> Unit = {
             if (item.error) NoticeBlock(item.said(), StatusTone.Error)
             else SmallNote(item.said(), modifier = Modifier.fillMaxWidth())
@@ -874,7 +910,8 @@ fun NoticeRow(
         val clickLabel = if (clickable) Strings.compactionViewDetails() else null
         DisableTextSelection {
             Box(
-                modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
+                modifier =
+                    modifier.fillMaxWidth().padding(horizontal = inset, vertical = ZetaSpacing.Sm),
                 contentAlignment = Alignment.Center,
             ) {
                 Row(
@@ -882,7 +919,7 @@ fun NoticeRow(
                         Modifier.clip(CircleShape)
                             .background(baseSurfaceColor(), CircleShape)
                             .border(
-                                ZetaStroke.Hairline,
+                                ZetaStroke.Hairline.dp,
                                 colors.outline.copy(alpha = 0.5f),
                                 CircleShape,
                             )
@@ -899,13 +936,13 @@ fun NoticeRow(
                                 },
                             )
                             .padding(
-                                start = 12.dp,
+                                start = ZetaSpacing.Md,
                                 end = if (clickable) 10.dp else 12.dp,
                                 top = 5.dp,
                                 bottom = 5.dp,
                             ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
                 ) {
                     Icon(
                         imageVector = ZetaIcons.CompactContext,
@@ -915,7 +952,7 @@ fun NoticeRow(
                     )
                     Text(
                         text = item.said(),
-                        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 12.sp),
+                        style = ZetaType.Caption,
                         color = colors.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -935,7 +972,8 @@ fun NoticeRow(
     } else {
         DisableTextSelection {
             Box(
-                modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 8.dp),
+                modifier =
+                    modifier.fillMaxWidth().padding(horizontal = inset, vertical = ZetaSpacing.Sm),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -1019,7 +1057,10 @@ fun WorkGroup(
     val singleStep = item.steps.singleOrNull()
     if (singleStep != null) {
         SideEffect { prevStepCount[0] = 1 }
-        Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
+        Column(
+            modifier =
+                modifier.fillMaxWidth().padding(horizontal = inset, vertical = ZetaSpacing.Xxs),
+        ) {
             WorkStepRow(
                 step = singleStep,
                 expanded = folds.isOpen(singleStep.id),
@@ -1057,7 +1098,9 @@ fun WorkGroup(
         liveThinkingStep != null && rememberHasThinkingText(liveThinkingStep, liveThinking)
     val showLiveThinkingPreview = !open && hasLiveThinkingText
     val summaryRunning = running.takeIf { !open }
-    Column(modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = 2.dp)) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = inset, vertical = ZetaSpacing.Xxs),
+    ) {
         WorkSummaryRow(
             title =
                 if (open) {
@@ -1133,7 +1176,11 @@ fun WorkGroup(
                         MultiFileDiffSummaryRow(
                             diffs = workDiffs,
                             showCounts = diffStepCount > 1,
-                            modifier = Modifier.padding(start = TimelineInset, bottom = 6.dp),
+                            modifier =
+                                Modifier.padding(
+                                    start = TimelineInset,
+                                    bottom = ZetaSpacing.XsPlus,
+                                ),
                         )
                     }
                     WorkTimeline(
@@ -1528,8 +1575,8 @@ internal fun WorkStepRow(
             }
             if (allDiffs.isNotEmpty() && toolStep != null) {
                 Column(
-                    modifier = Modifier.padding(top = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(top = ZetaSpacing.XsPlus),
+                    verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                 ) {
                     allDiffs.forEachIndexed { index, diff ->
                         key(diff.path.ifEmpty { index }) {
@@ -1722,7 +1769,7 @@ private fun LiveCommandOutputBlock(
     truncated: Boolean,
     place: StepPlace,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs)) {
         SmallNote(TaskLabels.outputHeader(totalBytes, truncated))
         MonoBlock(
             text,
@@ -1894,7 +1941,7 @@ private fun WorkStepHeaderRow(
                     ChangeCounts(
                         added = diffCounts.first,
                         removed = diffCounts.second,
-                        modifier = Modifier.padding(start = 8.dp),
+                        modifier = Modifier.padding(start = ZetaSpacing.Sm),
                     )
                 }
                 FileActivityBadge(step)
@@ -1958,15 +2005,11 @@ internal fun StepElapsedLabel(step: WorkStep) {
 internal fun ElapsedText(text: String) {
     Text(
         text = text,
-        style =
-            MiuixTheme.textStyles.footnote1.copy(
-                fontSize = 12.sp,
-                fontFeatureSettings = "tnum",
-            ),
+        style = ZetaType.Caption,
         color = rememberWorkInk().muted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 8.dp),
+        modifier = Modifier.padding(start = ZetaSpacing.Sm),
     )
 }
 
@@ -1977,7 +2020,11 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
     val elapsed = rememberStepElapsed(tool)
     val exitCode = tool.look.exitCode
     if (exitCode != null) {
-        StatusTag(Strings.chatExitCode(exitCode), StatusTone.Error, Modifier.padding(start = 8.dp))
+        StatusTag(
+            Strings.chatExitCode(exitCode),
+            StatusTone.Error,
+            Modifier.padding(start = ZetaSpacing.Sm),
+        )
         if (elapsed != null) ElapsedText(elapsed)
         return
     }
@@ -1985,7 +2032,7 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
         StatusDotLabel(
             StatusTone.Error,
             if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
-            Modifier.padding(start = 8.dp),
+            Modifier.padding(start = ZetaSpacing.Sm),
             mutedText = true,
         )
         return
@@ -1994,11 +2041,11 @@ internal fun ToolStatusTrail(step: WorkStep, place: StepPlace) {
         // 没有展开原因时在行尾用简短状态词点出失败；有原因时图标与红晕已标出失败，不重复写
         Text(
             text = Strings.chatFailed(),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
+            style = ZetaType.Caption,
             color = statusTextColor(StatusTone.Error),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(start = 8.dp),
+            modifier = Modifier.padding(start = ZetaSpacing.Sm),
         )
     }
     if (elapsed != null) ElapsedText(elapsed)
@@ -2009,7 +2056,7 @@ private fun SubagentOpener() {
     Icon(
         imageVector = MiuixSymbolIcons.Forward,
         contentDescription = null,
-        modifier = Modifier.padding(start = 6.dp).size(IconButtonSize.Small.icon),
+        modifier = Modifier.padding(start = ZetaSpacing.XsPlus).size(IconButtonSize.Small.icon),
         tint = MiuixTheme.colorScheme.primary,
     )
 }
@@ -2055,7 +2102,7 @@ private fun ThinkingTailPreview(
 ) {
     Box(
         Modifier.fillMaxWidth()
-            .padding(start = bodyStart, top = 2.dp, bottom = 6.dp)
+            .padding(start = bodyStart, top = ZetaSpacing.Xxs, bottom = ZetaSpacing.XsPlus)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = rememberSquircleIndication(ZetaCorner.Control),
@@ -2134,9 +2181,9 @@ internal fun ToolLocationsSection(locations: List<ToolLocation>, place: StepPlac
     Column(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(bottom = 6.dp)
+                .padding(bottom = ZetaSpacing.XsPlus)
                 .then(surface)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = ZetaSpacing.SmPlus, vertical = ZetaSpacing.XsPlus),
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         locations.forEachIndexed { index, loc ->
@@ -2144,11 +2191,7 @@ internal fun ToolLocationsSection(locations: List<ToolLocation>, place: StepPlac
                 CopyPathMenu(path = loc.path) {
                     Text(
                         text = formatToolLocation(loc),
-                        style =
-                            MiuixTheme.textStyles.footnote2.copy(
-                                fontFamily = MonoFont,
-                                fontSize = 12.sp,
-                            ),
+                        style = ZetaType.CodeCompact,
                         color = colors.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
@@ -2163,8 +2206,8 @@ internal fun ToolLocationsSection(locations: List<ToolLocation>, place: StepPlac
 private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: StepPlace) {
     val filePreview = LocalFilePreviewHost.current
     Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = ZetaSpacing.XsPlus),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
     ) {
         terminals.forEachIndexed { index, term ->
             key(term.terminalId.ifEmpty { index }) {
@@ -2186,7 +2229,7 @@ private fun ToolTerminalsSection(terminals: List<ToolTerminalBlock>, place: Step
                 val outputText = term.output.ifEmpty { term.outputDelta }.trimEnd()
                 val offerFullScreen =
                     filePreview != null && shouldOfferTerminalFullScreen(term, outputText)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs)) {
                     if (term.command.isNotEmpty()) {
                         MonoBlock(
                             text = term.command,

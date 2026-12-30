@@ -16,6 +16,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SwarmAvatar
 import com.dzshzx.zeta.ui.components.SwarmMemberName
 import com.dzshzx.zeta.ui.components.SwarmMemberNow
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -84,7 +85,7 @@ private fun SwarmCoordinatorCard(lineup: SwarmLineup, onOpenConversation: () -> 
     ZetaCard(
         Modifier.fillMaxWidth()
             .padding(horizontal = CardGroupHorizontalPadding)
-            .padding(bottom = 4.dp),
+            .padding(bottom = ZetaSpacing.Xs),
     ) {
         lineup.coordinator?.let {
             SwarmMemberRow(it, second = lineup.assigned, onOpen = onOpenConversation)
@@ -98,7 +99,7 @@ private fun SwarmCoordinatorCard(lineup: SwarmLineup, onOpenConversation: () -> 
                     Modifier.padding(horizontal = CardRowHorizontalPadding)
                         .padding(
                             top = if (lineup.coordinator == null) 14.dp else 0.dp,
-                            bottom = 14.dp,
+                            bottom = ZetaSpacing.MdPlus,
                         ),
             )
         }

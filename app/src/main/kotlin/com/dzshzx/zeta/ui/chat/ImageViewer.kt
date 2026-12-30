@@ -71,6 +71,7 @@ import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -83,6 +84,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.topBarScrim
+import com.dzshzx.zeta.ui.components.onMediaScrim
 import com.dzshzx.zeta.ui.components.swallowPointerWhen
 import java.time.LocalDateTime
 import kotlin.math.abs
@@ -423,13 +425,15 @@ private fun fullScreenDialogProperties(): DialogProperties =
 
 @Composable
 private fun PageDots(pager: PagerState, modifier: Modifier = Modifier) {
-    Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus)) {
         repeat(pager.pageCount) { page ->
             Box(
                 Modifier.size(6.dp)
                     .clip(CircleShape)
                     .background(
-                        Color.White.copy(alpha = if (page == pager.currentPage) 1f else 0.35f),
+                        MiuixTheme.colorScheme.onMediaScrim.copy(
+                            alpha = if (page == pager.currentPage) 1f else 0.35f,
+                        ),
                     ),
             )
         }

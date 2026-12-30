@@ -184,11 +184,11 @@ internal fun OfflineReconnectStrip(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = CardGroupHorizontalPadding, vertical = 6.dp),
+                .padding(horizontal = CardGroupHorizontalPadding, vertical = ZetaSpacing.XsPlus),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(tone = StatusTone.Warning, breathing = false)
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         Row(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
@@ -217,7 +217,7 @@ internal fun OfflineReconnectStrip(
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         LabelPill(
             text = Strings.chatReconnect(),
             icon = MiuixSymbolIcons.Refresh,
@@ -266,7 +266,7 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
             else header.title
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp),
+            modifier = Modifier.padding(horizontal = ZetaSpacing.Sm),
         ) {
             Text(
                 text = compactTitle,
@@ -295,7 +295,7 @@ private fun ChatHeader(conversation: Conversation, lane: Boolean) {
     }
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+        modifier = Modifier.padding(horizontal = ZetaSpacing.SmPlus, vertical = 3.dp),
     ) {
         Text(
             text = header.title,

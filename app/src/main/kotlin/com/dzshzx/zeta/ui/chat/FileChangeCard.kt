@@ -51,7 +51,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
@@ -119,7 +118,7 @@ private const val MaxShownLines = 1500
 
 private const val MaxLineChars = 400
 
-private val DiffAccentBarWidth = ZetaStroke.AccentBar
+private val DiffAccentBarWidth = ZetaStroke.AccentBar.dp
 
 internal const val DIFF_GUTTER_TAG = "diff_line_gutter"
 
@@ -336,14 +335,19 @@ internal fun FilePathBar(
             modifier =
                 rowModifier
                     .fillMaxWidth()
-                    .padding(start = inset, end = endPad, top = 4.dp, bottom = 2.dp),
+                    .padding(
+                        start = inset,
+                        end = endPad,
+                        top = ZetaSpacing.Xs,
+                        bottom = ZetaSpacing.Xxs,
+                    ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
         ) {
             if (!label.isNullOrBlank()) {
                 Text(
                     text = label,
-                    style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
+                    style = ZetaType.Micro,
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -362,11 +366,7 @@ internal fun FilePathBar(
                             } else {
                                 Modifier
                             },
-                        style =
-                            MiuixTheme.textStyles.footnote2.copy(
-                                fontFamily = MonoFont,
-                                fontSize = 11.sp,
-                            ),
+                        style = ZetaType.Micro.copy(fontFamily = MonoFont),
                         color = colors.onSurfaceVariantSummary,
                         maxLines = 1,
                         overflow = TextOverflow.MiddleEllipsis,
@@ -433,13 +433,13 @@ internal fun FileEditStepRow(
                     bullet = place == StepPlace.Nested,
                     iconTint = place.iconTint(step),
                 ) {
-                    ChangeCounts(totalAdded, totalRemoved, Modifier.padding(start = 8.dp))
+                    ChangeCounts(totalAdded, totalRemoved, Modifier.padding(start = ZetaSpacing.Sm))
                     ToolStatusTrail(step, place)
                 }
             }
         },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm)) {
             if (diffs.size >= 2) {
                 MultiFileDiffSummaryRow(diffs = diffs)
             }
@@ -465,7 +465,7 @@ internal fun FileEditStepRow(
 @Composable
 internal fun ChangeCounts(added: Int, removed: Int, modifier: Modifier = Modifier) {
     val palette = rememberDiffPalette()
-    val style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont, fontSize = 12.sp)
+    val style = ZetaType.CodeCompact
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (added > 0 || removed == 0) Text("+$added", style = style, color = palette.added)
         if (added > 0 && removed > 0) Spacer(Modifier.width(ZetaSpacing.Xs))
@@ -652,7 +652,7 @@ private fun ChangeBody(diff: FileDiff, expanded: Boolean, onToggleExpanded: () -
 internal fun TruncatedNote() {
     SmallNote(
         Strings.chatDiffClipped(),
-        Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp),
+        Modifier.padding(horizontal = ZetaSpacing.SmPlus).padding(bottom = ZetaSpacing.Sm),
     )
 }
 
@@ -660,7 +660,7 @@ internal fun TruncatedNote() {
 private fun NoLinesNote(diff: FileDiff) {
     SmallNote(
         if (diff.created) Strings.chatEmptyFile() else Strings.chatNoChanges(),
-        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+        Modifier.padding(horizontal = ZetaSpacing.SmPlus, vertical = ZetaSpacing.Sm),
     )
 }
 
@@ -675,7 +675,7 @@ private fun HunkList(
     expander: DiffContextExpander?,
 ) {
     TextSelectionContainer(Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = ZetaSpacing.Xs)) {
             preview.head.forEachIndexed { index, hunk ->
                 if (index > 0) {
                     val prev = preview.head[index - 1]
@@ -810,9 +810,9 @@ internal fun HunkGap(
                         },
                     )
                     .heightIn(min = if (expandable) 32.dp else 16.dp)
-                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                    .padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Xxs),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
         ) {
             if (expandable) {
                 Icon(
@@ -942,7 +942,7 @@ private fun HunkText(
                 color = palette.text,
                 softWrap = false,
                 onTextLayout = { layout = it },
-                modifier = Modifier.padding(end = 10.dp),
+                modifier = Modifier.padding(end = ZetaSpacing.SmPlus),
             )
         }
     }
@@ -1021,7 +1021,7 @@ internal fun DiffLineRow(
                                 if (noWrapCodeWidth != Dp.Unspecified) it.width(noWrapCodeWidth)
                                 else it
                             }
-                            .padding(end = 12.dp),
+                            .padding(end = ZetaSpacing.Md),
                 )
             }
         } else {
@@ -1030,7 +1030,7 @@ internal fun DiffLineRow(
                 style = style,
                 color = palette.text,
                 softWrap = wrap,
-                modifier = Modifier.weight(1f).padding(end = 10.dp),
+                modifier = Modifier.weight(1f).padding(end = ZetaSpacing.SmPlus),
             )
         }
     }
@@ -1051,7 +1051,9 @@ private fun Gutter(
                 style = style,
                 color = palette.text,
                 softWrap = false,
-                modifier = Modifier.padding(start = 8.dp, end = 6.dp).testTag(DIFF_GUTTER_TAG),
+                modifier =
+                    Modifier.padding(start = ZetaSpacing.Sm, end = ZetaSpacing.XsPlus)
+                        .testTag(DIFF_GUTTER_TAG),
             )
         }
     }

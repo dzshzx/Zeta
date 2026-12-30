@@ -33,7 +33,10 @@ fun StatusDot(
     val color = statusColor(tone)
     val dotModifier =
         if (hollow)
-            modifier.size(DotSize).breathing(breathing).border(ZetaStroke.Focus, color, CircleShape)
+            modifier
+                .size(DotSize)
+                .breathing(breathing)
+                .border(ZetaStroke.Focus.dp, color, CircleShape)
         else modifier.size(DotSize).breathing(breathing).background(color, CircleShape)
     Spacer(dotModifier)
 }

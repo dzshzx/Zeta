@@ -89,6 +89,7 @@ import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.PausedAsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.currentMotionScale
 import com.dzshzx.zeta.ui.components.drawFrame
@@ -276,7 +277,10 @@ internal fun AgentDisplayStage(
     Column(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = CapsuleLayout.STAGE_FRAME_PADDING_DP.dp, vertical = 4.dp),
+                .padding(
+                    horizontal = CapsuleLayout.STAGE_FRAME_PADDING_DP.dp,
+                    vertical = ZetaSpacing.Xs,
+                ),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -289,7 +293,7 @@ internal fun AgentDisplayStage(
                     .drawWithContent {
                         frame.value?.let { drawFrame(it, Rect(Offset.Zero, size)) }
                         drawContent()
-                        val stroke = (if (held) ZetaStroke.Focus else ZetaStroke.Rim).toPx()
+                        val stroke = (if (held) ZetaStroke.Focus else ZetaStroke.Rim).dp.toPx()
                         drawRoundRect(
                             color = if (held) accent.value.copy(alpha = 0.55f) else colors.fill8,
                             topLeft = Offset(stroke / 2f, stroke / 2f),
@@ -313,7 +317,7 @@ internal fun AgentDisplayStage(
             TouchEffects(touches, accent)
         }
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(ZetaSpacing.SmPlus))
 
         StageControls(focus, hasFrame, onTakeOver) {
             openFullscreen(placement[0], view, frame.value, onFullscreen)
@@ -348,7 +352,7 @@ private fun StageControls(
     val phase = focus.phase
     val held = phase.held
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = ZetaSpacing.Xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val label = stageControlLabel(focus.appName, phase, hasFrame)
@@ -365,7 +369,7 @@ private fun StageControls(
         } else {
             Spacer(Modifier.weight(1f))
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         if (held) {
             StageActionPill(
                 text = Strings.overlayResume(),
@@ -374,10 +378,10 @@ private fun StageControls(
                 },
                 primary = true,
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(ZetaSpacing.XsPlus))
         } else {
             StageActionPill(text = Strings.overlayTakeOver(), onClick = onTakeOver)
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(ZetaSpacing.XsPlus))
         }
         StageActionPill(text = Strings.overlayFullscreen(), onClick = onFullscreen)
     }
@@ -400,7 +404,7 @@ private fun StageActionPill(
                 .clip(CircleShape)
                 .background(background, CircleShape)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xs),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -762,7 +766,7 @@ private const val FreshTouchMs = TouchMarkTimeline.FRESH_TOUCH_WINDOW_MS
 private const val HandoffHoldMs = 450L
 
 internal val MicroLensWidth = 18.dp
-private val LensCorner = ZetaCorner.Compact
+private val LensCorner = ZetaCorner.Compact.dp
 private val LensShape = RoundedCornerShape(LensCorner)
-private val StageCanvasCorner = ZetaCorner.Card
+private val StageCanvasCorner = ZetaCorner.Card.dp
 private val StageCanvasShape = RoundedCornerShape(StageCanvasCorner)

@@ -15,7 +15,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.UserPrompt
@@ -30,6 +29,7 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
@@ -219,7 +219,7 @@ fun AgentTreeBoardPage(
         onBack = onBack,
         actions = {
             if (boostBadge != null) {
-                TextTag(boostBadge, Modifier.padding(end = 12.dp))
+                TextTag(boostBadge, Modifier.padding(end = ZetaSpacing.Md))
             }
         },
         listState = activeListState,
@@ -344,7 +344,9 @@ private fun LazyListScope.agentTreePageItems(
                 val next = AgentTreeTab.entries.getOrElse(idx) { AgentTreeTab.Overview }
                 tabMotion.select(ui.tab, next) { ui.tab = it }
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm),
         )
     }
     watchErrorNoticeItem(

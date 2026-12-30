@@ -193,7 +193,7 @@ private fun LazyListScope.genericTreeNodes(
     val (active, ended) = nodes.partition { it.branchActive }
     if (active.isNotEmpty() || loaded) {
         item(key = "tree-active") {
-            Column(Modifier.padding(horizontal = 12.dp).padding(top = 12.dp)) {
+            Column(Modifier.padding(horizontal = ZetaSpacing.Md).padding(top = ZetaSpacing.Md)) {
                 AgentSectionTitle(
                     active = true,
                     count =
@@ -217,14 +217,15 @@ private fun LazyListScope.genericTreeNodes(
                 showStagePill = node.stageLabel.isNotBlank(),
                 indentLevel = (node.depth - 1).coerceIn(0, 4),
                 onOpenNode = onOpenNode,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                modifier =
+                    Modifier.padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xxs),
             )
         }
     }
     emitRows(active)
     if (ended.isNotEmpty()) {
         item(key = "tree-ended") {
-            Column(Modifier.padding(horizontal = 12.dp).padding(top = 20.dp)) {
+            Column(Modifier.padding(horizontal = ZetaSpacing.Md).padding(top = ZetaSpacing.Xl)) {
                 AgentSectionTitle(active = false, count = ended.size)
             }
         }
@@ -232,7 +233,7 @@ private fun LazyListScope.genericTreeNodes(
     }
     if (showFooter) {
         item(key = "tree-footer") {
-            FooterHint(Strings.agentTreeNodesFooter(), Modifier.padding(top = 12.dp))
+            FooterHint(Strings.agentTreeNodesFooter(), Modifier.padding(top = ZetaSpacing.Md))
         }
     }
 }
@@ -273,7 +274,7 @@ private fun AgentTreeNodeRow(
     indentLevel: Int = 0,
     grouped: Boolean = true,
     onOpenNode: (String) -> Unit,
-    modifier: Modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+    modifier: Modifier = Modifier.padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Xxs),
 ) {
     val (tag, title, secondary) = resolveNodeTitleParts(node, showStagePill)
     val time = agentTimeText(node.startedAt, node.updatedAt, node.ongoing)
@@ -423,17 +424,17 @@ private fun AgentTreeApprovalsCard(
                         )
                     }
                     if (summary != null) {
-                        Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(ZetaSpacing.Xs))
                         Text(
                             text = summary,
                             style = MiuixTheme.textStyles.body2,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                         )
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(ZetaSpacing.SmPlus))
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                     ) {
                         if (inlinePerm) {
                             if (perm.options.isNotEmpty()) {

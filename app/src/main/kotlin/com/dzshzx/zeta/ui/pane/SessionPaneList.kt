@@ -41,6 +41,7 @@ import com.dzshzx.zeta.ui.components.StableList
 import com.dzshzx.zeta.ui.components.StableMap
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
@@ -129,7 +130,7 @@ internal fun PaneListLayer(
                         Modifier.padding(
                             start = PaneHorizontalPadding,
                             end = PaneHorizontalPadding,
-                            bottom = 6.dp,
+                            bottom = ZetaSpacing.XsPlus,
                         ),
                 )
             }
@@ -251,7 +252,7 @@ private fun LazyListScope.searchItems(
                     Modifier.fillMaxWidth()
                         .padding(
                             horizontal = PaneHorizontalPadding + RowHorizontalPadding,
-                            vertical = 12.dp,
+                            vertical = ZetaSpacing.Md,
                         ),
             )
         }
@@ -278,7 +279,8 @@ private fun LazyListScope.groupItems(
                 tone = StatusTone.Error,
                 summary = Strings.sidebarTapToRetry(),
                 onClick = rows.sessionList::refresh,
-                modifier = Modifier.padding(horizontal = PaneHorizontalPadding, vertical = 12.dp),
+                modifier =
+                    Modifier.padding(horizontal = PaneHorizontalPadding, vertical = ZetaSpacing.Md),
             )
         }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
@@ -286,7 +288,8 @@ private fun LazyListScope.groupItems(
             val hasBackgroundEntry =
                 !rows.selecting && hasBackgroundTasksEntry(rows.conversations, rows.sessionList)
             val emptyModifier =
-                if (hasBackgroundEntry) Modifier.fillMaxWidth().padding(top = 80.dp, bottom = 24.dp)
+                if (hasBackgroundEntry)
+                    Modifier.fillMaxWidth().padding(top = 80.dp, bottom = ZetaSpacing.Xxl)
                 else Modifier.fillParentMaxSize()
             PageMessage(message = Strings.sidebarEmpty(), modifier = emptyModifier)
         }
@@ -327,7 +330,7 @@ private fun SectionHeader(label: String, first: Boolean) {
                     start = PaneHorizontalPadding + RowHorizontalPadding,
                     end = PaneHorizontalPadding + RowHorizontalPadding,
                     top = if (first) 8.dp else 20.dp,
-                    bottom = 6.dp,
+                    bottom = ZetaSpacing.XsPlus,
                 ),
         verticalAlignment = Alignment.CenterVertically,
     ) {

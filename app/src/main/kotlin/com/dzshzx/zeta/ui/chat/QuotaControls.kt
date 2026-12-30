@@ -33,6 +33,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.PanelRowDivider
@@ -92,7 +93,10 @@ fun QuotaWindows(
     onReset: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Md),
+    ) {
         if (quota.blocked) {
             SmallNote(
                 quota.blockedUntil.ifEmpty { null }?.let { Strings.composerQuotaBlockedUntil(it) }
@@ -195,7 +199,7 @@ fun QuotaDialogSection(
     if (visible) KeepQuotaCurrent(quota)
     val note = quota.unavailableNote
     if (note != null) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm)) {
             SmallNote(note)
             if (quota.loginEnded && onRelogin != null) {
                 ReloginLink(accountsStore, backend, harness, onRelogin)
@@ -213,7 +217,10 @@ fun QuotaDialogSection(
     val showWindows = view.hasVisibleWindows()
     if (showWindows) QuotaWindows(view)
     if (view.footnote.isNotBlank()) {
-        SmallNote(view.footnote, if (showWindows) Modifier.padding(top = 8.dp) else Modifier)
+        SmallNote(
+            view.footnote,
+            if (showWindows) Modifier.padding(top = ZetaSpacing.Sm) else Modifier,
+        )
     }
     Spacer(Modifier.height(UsageSectionGap))
 }
@@ -233,7 +240,7 @@ private fun ReloginLink(
     val working = accounts.working
     if (working != null) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LoadingSpinner(size = 14.dp)

@@ -42,6 +42,8 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -313,7 +315,10 @@ internal fun ArchivePreviewPage(target: ArchivePreviewTarget, onBack: () -> Unit
                                             Strings.filePreviewArchiveTruncated(shown, total)
                                         else Strings.filePreviewArchivePartial(shown),
                                         modifier =
-                                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                            Modifier.padding(
+                                                horizontal = ZetaSpacing.Lg,
+                                                vertical = ZetaSpacing.Sm,
+                                            ),
                                     )
                                 }
                             }
@@ -398,7 +403,7 @@ private fun ArchiveTreeRow(
                 .padding(CardRowPadding)
                 .padding(start = indent),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus),
     ) {
         Icon(
             imageVector =
@@ -408,7 +413,7 @@ private fun ArchiveTreeRow(
                     else -> fileIconFor(node.name)
                 },
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(ZetaIconSize.Lg),
             tint = if (node.isDir) colors.primary else colors.onSurfaceVariantSummary,
         )
         Text(
@@ -433,7 +438,7 @@ private fun ArchiveTreeRow(
                 imageVector =
                     if (expanded) ZetaIcons.ChevronDown else MiuixSymbolIcons.ChevronForward,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(ZetaIconSize.Sm),
                 tint = colors.onSurfaceVariantSummary,
             )
         }

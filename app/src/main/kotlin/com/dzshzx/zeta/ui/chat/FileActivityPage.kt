@@ -44,7 +44,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivityKind
 import com.dzshzx.zeta.core.FileLinkTarget
 import com.dzshzx.zeta.i18n.Strings
@@ -56,7 +55,10 @@ import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.applyHangingIndent
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -202,7 +204,10 @@ internal fun FileActivityPage(
                     item(key = "empty", contentType = "file_activity_empty") {
                         SmallNote(
                             fileActivityEmptyText(activity.kind),
-                            Modifier.padding(horizontal = 16.dp, vertical = 20.dp),
+                            Modifier.padding(
+                                horizontal = ZetaSpacing.Lg,
+                                vertical = ZetaSpacing.Xl,
+                            ),
                         )
                     }
                 }
@@ -441,7 +446,7 @@ internal fun CodeGutterLineRow(
                     modifier =
                         Modifier.width(gutterWidth)
                             .drawBehind {
-                                val stroke = ZetaStroke.Hairline.toPx()
+                                val stroke = ZetaStroke.Hairline.dp.toPx()
                                 val x = size.width - stroke
                                 drawLine(
                                     color = dividerColor,
@@ -450,7 +455,7 @@ internal fun CodeGutterLineRow(
                                     strokeWidth = stroke,
                                 )
                             }
-                            .padding(end = 8.dp),
+                            .padding(end = ZetaSpacing.Sm),
                 )
             }
         }
@@ -460,7 +465,7 @@ internal fun CodeGutterLineRow(
                 style = style,
                 color = textColor,
                 softWrap = true,
-                modifier = Modifier.weight(1f).padding(start = codePadStart, end = 12.dp),
+                modifier = Modifier.weight(1f).padding(start = codePadStart, end = ZetaSpacing.Md),
             )
         } else {
             Box(
@@ -472,7 +477,8 @@ internal fun CodeGutterLineRow(
                     color = textColor,
                     softWrap = noWrapSoftWrap,
                     modifier =
-                        Modifier.width(noWrapWidth).padding(start = codePadStart, end = 16.dp),
+                        Modifier.width(noWrapWidth)
+                            .padding(start = codePadStart, end = ZetaSpacing.Lg),
                 )
             }
         }
@@ -494,15 +500,8 @@ private fun FileActivityListPageBody(
     val colors = MiuixTheme.colorScheme
     val mono = MiuixTheme.textStyles.footnote1.mono()
     val numberStyle = remember(mono) { mono.copy(fontFeatureSettings = "tnum") }
-    val footnote2 = MiuixTheme.textStyles.footnote2
-    val metaStyle =
-        remember(footnote2) {
-            footnote2.copy(
-                fontFamily = MonoFont,
-                fontSize = 11.sp,
-                fontFeatureSettings = "tnum",
-            )
-        }
+    val microBase = ZetaType.Micro
+    val metaStyle = remember(microBase) { microBase.copy(fontFamily = MonoFont) }
 
     FileActivityPageList(
         path = path,
@@ -531,8 +530,8 @@ private fun FileActivityListPageBody(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .then(clickableMod)
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Sm),
+                        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xxs),
                     ) {
                         SelectableText(
                             text = line.primary,
@@ -556,7 +555,7 @@ private fun FileActivityListPageBody(
                         }
                     }
                     if (index < lines.lastIndex) {
-                        Box(Modifier.padding(horizontal = 16.dp)) { WorkCardDivider() }
+                        Box(Modifier.padding(horizontal = ZetaSpacing.Lg)) { WorkCardDivider() }
                     }
                 }
                 FileActivityKind.Glob,
@@ -565,16 +564,16 @@ private fun FileActivityListPageBody(
                         modifier =
                             Modifier.fillMaxWidth()
                                 .then(clickableMod)
-                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                .padding(horizontal = ZetaSpacing.Lg, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus),
                     ) {
                         Icon(
                             imageVector =
                                 if (line.isDirectory) MiuixSymbolIcons.Folder
                                 else MiuixSymbolIcons.File,
                             contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                            modifier = Modifier.size(ZetaIconSize.Md),
                             tint = colors.onSurfaceVariantSummary,
                         )
                         Column(
@@ -602,19 +601,23 @@ private fun FileActivityListPageBody(
                             Icon(
                                 imageVector = MiuixSymbolIcons.ChevronForward,
                                 contentDescription = null,
-                                modifier = Modifier.size(14.dp),
+                                modifier = Modifier.size(ZetaIconSize.Sm),
                                 tint = colors.onBackgroundVariant,
                             )
                         }
                     }
                     if (index < lines.lastIndex) {
-                        Box(Modifier.padding(horizontal = 16.dp)) { WorkCardDivider() }
+                        Box(Modifier.padding(horizontal = ZetaSpacing.Lg)) { WorkCardDivider() }
                     }
                 }
                 else -> {
                     Row(
                         modifier =
-                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                            Modifier.fillMaxWidth()
+                                .padding(
+                                    horizontal = ZetaSpacing.Lg,
+                                    vertical = ZetaSpacing.XsPlus,
+                                ),
                         verticalAlignment = Alignment.Top,
                     ) {
                         SelectableText(
@@ -639,7 +642,7 @@ private fun FileActivityPageTruncatedBanner(
     val text =
         if (totalLines > 0) Strings.fileActivityTruncatedSummary(totalLines)
         else Strings.fileActivityTruncatedNote()
-    Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Box(modifier = Modifier.fillMaxWidth().padding(top = ZetaSpacing.Sm)) {
         ListNotice(
             text = text,
             tone = StatusTone.Neutral,

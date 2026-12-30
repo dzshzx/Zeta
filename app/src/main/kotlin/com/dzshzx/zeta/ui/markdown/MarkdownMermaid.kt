@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Images
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.applySandboxedWebViewDefaults
 import com.dzshzx.zeta.ui.components.destroySandboxedWebView
 import com.dzshzx.zeta.ui.components.forbiddenWebResponse
@@ -689,7 +690,7 @@ internal fun MermaidBlockView(
         when (val current = renderState) {
             MermaidRenderResult.Loading -> {
                 Box(
-                    Modifier.fillMaxWidth().height(120.dp).padding(14.dp),
+                    Modifier.fillMaxWidth().height(120.dp).padding(ZetaSpacing.MdPlus),
                     contentAlignment = Alignment.Center,
                 ) {
                     LoadingPlaceholder(fill = false)
@@ -715,7 +716,7 @@ internal fun MermaidBlockView(
                                     ),
                                 )
                             }
-                            .padding(12.dp),
+                            .padding(ZetaSpacing.Md),
                     contentAlignment = Alignment.Center,
                 ) {
                     Image(

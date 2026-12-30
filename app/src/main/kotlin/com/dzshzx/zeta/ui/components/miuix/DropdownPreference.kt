@@ -19,8 +19,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownArrowEndAction
 import top.yukonga.miuix.kmp.basic.Text
@@ -90,7 +90,7 @@ fun DropdownPreference(
                     if (!value.isNullOrEmpty()) {
                         Text(
                             value,
-                            Modifier.padding(end = 8.dp).weight(1f, fill = false),
+                            Modifier.padding(end = ZetaSpacing.Sm).weight(1f, fill = false),
                             color = valueColor.takeOrElse { color },
                             fontSize = MiuixTheme.textStyles.body2.fontSize,
                             textAlign = TextAlign.End,

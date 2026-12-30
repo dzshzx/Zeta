@@ -40,6 +40,7 @@ import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
@@ -293,7 +294,7 @@ internal fun WorkTimeline(
     live: () -> Boolean = { false },
 ) {
     val rows = remember(steps) { timelineRows(steps) }
-    Column(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.XsPlus)) {
         rows.forEachIndexed { index, row ->
             key(row.id.ifEmpty { index }) {
                 TimelineNode(
@@ -550,7 +551,7 @@ private fun MergedStepRow(
                     ChangeCounts(
                         added = diffCounts.first,
                         removed = diffCounts.second,
-                        modifier = Modifier.padding(start = 8.dp),
+                        modifier = Modifier.padding(start = ZetaSpacing.Sm),
                     )
                 }
                 if (elapsed >= 1_000L) ElapsedText(formatElapsed(elapsed))

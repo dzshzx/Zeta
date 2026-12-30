@@ -46,6 +46,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.rememberOptionalFileExporter
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -390,7 +391,9 @@ internal fun CsvStickyTableBody(
         horizontalScroll = hScroll,
         headerContent = {
             Box(
-                modifier = Modifier.width(rowNumWidth).padding(horizontal = 8.dp, vertical = 10.dp),
+                modifier =
+                    Modifier.width(rowNumWidth)
+                        .padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.SmPlus),
                 contentAlignment = Alignment.CenterEnd,
             ) {
                 Text(
@@ -404,7 +407,10 @@ internal fun CsvStickyTableBody(
                 Box(
                     modifier =
                         Modifier.width(colWidths[col])
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                            .padding(
+                                horizontal = ZetaSpacing.SmPlus,
+                                vertical = ZetaSpacing.SmPlus,
+                            ),
                 ) {
                     Text(
                         text = label,
@@ -442,7 +448,10 @@ internal fun CsvStickyTableBody(
                         Box(
                             modifier =
                                 Modifier.width(rowNumWidth)
-                                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                                    .padding(
+                                        horizontal = ZetaSpacing.Sm,
+                                        vertical = ZetaSpacing.Sm,
+                                    ),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
                             Text(
@@ -457,7 +466,10 @@ internal fun CsvStickyTableBody(
                             Box(
                                 modifier =
                                     Modifier.width(colWidths[col])
-                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        .padding(
+                                            horizontal = ZetaSpacing.SmPlus,
+                                            vertical = ZetaSpacing.Sm,
+                                        ),
                             ) {
                                 Text(
                                     text = value,
@@ -478,7 +490,11 @@ internal fun CsvStickyTableBody(
                         text = truncatedNote,
                         style = styles.footnote1,
                         color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        modifier =
+                            Modifier.padding(
+                                horizontal = ZetaSpacing.Lg,
+                                vertical = ZetaSpacing.Md,
+                            ),
                     )
                 }
             }

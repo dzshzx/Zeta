@@ -27,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -127,7 +129,7 @@ fun SelectionHeader(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         ActionPillGroup {
             FlatIconButton(
                 icon = MiuixSymbolIcons.SelectAll,
@@ -207,7 +209,7 @@ fun SelectionActions(
                 .padding(horizontal = PaneHorizontalPadding, vertical = BottomBarVerticalPadding)
                 .chatPanelSurface()
                 .pointerInput(Unit) { detectTapGestures {} }
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .padding(horizontal = ZetaSpacing.XsPlus, vertical = ZetaSpacing.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         InPanelSurface {
@@ -245,14 +247,14 @@ private fun SelectionActionItem(item: SelectionBarItem, modifier: Modifier = Mod
                     role = Role.Button,
                     onClick = item.onClick,
                 )
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = ZetaSpacing.Xs, vertical = ZetaSpacing.XsPlus),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
     ) {
         Icon(
             imageVector = item.icon,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(ZetaIconSize.Lg),
             tint = contentColor,
         )
         Text(

@@ -17,7 +17,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.clipLine
@@ -33,6 +32,7 @@ import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -239,10 +239,10 @@ private fun shownTools(agent: Subagent): List<String> {
 private fun AgentDetail(agent: Subagent, modelLabel: String, showTools: Boolean) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    SheetSectionCard(insideMargin = PaddingValues(16.dp)) {
+    SheetSectionCard(insideMargin = PaddingValues(ZetaSpacing.Lg)) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(ZetaSpacing.MdPlus),
         ) {
             Text(
                 text = agent.description.clipLine(400).ifBlank { Strings.setupAgentsNoWhen() },
@@ -257,14 +257,14 @@ private fun AgentDetail(agent: Subagent, modelLabel: String, showTools: Boolean)
                     color = colors.onSurfaceVariantSummary,
                 )
             }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm)) {
                 SmallNote(
                     text = if (showTools) Strings.setupAgentsModelTools(modelLabel) else modelLabel,
                 )
                 if (showTools)
                     FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
+                        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
                     ) {
                         shownTools(agent).forEach { tool -> TextTag(tool, mono = true) }
                     }

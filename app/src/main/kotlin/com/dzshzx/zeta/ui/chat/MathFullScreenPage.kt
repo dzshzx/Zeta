@@ -28,11 +28,11 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
@@ -140,7 +140,7 @@ internal fun MathFullScreenPage(math: MarkdownMath, onBack: () -> Unit) {
                         }
                     }
                 } else {
-                    TextSelectionContainer(Modifier.padding(20.dp)) {
+                    TextSelectionContainer(Modifier.padding(ZetaSpacing.Xl)) {
                         SelectableText(
                             text = math.source,
                             style = MiuixTheme.textStyles.body2.mono(),
@@ -155,10 +155,10 @@ internal fun MathFullScreenPage(math: MarkdownMath, onBack: () -> Unit) {
             Column(
                 modifier =
                     Modifier.fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .padding(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Md)
                         .nestedBlock()
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                        .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.SmPlus),
+                verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -173,7 +173,7 @@ internal fun MathFullScreenPage(math: MarkdownMath, onBack: () -> Unit) {
                             Modifier.fillMaxWidth()
                                 .zetaHorizontalScrollbar(sourceScroll)
                                 .horizontalScrollOnOverflow(sourceScroll)
-                                .padding(bottom = 6.dp),
+                                .padding(bottom = ZetaSpacing.XsPlus),
                     ) {
                         SelectableText(
                             text = math.source,

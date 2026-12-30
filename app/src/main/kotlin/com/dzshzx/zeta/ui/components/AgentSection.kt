@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -30,11 +29,13 @@ internal fun AgentSectionTitle(active: Boolean, count: Int, waiting: Int = 0) {
     val title = if (active) Strings.chatStatusTodoInProgress() else Strings.tasksStateEnded()
     val color = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Row(
-        Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 8.dp).semantics(
-            mergeDescendants = true,
-        ) {
-            heading()
-        },
+        Modifier.fillMaxWidth()
+            .padding(start = ZetaSpacing.Sm, end = ZetaSpacing.Sm, bottom = ZetaSpacing.Sm)
+            .semantics(
+                mergeDescendants = true,
+            ) {
+                heading()
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -61,7 +62,7 @@ internal fun AgentEmptyActiveNote(modifier: Modifier = Modifier) {
         Strings.subagentsNoActive(),
         style = MiuixTheme.textStyles.body2,
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        modifier = modifier.padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Xs),
     )
 }
 

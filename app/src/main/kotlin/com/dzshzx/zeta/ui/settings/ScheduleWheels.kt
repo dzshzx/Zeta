@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ConfirmSheet
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -69,7 +70,7 @@ private fun RowScope.WheelColumn(
             wrapAround = wrapAround,
         )
         if (unit != null) {
-            Spacer(Modifier.width(2.dp))
+            Spacer(Modifier.width(ZetaSpacing.Xxs))
             Text(
                 unit,
                 style = MiuixTheme.textStyles.body2,

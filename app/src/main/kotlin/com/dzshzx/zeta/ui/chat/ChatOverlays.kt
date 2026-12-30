@@ -365,7 +365,7 @@ internal fun BackToBottomButton(
             Modifier.drawWithContent {
                 drawContent()
                 val alpha = pingPong(clock.value, halfMs = 850, from = 0.22f, to = 0.82f)
-                val strokeWidth = ZetaStroke.Emphasis.toPx()
+                val strokeWidth = ZetaStroke.Emphasis.dp.toPx()
                 drawCircle(
                     color = ringColor.copy(alpha = alpha),
                     radius = (size.minDimension - strokeWidth) / 2f,

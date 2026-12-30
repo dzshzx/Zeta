@@ -16,16 +16,15 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.rememberSquircleShape
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -36,18 +35,22 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 底和边按 [tintFill] 换算，出错的红和警告的橙轻重一样。深色下淡底叠在分组卡的深灰上：纯黑的页面上直接铺半透明色会比旁边的卡片还暗，像个窟窿。
  */
 @Composable
-fun Modifier.noticeSurface(accent: Color, cornerRadius: Dp, clip: Boolean = false): Modifier {
+fun Modifier.noticeSurface(
+    accent: Color,
+    cornerRadius: ZetaCorner,
+    clip: Boolean = false,
+): Modifier {
     val colors = MiuixTheme.colorScheme
     val isDark = colors.isDark
     val tint = colors.tintFill(accent, if (isDark) 0.10f else 0.055f)
     val bg = if (isDark) tint.compositeOver(cardSurfaceColor()) else tint
     val bgMod =
         if (clip) clip(rememberSquircleShape(cornerRadius)).background(bg)
-        else squircleBackground(color = bg, cornerRadius = cornerRadius)
+        else squircleBackground(color = bg, cornerRadius = cornerRadius.dp)
     return bgMod.squircleBorder(
-        width = ZetaStroke.Hairline,
+        width = ZetaStroke.Hairline.dp,
         color = colors.tintFill(accent, 0.20f),
-        cornerRadius = cornerRadius,
+        cornerRadius = cornerRadius.dp,
     )
 }
 
@@ -93,7 +96,7 @@ fun NoticeBlock(
                     else
                         Modifier.noticeSurface(
                             statusColor(tone),
-                            CardDefaults.CornerRadius,
+                            ZetaCorner.Card,
                             clip = onClick != null,
                         ),
                 )

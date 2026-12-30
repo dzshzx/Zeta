@@ -48,6 +48,7 @@ import com.dzshzx.zeta.core.hub.RemoteDirShortcut
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -584,7 +585,7 @@ private fun PathInputBar(
         value = value,
         onValueChange = onValueChange,
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = 12.dp).onFocusChanged {
+            Modifier.fillMaxWidth().padding(horizontal = ZetaSpacing.Md).onFocusChanged {
                 focused = it.isFocused
             },
         label = Strings.dirPickerPathHint(),
@@ -610,7 +611,10 @@ private fun PathInputBar(
                                     role = Role.Button,
                                     onClick = onSubmit,
                                 )
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                .padding(
+                                    horizontal = ZetaSpacing.XsPlus,
+                                    vertical = ZetaSpacing.Xxs,
+                                ),
                     )
                 }
             } else {
@@ -628,11 +632,11 @@ private fun ShortcutChipsRow(
     val scroll = rememberScrollState()
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         modifier =
             Modifier.fillMaxWidth()
                 .horizontalScroll(scroll)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.SmPlus),
     ) {
         shortcuts.forEach { item ->
             ActionPill(

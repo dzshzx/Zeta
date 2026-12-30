@@ -173,7 +173,7 @@ class InlineCodeBackdrop internal constructor() {
         }
         val visTop = clipBounds.top.toFloat()
         val visBottom = clipBounds.bottom.toFloat()
-        val cornerPx = ZetaCorner.Micro.toPx()
+        val cornerPx = ZetaCorner.Micro.dp.toPx()
         val firstLine = (current.getLineForVerticalPosition(visTop) - 1).coerceAtLeast(0)
         val lastLine =
             (current.getLineForVerticalPosition(visBottom) + 1).coerceAtMost(current.lineCount - 1)

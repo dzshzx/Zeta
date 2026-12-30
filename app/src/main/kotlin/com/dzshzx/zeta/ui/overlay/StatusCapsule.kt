@@ -94,7 +94,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -117,6 +116,7 @@ import com.dzshzx.zeta.ui.components.ZetaElevation
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -300,7 +300,7 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 } + fadeOut(ZetaMotion.effectsFast()),
         shadowBleed =
             if (showEdgePeek) PaddingValues(0.dp)
-            else PaddingValues(horizontal = 4.dp, vertical = CapsuleVerticalBleed),
+            else PaddingValues(horizontal = ZetaSpacing.Xs, vertical = CapsuleVerticalBleed),
         label = "status-capsule",
     ) {
         val headerSource = remember { MutableInteractionSource() }
@@ -914,8 +914,7 @@ private fun rememberCollapsedWidth(
     val baseThoughtStyle = MiuixTheme.textStyles.main
     val stepStyle =
         remember(baseStepStyle) { baseStepStyle.copy(fontWeight = ZetaFontWeight.Label) }
-    val thoughtStyle =
-        remember(baseThoughtStyle) { baseThoughtStyle.copy(fontSize = 11.sp, lineHeight = 14.sp) }
+    val thoughtStyle = ZetaType.Micro
     val chrome =
         remember(hasScreen, density) {
             with(density) {
@@ -1070,7 +1069,7 @@ private fun CapsuleHeader(
                     }
                 HeaderTrailing.TitlePill ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(ZetaSpacing.Sm))
                         TitlePill(focus.title, onClick = controls::openInZeta)
                     }
                 HeaderTrailing.None -> Unit
@@ -1121,7 +1120,7 @@ private fun CapsulePanel(
             Modifier.padding(
                     start = CapsuleLayout.CONTROLS_PADDING_DP.dp,
                     end = CapsuleLayout.CONTROLS_PADDING_DP.dp,
-                    bottom = 10.dp,
+                    bottom = ZetaSpacing.SmPlus,
                 )
                 .graphicsLayer {
                     translationY = (1f - motion.expansion) * -6.dp.toPx()
@@ -1137,7 +1136,7 @@ private fun CapsulePanel(
                 onTakeOver = controls::takeOver,
                 onFullscreen = controls::fullscreen,
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(ZetaSpacing.SmPlus))
         }
         if (state.inputMode) {
             SupplementInput(supplement)
@@ -1239,8 +1238,7 @@ private fun ColumnScope.ThoughtLine(thought: String) {
         Text(
             text = last,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
+            style = ZetaType.Micro,
             maxLines = 1,
             overflow = TextOverflow.StartEllipsis,
             modifier = Modifier.padding(top = 1.dp),
@@ -1313,7 +1311,7 @@ private fun SupplementInput(session: SupplementSession) {
             scaleX = scale
             scaleY = scale
         },
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus),
     ) {
         TextField(
             value = session.text,
@@ -1340,8 +1338,8 @@ private fun SupplementInput(session: SupplementSession) {
 private const val DockedAlpha = 0.88f
 
 private val CapsuleVerticalBleed = CapsuleLayout.CARD_TOP_OFFSET_DP.dp
-private val CapsuleCorner = ZetaCorner.Surface
-private val StageOuterCorner = ZetaCorner.Panel
+private val CapsuleCorner = ZetaCorner.Surface.dp
+private val StageOuterCorner = ZetaCorner.Panel.dp
 private val TitlePillMaxWidth = 128.dp
 
 private val CollapsedMinHeight = CapsuleLayout.COLLAPSED_MIN_HEIGHT_DP.dp

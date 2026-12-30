@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.ToolTerminalBlock
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -171,7 +172,10 @@ internal fun TerminalFullScreenPage(
                             item(key = "truncated", contentType = "term_notice") {
                                 SmallNote(
                                     Strings.fileActivityTruncatedNote(),
-                                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                    Modifier.padding(
+                                        horizontal = ZetaSpacing.Lg,
+                                        vertical = ZetaSpacing.Sm,
+                                    ),
                                 )
                             }
                         }

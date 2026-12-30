@@ -16,7 +16,6 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.rememberSquircleIndication
@@ -57,7 +56,7 @@ internal fun AgentListRow(
                         if (preview.isNotBlank()) {
                             Text(
                                 text = preview,
-                                style = titleStyle.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                                style = ZetaType.BodyMedium,
                                 color = secondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,

@@ -44,6 +44,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -161,8 +162,8 @@ private fun SwarmFeedFilterSection(
     onSelectChannel: (String) -> Unit,
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.SmPlus),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
         FilterPillRow(
             memberFilter,
@@ -192,7 +193,7 @@ private fun SwarmFeedFilterSection(
 @Composable
 private fun SwarmLoadEarlierRow(omitted: Int, loading: Boolean, onClick: () -> Unit) {
     Box(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.SmPlus),
         contentAlignment = Alignment.Center,
     ) {
         ActionPill(
@@ -231,15 +232,20 @@ private fun SwarmPostCard(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp)
+                .padding(horizontal = ZetaSpacing.Md)
+                .padding(bottom = ZetaSpacing.Md)
                 .cardSurface(containerColor)
-                .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp),
+                .padding(
+                    start = ZetaSpacing.Lg,
+                    end = ZetaSpacing.Lg,
+                    top = 13.dp,
+                    bottom = ZetaSpacing.MdPlus,
+                ),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SwarmPostHeader(msg, isBrief)
             if (msg.text.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(ZetaSpacing.Sm))
                 SwarmMessageBody(msg = msg, onLocateSeq = onLocateSeq)
             }
         }
@@ -346,7 +352,10 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
                 )
             }
         }
-        TextOverflowFoldToggle(fold, contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp))
+        TextOverflowFoldToggle(
+            fold,
+            contentPadding = PaddingValues(top = ZetaSpacing.XsPlus, bottom = ZetaSpacing.Xxs),
+        )
     }
 }
 

@@ -30,6 +30,7 @@ import com.dzshzx.zeta.ui.components.ProvideSelectionScrollViewport
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -79,7 +80,10 @@ internal fun TableFullScreenPage(table: MarkdownTable, onBack: () -> Unit) {
                     Box(
                         modifier =
                             Modifier.width(colWidths[col])
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(
+                                    horizontal = ZetaSpacing.Md,
+                                    vertical = ZetaSpacing.SmPlus,
+                                ),
                     ) {
                         Text(
                             text = cell.text,
@@ -130,7 +134,10 @@ internal fun TableFullScreenPage(table: MarkdownTable, onBack: () -> Unit) {
                                         Box(
                                             modifier =
                                                 Modifier.width(colWidths[col])
-                                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                                    .padding(
+                                                        horizontal = ZetaSpacing.Md,
+                                                        vertical = 9.dp,
+                                                    ),
                                         ) {
                                             SelectableText(
                                                 text = cell?.text ?: AnnotatedString(""),

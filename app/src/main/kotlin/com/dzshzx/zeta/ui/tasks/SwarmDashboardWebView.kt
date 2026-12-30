@@ -20,13 +20,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.applySandboxedWebViewDefaults
 import com.dzshzx.zeta.ui.components.destroySandboxedWebView
 import com.dzshzx.zeta.ui.components.forbiddenWebResponse
@@ -138,7 +138,7 @@ internal fun SwarmDashboardWebView(
     var unavailable by remember { mutableStateOf(false) }
 
     if (unavailable) {
-        Box(modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Box(modifier = modifier.padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm)) {
             ListNotice(
                 text = Strings.swarmDashboardUnavailable(),
                 tone = StatusTone.Error,

@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ActiveChatItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
@@ -48,6 +47,7 @@ import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.CardGroupHorizontalPadding
 import com.dzshzx.zeta.ui.components.miuix.CardRowHorizontalPadding
@@ -144,7 +144,8 @@ private fun AgentTreeEntriesGroup(
                         } else "",
                     status = endText.orEmpty(),
                     statusTone = endTone,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                    modifier =
+                        Modifier.padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Xxs),
                     onClick = { onOpenAgentTree(c) },
                 )
             }
@@ -612,16 +613,16 @@ private fun LazyListScope.todoCenterItems(
                                     .clickable(role = Role.Button) { openItem(entry) }
                                     .padding(
                                         start = CardRowHorizontalPadding,
-                                        end = 8.dp,
-                                        top = 12.dp,
-                                        bottom = 12.dp,
+                                        end = ZetaSpacing.Sm,
+                                        top = ZetaSpacing.Md,
+                                        bottom = ZetaSpacing.Md,
                                     ),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             StatusDot(
                                 if (entry.isUnreadFailed) StatusTone.Error else StatusTone.Success,
                             )
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(ZetaSpacing.SmPlus))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = entry.title.singleLine(),
@@ -719,7 +720,7 @@ private fun ConversationTasksGroup(
         if (agents.isNotEmpty()) {
             SmallTitle(text = title, modifier = Modifier.semantics { heading() })
             val (active, ended) = agents.partition { it.running }
-            Column(Modifier.padding(horizontal = 12.dp)) {
+            Column(Modifier.padding(horizontal = ZetaSpacing.Md)) {
                 if (active.isNotEmpty()) BackgroundAgentGroup(active, true, onOpen)
                 if (ended.isNotEmpty()) BackgroundAgentGroup(ended, false, onOpen)
             }
@@ -742,7 +743,7 @@ private fun BackgroundAgentGroup(
     active: Boolean,
     onOpen: (BackgroundTask) -> Unit,
 ) {
-    Column(Modifier.padding(bottom = 16.dp)) {
+    Column(Modifier.padding(bottom = ZetaSpacing.Lg)) {
         AgentSectionTitle(active = active, count = tasks.size)
         tasks.forEach { task ->
             key(task.id) {
@@ -755,7 +756,7 @@ private fun BackgroundAgentGroup(
                             task.progress.orEmpty().singleLine().ifBlank { TaskLabels.kind(task) }
                         else task.agentType.orEmpty(),
                     trailing = time,
-                    modifier = Modifier.padding(vertical = 2.dp),
+                    modifier = Modifier.padding(vertical = ZetaSpacing.Xxs),
                     status = TaskLabels.groupState(task),
                     statusTone = taskStateTone(task.state),
                     onClick = { onOpen(task) },
@@ -1067,13 +1068,13 @@ fun BackgroundTasksEntry(
                 .padding(
                     start = CardRowHorizontalPadding,
                     end = CardGroupHorizontalPadding,
-                    top = 10.dp,
-                    bottom = 10.dp,
+                    top = ZetaSpacing.SmPlus,
+                    bottom = ZetaSpacing.SmPlus,
                 ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusDot(model.dotTone)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(ZetaSpacing.SmPlus))
         Text(
             text = Strings.tasksEntry(),
             style = MiuixTheme.textStyles.body2.copy(fontWeight = ZetaFontWeight.ItemTitle),
@@ -1082,7 +1083,7 @@ fun BackgroundTasksEntry(
             softWrap = false,
             overflow = TextOverflow.Ellipsis,
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         SmallNote(model.text, Modifier.weight(1f), maxLines = 1)
         RowArrow()
     }

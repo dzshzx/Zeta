@@ -17,7 +17,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
@@ -28,6 +27,7 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TabSwitchMotion
 import com.dzshzx.zeta.ui.components.WatchWhileStarted
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -452,7 +452,9 @@ private fun LazyListScope.swarmPageItems(
                 val next = SwarmTab.entries.getOrElse(idx) { SwarmTab.Overview }
                 tabMotion.select(ui.tab, next) { ui.tab = it }
             },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm),
         )
     }
     if (board.readError.isNotBlank()) {

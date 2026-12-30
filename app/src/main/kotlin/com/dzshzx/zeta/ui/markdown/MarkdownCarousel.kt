@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -58,7 +59,8 @@ internal fun CarouselBlockView(
             Text(
                 text = counter,
                 style = style.codeLabel,
-                modifier = Modifier.padding(end = 4.dp).semantics { stateDescription = counter },
+                modifier =
+                    Modifier.padding(end = ZetaSpacing.Xs).semantics { stateDescription = counter },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -96,15 +98,17 @@ internal fun CarouselBlockView(
             MarkdownBlocks(
                 blocks = slideBlocks,
                 scope = scope,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(horizontal = ZetaSpacing.MdPlus, vertical = ZetaSpacing.Md),
             )
         }
         if (slides.size > 1) {
             DisableTextSelection {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.SmPlus),
                     horizontalArrangement =
-                        Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                        Arrangement.spacedBy(ZetaSpacing.XsPlus, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     repeat(slides.size) { index ->

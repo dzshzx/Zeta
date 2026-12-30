@@ -40,6 +40,9 @@ import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
@@ -159,7 +162,10 @@ internal fun TurnStatsPill(
     val tint = colors.onSurfaceVariantSummary.copy(alpha = 0.78f)
     val bgMod =
         if (active) {
-            Modifier.squircleBackground(colors.onBackground.copy(alpha = 0.06f), ZetaCorner.Control)
+            Modifier.squircleBackground(
+                colors.onBackground.copy(alpha = 0.06f),
+                ZetaCorner.Control.dp,
+            )
         } else {
             Modifier
         }
@@ -177,14 +183,14 @@ internal fun TurnStatsPill(
                     onClickLabel = Strings.composerTurnStatsAction(),
                     onClick = onClick,
                 )
-                .padding(horizontal = 6.dp),
+                .padding(horizontal = ZetaSpacing.XsPlus),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Icon(
             imageVector = ZetaIcons.SpeedGauge,
             contentDescription = null,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(ZetaIconSize.Sm),
             tint = tint,
         )
         Text(
@@ -217,30 +223,25 @@ private fun TurnStatsPopoverContent(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
             modifier = Modifier.weight(1f, fill = false),
         ) {
             Icon(
                 imageVector = ZetaIcons.SpeedGauge,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(ZetaIconSize.Sm),
                 tint = colors.onBackground,
             )
             Text(
                 text = Strings.composerUsageTitle(),
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = ZetaFontWeight.ItemTitle,
-                    ),
+                style = ZetaType.Label.copy(fontWeight = ZetaFontWeight.ItemTitle),
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         if (turn != null && turn.n > 0) {
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(ZetaSpacing.Md))
             Text(
                 text = Strings.composerTurnNumber(turn.n.toString()),
                 style =
@@ -255,8 +256,10 @@ private fun TurnStatsPopoverContent(
             )
         }
     }
-    HorizontalDivider(modifier = Modifier.padding(top = 8.dp, bottom = 10.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    HorizontalDivider(
+        modifier = Modifier.padding(top = ZetaSpacing.Sm, bottom = ZetaSpacing.SmPlus),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus)) {
         val hasStructured =
             turn != null &&
                 (turn.duration.isNotEmpty() ||
@@ -293,7 +296,9 @@ private fun TurnStatsPopoverContent(
             )
         }
     }
-    HorizontalDivider(modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+    HorizontalDivider(
+        modifier = Modifier.padding(top = ZetaSpacing.SmPlus, bottom = ZetaSpacing.Xs),
+    )
     Row(
         modifier =
             Modifier.fillMaxWidth()
@@ -304,17 +309,13 @@ private fun TurnStatsPopoverContent(
                     role = Role.Button,
                     onClick = onOpenUsage,
                 )
-                .padding(horizontal = 4.dp, vertical = 6.dp),
+                .padding(horizontal = ZetaSpacing.Xs, vertical = ZetaSpacing.XsPlus),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Text(
             text = Strings.composerViewAllUsage(),
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.sp,
-                    fontWeight = ZetaFontWeight.Label,
-                ),
+            style = ZetaType.Caption.copy(fontWeight = ZetaFontWeight.Label),
             color = colors.primary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -407,7 +408,7 @@ internal fun ChatActionBar(
     ) {
         content()
         if (trailing != null) {
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(ZetaSpacing.Xs))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 trailing()
             }
@@ -428,7 +429,13 @@ fun TurnActionRow(
     val inset = LocalChatItemInsets.current.text
     val statsData = rememberTurnStatsData(itemId, turns, conversation)
     ChatActionBar(
-        modifier = Modifier.padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
+        modifier =
+            Modifier.padding(
+                start = inset,
+                end = inset,
+                top = ZetaSpacing.Xxs,
+                bottom = ZetaSpacing.Xs,
+            ),
         trailing =
             statsData?.let {
                 {
@@ -459,7 +466,13 @@ fun TurnActionRow(
     val inset = LocalChatItemInsets.current.text
     val statsData = rememberTurnStatsData(itemId, turnsHolder, conversation)
     ChatActionBar(
-        modifier = Modifier.padding(start = inset, end = inset, top = 2.dp, bottom = 4.dp),
+        modifier =
+            Modifier.padding(
+                start = inset,
+                end = inset,
+                top = ZetaSpacing.Xxs,
+                bottom = ZetaSpacing.Xs,
+            ),
         trailing =
             statsData?.let {
                 {

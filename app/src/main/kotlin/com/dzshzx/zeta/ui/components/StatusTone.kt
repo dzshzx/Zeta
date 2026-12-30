@@ -32,7 +32,7 @@ fun statusColor(tone: StatusTone, colors: Colors): Color =
         StatusTone.Success -> colors.success
         StatusTone.Error -> colors.error
         StatusTone.Warning,
-        StatusTone.AwaitingUser -> WarningBright
+        StatusTone.AwaitingUser -> if (colors.isDark) WarningBrightDark else WarningGraphicLight
         StatusTone.Neutral -> colors.onSurfaceVariantActions
         StatusTone.Disabled -> disabledColor(colors)
         StatusTone.UserControl -> colors.accentPurple
@@ -41,7 +41,7 @@ fun statusColor(tone: StatusTone, colors: Colors): Color =
 fun statusTextColor(tone: StatusTone, colors: Colors): Color =
     when (tone) {
         StatusTone.Warning,
-        StatusTone.AwaitingUser -> if (colors.isDark) WarningBright else WarningTextOnLight
+        StatusTone.AwaitingUser -> if (colors.isDark) WarningBrightDark else WarningTextOnLight
         StatusTone.Success -> if (colors.isDark) colors.success else SuccessTextOnLight
         else -> statusColor(tone, colors)
     }
@@ -64,9 +64,10 @@ private fun disabledColor(colors: Colors): Color =
     if (colors.isDark) colors.onSurfaceVariantActions.copy(alpha = 0.25f)
     else colors.disabledOnSecondaryVariant
 
-// 警告色：Miuix 的配色里没有「警告」这一槽。图形和深色下的字用亮橙；浅色下亮橙当字在白底上读不清（约 2.4:1），
-// 字换成压暗的琥珀色（白底上约 4.9:1）。
-private val WarningBright = Color(0xFFFF8A00)
-private val WarningTextOnLight = Color(0xFFA36200)
+// 警告色：Miuix 的配色里没有「警告」这一槽。深色图形与字共用亮橙（在深色与 tint 底上 ≥ 4.5:1）；
+// 浅色图形用深橙（≥ 3.0:1），文字再压暗为琥珀色（含 tint 底 ≥ 4.5:1）。
+private val WarningBrightDark = Color(0xFFFF8A00)
+private val WarningGraphicLight = Color(0xFFC86500)
+private val WarningTextOnLight = Color(0xFF8C4D00)
 
-private val SuccessTextOnLight = Color(0xFF1E8E3E)
+private val SuccessTextOnLight = Color(0xFF137333)

@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.FirstLineTrailingAlignment
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.IndicatorPace
+import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaDotSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -63,7 +64,6 @@ import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import top.yukonga.miuix.kmp.basic.Icon
@@ -101,7 +101,7 @@ fun rememberWorkInk(): WorkInk {
 }
 
 internal val StepHaloRadius = 9.dp
-internal val StepRailWidth = ZetaStroke.Focus
+internal val StepRailWidth = ZetaStroke.Focus.dp
 private val BulletSize = ZetaDotSize.Md
 private val BulletGap = ZetaSpacing.Sm
 
@@ -298,7 +298,10 @@ fun FoldHeaderRow(
             active -> ink.active
             else -> ink.muted
         }
-    val hintStyle = (if (hintMono) small.mono(fontSize = 11.sp) else small).copy(color = ink.subtle)
+    val hintStyle =
+        (if (hintMono) ZetaType.Micro.copy(fontFamily = MonoFont) else small).copy(
+            color = ink.subtle,
+        )
     FirstLineAlignedRow(
         firstLineStyle = titleStyle,
         leading = leading,

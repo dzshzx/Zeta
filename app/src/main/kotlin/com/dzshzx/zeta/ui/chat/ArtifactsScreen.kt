@@ -91,12 +91,14 @@ import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.codeLineHighlight
 import com.dzshzx.zeta.ui.components.codeLineHighlightBar
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isSettledVisible
 import com.dzshzx.zeta.ui.components.isVisibleOrTransitioning
+import com.dzshzx.zeta.ui.components.mediaScrim
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -115,6 +117,7 @@ import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.rememberSquircleShape
 import com.dzshzx.zeta.ui.components.mono
+import com.dzshzx.zeta.ui.components.onMediaScrim
 import com.dzshzx.zeta.ui.components.rememberRetainedWhile
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
@@ -378,9 +381,9 @@ private fun ArtifactImageList(
     onOpen: (Int) -> Unit,
 ) {
     LazyRow(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.Md),
         contentPadding = PaddingValues(horizontal = PageInset),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus),
     ) {
         itemsIndexed(
             images,
@@ -452,21 +455,33 @@ private fun ArtifactImageCard(
                 modifier =
                     Modifier.align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color.Transparent, ImageScrim)))
-                        .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 10.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    colors.mediaScrim.copy(alpha = ImageScrimAlpha),
+                                ),
+                            ),
+                        )
+                        .padding(
+                            start = ZetaSpacing.Md,
+                            end = ZetaSpacing.Md,
+                            top = 28.dp,
+                            bottom = ZetaSpacing.SmPlus,
+                        ),
             ) {
                 Text(
                     text = image.info.name,
                     style = styles.body2,
                     fontWeight = ZetaFontWeight.ItemTitle,
-                    color = Color.White,
+                    color = colors.onMediaScrim,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
                 )
                 Text(
                     text = formatBytes(image.info.size),
                     style = styles.footnote1,
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = colors.onMediaScrim.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -475,7 +490,7 @@ private fun ArtifactImageCard(
     }
 }
 
-private val ImageScrim = Color.Black.copy(alpha = 0.62f)
+private const val ImageScrimAlpha = 0.62f
 
 private val PreviewMaxHeight = 136.dp
 
@@ -488,7 +503,10 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     CopyPathMenu(
         path = item.path,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = PageInset).padding(bottom = 12.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = PageInset)
+                .padding(bottom = ZetaSpacing.Md),
     ) {
         Column(
             modifier =
@@ -518,7 +536,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                 }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(CardRowPadding),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 if (kindBadge != null) {
@@ -563,7 +581,7 @@ private fun ArtifactPreview(
                 Modifier.fillMaxWidth()
                     .wrapContentHeight(align = Alignment.Top, unbounded = true)
                     .onSizeChanged { overflows = it.height > limit }
-                    .padding(start = 18.dp, end = 18.dp, top = 16.dp),
+                    .padding(start = 18.dp, end = 18.dp, top = ZetaSpacing.Lg),
             ) {
                 when (item.kind) {
                     ArtifactKind.MARKDOWN ->
@@ -618,13 +636,15 @@ private fun ArtifactOtherFiles(
 ) {
     Column(
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = PageInset + 16.dp).padding(top = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.fillMaxWidth()
+                .padding(horizontal = PageInset + 16.dp)
+                .padding(top = ZetaSpacing.Xs),
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
         SmallNote(Strings.chatArtifactsOther())
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
+            verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         ) {
             files.forEach { file -> ArtifactOtherChip(file, onDownload = { onDownload(file) }) }
         }
@@ -1048,7 +1068,7 @@ internal fun ArtifactPlainTextBody(
                                     modifier =
                                         Modifier.width(gutterWidth)
                                             .drawBehind {
-                                                val stroke = ZetaStroke.Hairline.toPx()
+                                                val stroke = ZetaStroke.Hairline.dp.toPx()
                                                 val x = size.width - stroke
                                                 drawLine(
                                                     color = dividerColor,
@@ -1057,7 +1077,7 @@ internal fun ArtifactPlainTextBody(
                                                     strokeWidth = stroke,
                                                 )
                                             }
-                                            .padding(end = 8.dp),
+                                            .padding(end = ZetaSpacing.Sm),
                                 )
                             }
                             if (wrapLines) {
@@ -1067,7 +1087,11 @@ internal fun ArtifactPlainTextBody(
                                     color = colors.onBackground,
                                     softWrap = true,
                                     modifier =
-                                        Modifier.weight(1f).padding(start = 10.dp, end = 8.dp),
+                                        Modifier.weight(1f)
+                                            .padding(
+                                                start = ZetaSpacing.SmPlus,
+                                                end = ZetaSpacing.Sm,
+                                            ),
                                 )
                             } else {
                                 // 每行共享相同内容宽度，避免短行覆写 horizontalScrollState.maxValue 导致横向滚动回弹归零。
@@ -1085,7 +1109,10 @@ internal fun ArtifactPlainTextBody(
                                                     noWrapLayout.maxColumns,
                                         modifier =
                                             Modifier.width(noWrapLayout.width)
-                                                .padding(start = 10.dp, end = 12.dp),
+                                                .padding(
+                                                    start = ZetaSpacing.SmPlus,
+                                                    end = ZetaSpacing.Md,
+                                                ),
                                     )
                                 }
                             }
@@ -1099,7 +1126,10 @@ internal fun ArtifactPlainTextBody(
                                 color = colors.onSurfaceVariantSummary,
                                 modifier =
                                     Modifier.fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                        .padding(
+                                            horizontal = ZetaSpacing.Lg,
+                                            vertical = ZetaSpacing.Md,
+                                        ),
                             )
                         }
                     }
@@ -1117,7 +1147,7 @@ internal fun ArtifactPlainTextBody(
         Document(edgePadding)
     } else {
         NoWrapDocumentFrame(scope) {
-            Document(PaddingValues(vertical = 10.dp))
+            Document(PaddingValues(vertical = ZetaSpacing.SmPlus))
         }
     }
 }

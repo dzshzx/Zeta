@@ -16,7 +16,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
@@ -27,6 +26,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalSsh
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -408,7 +408,7 @@ fun OwnKeyDialog(
             )
         },
     ) {
-        SheetSectionCard(insideMargin = PaddingValues(12.dp)) {
+        SheetSectionCard(insideMargin = PaddingValues(ZetaSpacing.Md)) {
             MonoBlock(authorized.orEmpty())
         }
     }
@@ -443,7 +443,7 @@ private fun ImportedKeyDialog(
         },
     ) {
         if (!readable) SmallNote(Strings.sshImportedKeyInvalid(), error = true)
-        SheetSectionCard(insideMargin = PaddingValues(12.dp)) {
+        SheetSectionCard(insideMargin = PaddingValues(ZetaSpacing.Md)) {
             MonoBlock(item?.publicKey.orEmpty())
         }
     }
@@ -491,7 +491,7 @@ internal fun PassphraseDialog(
         onConfirm = onConfirm,
         onDismissRequest = onDismiss,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm)) {
             DialogTextField(
                 value = value,
                 onValueChange = onValueChange,

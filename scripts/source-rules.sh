@@ -82,8 +82,33 @@ ban_code '业务 UI 文件别写死 Color(0x...)、argb(0x...) 或 Color.Gray，
 
 # 全应用采用 HyperOS 4.0 轻量半透明实色 + 定向高光描边（零实时模糊），禁绝引入 miuix-glass / miuix-blur / 实时背景录制或已废除的 ClearGlass。
 ban_api '禁止引入 miuix-glass / miuix-blur / 实时背景模糊采样或已废除的 ClearGlass，统一走 SolidSurface（零实时模糊）' \
-  '(top\.yukonga\.miuix\.kmp\.(glass|blur)\.|miuix-glass|(^|[^[:alnum:]_])(ClearGlass|rememberLayerBackdrop|layerBackdrop|drawBackdrop)([^[:alnum:]_]|$))' \
+  '(top\.yukonga\.miuix\.kmp\.(glass|blur)\.|miuix-glass|(^|[^[:alnum:]_])(ClearGlass|clearGlass|clearPanelGlass|ClearGlassButton|rememberLayerBackdrop|layerBackdrop|drawBackdrop|PageLayerBackdrop|pageBlurSource|rememberPageBackdrop)([^[:alnum:]_]|$))' \
   app/src/main/kotlin app/build.gradle.kts gradle/libs.versions.toml
+
+ban_code '全应用已在 ZetaTheme.kt 统一启用 Miuix 原生超椭圆，禁止在源码中关闭 LocalSquircleEnabled' \
+  '(^|[^[:alnum:]_])LocalSquircleEnabled[[:space:]]+provides[[:space:]]+false([^[:alnum:]_]|$)' \
+  app/src/main/kotlin
+
+ban_code '业务代码禁直接调用裸 DisableSelection（会漏清 LocalSelectableBlockRegistry 导致串选），统一改用 DisableTextSelection' \
+  '(^|[^[:alnum:]_])DisableSelection([^[:alnum:]_]|$)' \
+  app/src/main/kotlin \
+  ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/TextSelection.kt'
+
+ban_code '横向滚动区直接裁切、不画左右边缘渐隐（仅保留纵向 overflowFade）' \
+  '(\.overflowFade[[:space:]]*\([^)]*Orientation\.Horizontal|(^|[^[:alnum:]_])fadeHorizontalEdge([^[:alnum:]_]|$))' \
+  app/src/main/kotlin
+
+ban_code '流式逐字显现走整字素单次裁剪，禁止在 markdown 显现修饰符分配 saveLayer / saveLayerAlpha' \
+  '(^|[^[:alnum:]_])saveLayer(Alpha)?([^[:alnum:]_]|$)' \
+  app/src/main/kotlin/com/dzshzx/zeta/ui/markdown
+
+ban_code '全仓禁止使用离屏 squircleSurface / squircleClip，改用 squircleBackground / clip(rememberSquircleShape(...)) / rememberSquircleIndication' \
+  '(^|[^[:alnum:]_])(squircleSurface|squircleClip)([^[:alnum:]_]|$)' \
+  app/src/main/kotlin
+
+ban_api '全仓禁止直接导入离屏 Miuix Card，改用零离屏 ZetaCard' \
+  '^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.basic\.Card([^[:alnum:]_]|$)' \
+  app/src/main/kotlin
 
 # ── Android UI Design Token 确定性硬禁令（跨行语义槽棘轮另见 tools/uidlint/） ──
 
@@ -93,7 +118,7 @@ ban_code '业务 UI 文件别直接写死 FontWeight.<名>，改用 ui/component
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/ZetaFonts.kt'
 
 ban_code '业务 UI 文件别在圆角接口里写死非零 .dp，改用 ui/components/miuix/Surfaces.kt 的 ZetaCorner 阶梯' \
-  '(RoundedCornerShape|squircleSurface|squircleClip)\([^)]*[1-9][0-9]*(\.[0-9]+)?\.dp' \
+  'RoundedCornerShape\([^)]*[1-9][0-9]*(\.[0-9]+)?\.dp' \
   app/src/main/kotlin/com/dzshzx/zeta/ui \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Surfaces.kt'
 

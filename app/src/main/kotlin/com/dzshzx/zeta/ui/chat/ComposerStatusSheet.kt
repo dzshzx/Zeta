@@ -32,7 +32,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
@@ -293,14 +292,14 @@ private fun statusSheetHeaderTabs(
             tabs = listOf(model.todosTabTitle, model.agentsTabTitle),
             selectedIndex = model.effectiveTab.ordinal,
             onSelect = { idx -> onSelectTab(StatusSheetTab.entries[idx]) },
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = ZetaSpacing.Xs),
         )
     }
 }
 
 @Composable
 private fun TodoSheetBody(todos: TodoList) {
-    SheetSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
+    SheetSectionCard(insideMargin = PaddingValues(vertical = ZetaSpacing.Xs)) {
         todos.entries.forEachIndexed { index, entry ->
             SheetTodoRow(
                 entry = entry,
@@ -603,17 +602,19 @@ private fun agentTaskRow(task: BackgroundTask): SheetRow {
 @Composable
 private fun AgentGroups(card: SheetCard, panel: AgentPanelState, onOpen: (SheetTarget) -> Unit) {
     val (active, done) = remember(card.rows) { card.rows.partition { it.agent?.active == true } }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = ZetaSpacing.Xs, vertical = ZetaSpacing.Sm),
+    ) {
         AgentGroup(active, true, panel, onOpen)
         if (done.isNotEmpty()) {
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(ZetaSpacing.Xxl))
             AgentGroup(done, false, panel, onOpen)
         }
         if (card.footer != null && card.footerTarget != null) {
             Row(
                 Modifier.fillMaxWidth()
                     .clickable(role = Role.Button) { onOpen(card.footerTarget) }
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                    .padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Md),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -652,7 +653,7 @@ private fun AgentGroup(
     if (rows.isEmpty()) {
         AgentEmptyActiveNote()
     }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs)) {
         rows.take(limit).forEach { row ->
             val a = requireNotNull(row.agent)
             val time = agentTimeText(a.startedAt, a.endedAt, active)
@@ -679,7 +680,7 @@ private fun AgentGroup(
                         if (active) panel.activeLimit = if (more) Int.MAX_VALUE else base
                         else panel.doneLimit = if (more) limit + base else base
                     }
-                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                    .padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Md),
         )
     }
 }
@@ -765,13 +766,13 @@ private fun screenCard(screen: SheetScreen): SheetCard =
 
 @Composable
 private fun sheetCardTitleStyle() =
-    MiuixTheme.textStyles.body1.copy(fontSize = 16.sp, fontWeight = ZetaFontWeight.SectionTitle)
+    ZetaType.BodyLarge.copy(fontWeight = ZetaFontWeight.SectionTitle)
 
 @Composable
 private fun SheetCardView(card: SheetCard, onOpen: (SheetTarget) -> Unit) {
     val colors = MiuixTheme.colorScheme
     val headerClick = card.rowTarget?.let { target -> { onOpen(target) } }
-    SheetSectionCard(insideMargin = PaddingValues(vertical = 4.dp)) {
+    SheetSectionCard(insideMargin = PaddingValues(vertical = ZetaSpacing.Xs)) {
         BasicComponent(
             startAction =
                 card.dotTone?.let { tone ->
@@ -840,7 +841,7 @@ private fun SheetRowView(row: SheetRow, onClick: () -> Unit) {
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(end = 4.dp),
+                    modifier = Modifier.padding(end = ZetaSpacing.Xs),
                 )
             }
             RowArrow()

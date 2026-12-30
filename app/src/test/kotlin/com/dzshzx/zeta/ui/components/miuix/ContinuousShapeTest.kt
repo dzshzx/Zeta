@@ -12,7 +12,7 @@ class ContinuousShapeTest {
     fun nativeSquirclePathProducesNonEmptyOutline() {
         val path = Path().apply { addSquircleRect(width = 600f, height = 800f, cornerRadius = 64f) }
         assertFalse("原生 Miuix addSquircleRect 应生成非空超椭圆路径", path.isEmpty)
-        assertEquals(0.5.dp, SolidSurface.StrokeWidth)
+        assertEquals(0.5.dp, SolidSurface.StrokeWidth.dp)
     }
 
     @Test

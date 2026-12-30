@@ -8,11 +8,12 @@ import top.yukonga.miuix.kmp.theme.Colors
 val Colors.isDark: Boolean
     get() = surface.luminance() < 0.5f
 
-/** 成功色：Miuix 的配色里没有这一槽。出错直接用 Miuix 的 `error`。 */
+/** 成功色：Miuix 的配色里没有这一槽。浅色保证图形对比度 ≥ 3:1，深色保证文字及淡底上对比度 ≥ 4.5:1。出错直接用 Miuix 的 `error`。 */
 val Colors.success: Color
-    get() = SuccessGreen
+    get() = if (isDark) SuccessGreenDark else SuccessGreenLight
 
-private val SuccessGreen = Color(0xFF34A853)
+private val SuccessGreenLight = Color(0xFF1E8E3E)
+private val SuccessGreenDark = Color(0xFF5BC27A)
 
 // 半透明的中性底：盖在任何底色上都只压暗（深色下提亮）一点，用于输入栏里的小块、代码块、引用条这类浅浅的填充。
 // Miuix 的配色里只有实色的容器色，这几档按正文色的透明度给。
@@ -42,8 +43,8 @@ val Colors.disabledDestructiveText: Color
                 alpha = if (isDark) DisabledDestructiveDarkAlpha else DisabledDestructiveLightAlpha,
             )
 
-private const val FieldPlaceholderLightAlpha = 0.48f
-private const val FieldPlaceholderDarkAlpha = 0.55f
+private const val FieldPlaceholderLightAlpha = 0.58f
+private const val FieldPlaceholderDarkAlpha = 0.64f
 private const val DisabledDestructiveDarkAlpha = 0.52f
 private const val DisabledDestructiveLightAlpha = 0.50f
 
@@ -71,37 +72,40 @@ private const val MinLumaGap = 0.05f
 
 /** 强调紫：重要提示块、用户接管态等要和主题蓝区分时用。Miuix 的配色里没有这一槽。 */
 val Colors.accentPurple: Color
-    get() = Color(0xFF8C5CF5)
+    get() = if (isDark) AccentPurpleDark else AccentPurpleLight
+
+private val AccentPurpleLight = Color(0xFF6B38D4)
+private val AccentPurpleDark = Color(0xFFB49CFC)
 
 /** 用户消息的气泡：浅淡的蓝灰，和回答的白底分开。Miuix 没有对应的槽（聊天气泡是 Zeta 自己画的）。 */
 val Colors.userBubble: Color
     get() = if (isDark) Color(0xFF202634) else Color(0xFFEEF2FA)
 
-/** 文件改动里新增行的字：浅色下就是成功的字色（[statusTextColor]），深色下比 [success] 亮一点，铺在绿色淡底上也读得清。 */
+/** 文件改动里新增行的字：浅色下就是成功的字色（[statusTextColor]），深色下沿用 [SuccessGreenDark]，铺在绿色淡底上也读得清。 */
 val Colors.diffAdded: Color
-    get() = if (isDark) Color(0xFF5BC27A) else statusTextColor(StatusTone.Success, this)
+    get() = if (isDark) SuccessGreenDark else statusTextColor(StatusTone.Success, this)
 
-/** 代码语法高亮色板（随深浅色主题切换）：关键词、字符串、注释、数字、类型、函数、注解与代码行跳转标亮底色。 */
+/** 代码语法高亮色板（随深浅色主题切换，全槽在 fill8 上满足 WCAG AA ≥ 4.5:1）：关键词、字符串、注释、数字、类型、函数、注解与代码行跳转标亮底色。 */
 val Colors.syntaxKeyword: Color
     get() = if (isDark) Color(0xFFC792EA) else Color(0xFF8E24AA)
 
 val Colors.syntaxString: Color
-    get() = if (isDark) Color(0xFF98C379) else Color(0xFF2E7D32)
+    get() = if (isDark) Color(0xFF98C379) else Color(0xFF257029)
 
 val Colors.syntaxComment: Color
-    get() = if (isDark) Color(0xFF7F8999) else Color(0xFF6B7280)
+    get() = if (isDark) Color(0xFF96A0B0) else Color(0xFF59606C)
 
 val Colors.syntaxNumber: Color
-    get() = if (isDark) Color(0xFFE5A164) else Color(0xFFC25E00)
+    get() = if (isDark) Color(0xFFE5A164) else Color(0xFF9A4A00)
 
 val Colors.syntaxType: Color
-    get() = if (isDark) Color(0xFF61AFEF) else Color(0xFF0B63CE)
+    get() = if (isDark) Color(0xFF61AFEF) else Color(0xFF0B58B8)
 
 val Colors.syntaxFunction: Color
-    get() = if (isDark) Color(0xFF56B6C2) else Color(0xFF00796B)
+    get() = if (isDark) Color(0xFF56B6C2) else Color(0xFF00695C)
 
 val Colors.syntaxAnnotation: Color
-    get() = if (isDark) Color(0xFFE5C07B) else Color(0xFF9A6700)
+    get() = if (isDark) Color(0xFFE5C07B) else Color(0xFF7A5200)
 
 val Colors.codeLineHighlight: Color
     get() = tintFill(primary, if (isDark) 0.22f else 0.14f)

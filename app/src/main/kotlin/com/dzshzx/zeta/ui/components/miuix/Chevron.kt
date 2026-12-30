@@ -11,13 +11,14 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun Chevron(
     expanded: Boolean,
-    modifier: Modifier = Modifier.padding(start = 6.dp),
+    modifier: Modifier = Modifier.padding(start = ZetaSpacing.XsPlus),
     size: Dp = 17.dp,
     tint: Color = MiuixTheme.colorScheme.onSurfaceVariantActions,
 ) {
@@ -26,7 +27,10 @@ fun Chevron(
 
 /** 底部展开/收起行用的纵向箭头：收起朝下，展开朝上。 */
 @Composable
-fun VerticalChevron(expanded: Boolean, modifier: Modifier = Modifier.padding(start = 6.dp)) {
+fun VerticalChevron(
+    expanded: Boolean,
+    modifier: Modifier = Modifier.padding(start = ZetaSpacing.XsPlus),
+) {
     RotatingChevron(if (expanded) 180f else 0f, modifier)
 }
 

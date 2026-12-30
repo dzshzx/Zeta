@@ -77,6 +77,7 @@ import com.dzshzx.zeta.ui.components.FloatingOverlayVisibility
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaElevation
 import com.dzshzx.zeta.ui.components.ZetaHandleSize
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaMotion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -388,8 +389,8 @@ private fun ColumnScope.ResultText(text: String, listState: LazyListState) {
             PaddingValues(
                 start = ContentPadding,
                 end = ContentPadding,
-                top = 8.dp,
-                bottom = 12.dp,
+                top = ZetaSpacing.Sm,
+                bottom = ZetaSpacing.Md,
             ),
         listState = listState,
         selectable = false,
@@ -470,11 +471,11 @@ private fun Header(
             Icon(
                 imageVector = if (failed) MiuixSymbolIcons.Error1 else MiuixSymbolIcons.Ok,
                 contentDescription = null,
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(ZetaIconSize.Sm),
                 tint = accent,
             )
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         Text(
             text = if (failed) Strings.overlayResultFailed() else Strings.overlayPhaseFinished(),
             color = colors.onBackground,
@@ -488,7 +489,7 @@ private fun Header(
                 },
         )
         if (title.isNotBlank()) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             SmallNote(
                 title,
                 maxLines = 1,
@@ -498,7 +499,7 @@ private fun Header(
             Spacer(Modifier.weight(1f))
         }
         if (showBackToChat) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             LabelPill(
                 text = Strings.overlayBackToConversation(),
                 onClick = onBackToChat,
@@ -526,7 +527,7 @@ private val CardMargin = 12.dp
 
 private val ShadowRoom = 16.dp
 
-private val CardCorner = ZetaCorner.Sheet
+private val CardCorner = ZetaCorner.Sheet.dp
 private val ResultPanelShape = RoundedCornerShape(CardCorner)
 
 private val ContentPadding = 16.dp

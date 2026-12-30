@@ -132,7 +132,7 @@ fun ChatStripList(visible: Boolean, maxHeight: Dp, content: @Composable ColumnSc
                 .heightIn(max = maxHeight)
                 .overflowFade(scroll)
                 .verticalScroll(scroll)
-                .padding(bottom = 4.dp),
+                .padding(bottom = ZetaSpacing.Xs),
             content = content,
         )
     }

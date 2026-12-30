@@ -47,6 +47,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
@@ -112,7 +113,7 @@ internal fun MultiFileDiffSummaryRow(
         Icon(
             imageVector = MiuixSymbolIcons.Layers,
             contentDescription = null,
-            modifier = Modifier.size(16.dp),
+            modifier = Modifier.size(ZetaIconSize.Md),
             tint = colors.primary,
         )
         Spacer(Modifier.width(ZetaSpacing.Sm))
@@ -132,7 +133,7 @@ internal fun MultiFileDiffSummaryRow(
         Icon(
             imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
-            modifier = Modifier.size(14.dp),
+            modifier = Modifier.size(ZetaIconSize.Sm),
             tint = colors.onSurfaceVariantSummary,
         )
     }
@@ -264,7 +265,7 @@ internal fun MultiFileDiffPage(
                                     .testTag("diff_file_tab_$index")
                                     .clip(CircleShape)
                                     .background(bg, CircleShape)
-                                    .border(ZetaStroke.Hairline, borderColor, CircleShape)
+                                    .border(ZetaStroke.Hairline.dp, borderColor, CircleShape)
                                     .semantics { selected = active }
                                     .clickable(role = Role.Tab) { selectedIndex = index }
                                     .padding(

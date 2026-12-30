@@ -22,8 +22,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -56,6 +54,8 @@ import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
+import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.CardTextInset
@@ -539,9 +539,9 @@ private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
         TextSelectionContainer(Modifier.fillMaxWidth()) {
             SelectableText(
                 text = entry.message,
-                style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 20.sp),
+                style = ZetaType.BodyMedium,
                 color = colors.onBackground,
-                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = ZetaSpacing.Xs),
             )
         }
     }
@@ -579,7 +579,7 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
             Column(
                 Modifier.fillMaxWidth()
                     .padding(horizontal = CardTextInset)
-                    .padding(top = 4.dp, bottom = 10.dp),
+                    .padding(top = ZetaSpacing.Xs, bottom = ZetaSpacing.SmPlus),
             ) {
                 SmallNote(
                     text = file.path,

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** 全仓图标视觉尺寸六档收敛表（取代零散 11..28dp 碎片）。 */
@@ -35,10 +36,14 @@ object ZetaDotSize {
     val Md = 6.dp
 }
 
-/** HyperOS 4.0 轻量半透明浮层硬件投影高度阶梯（取代散落 `.shadow(n.dp)` 与私有常量）。 */
-object ZetaElevation {
-    val Capsule = 4.dp
-    val Panel = 8.dp
-    val Menu = 12.dp
-    val Overlay = 16.dp
+/** HyperOS 4.0 轻量半透明浮层硬件投影高度阶梯（私有构造值类，编译期拒绝任意裸 Dp）。 */
+@JvmInline
+value class ZetaElevation private constructor(val dp: Dp) {
+    companion object {
+        val None = ZetaElevation(0.dp)
+        val Capsule = ZetaElevation(4.dp)
+        val Panel = ZetaElevation(8.dp)
+        val Menu = ZetaElevation(12.dp)
+        val Overlay = ZetaElevation(16.dp)
+    }
 }

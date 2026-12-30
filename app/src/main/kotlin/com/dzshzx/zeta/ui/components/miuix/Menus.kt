@@ -886,7 +886,7 @@ private class AnchoredMenuPositionProvider(
 }
 
 private val MenuPopupCorner = ZetaCorner.Menu
-private val MenuPopupShadowShape: Shape = RoundedCornerShape(MenuPopupCorner)
+private val MenuPopupShadowShape: Shape = RoundedCornerShape(MenuPopupCorner.dp)
 private const val MenuOpenMinScale = 0.86f
 private val MenuMinWidth = 168.dp
 private val MenuMaxWidth = 288.dp
@@ -941,7 +941,7 @@ fun DropdownPill(
     leadIcon: ImageVector? = null,
     enabled: Boolean = true,
     showIndication: Boolean = true,
-    cornerRadius: Dp? = null,
+    cornerRadius: ZetaCorner? = null,
     elevated: Boolean = LocalInFloatingBar.current,
 ) {
     val scheme = MiuixTheme.colorScheme
@@ -957,7 +957,7 @@ fun DropdownPill(
                     elevation = FloatingCapsuleShadow,
                 )
             cornerRadius == null -> Modifier.clip(CircleShape).background(scheme.tonalFill)
-            else -> Modifier.squircleBackground(scheme.tonalFill, cornerRadius)
+            else -> Modifier.squircleBackground(scheme.tonalFill, cornerRadius.dp)
         }
     val click =
         when {

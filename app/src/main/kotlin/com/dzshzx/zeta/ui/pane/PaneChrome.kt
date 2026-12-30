@@ -43,11 +43,11 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SessionSearchFocus
 import com.dzshzx.zeta.ui.components.ZetaMotion
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.BottomBarVerticalPadding
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FloatingBarHost
@@ -224,7 +224,7 @@ internal fun PaneBottomBar(
             onExpandedChange = onSearchExpandedChange,
             modifier = Modifier.weight(1f).zIndex(1f),
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         PaneBottomActionPill(
             mode = mode,
             showArchived = showArchived,

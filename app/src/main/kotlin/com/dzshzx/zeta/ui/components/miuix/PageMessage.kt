@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -34,7 +35,7 @@ fun PageMessage(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus),
             modifier = Modifier.padding(bottom = 56.dp),
         ) {
             if (title != null) {
@@ -53,7 +54,7 @@ fun PageMessage(
                 )
             }
             if (loading) LoadingSpinner()
-            if (actions != null) Box(Modifier.padding(top = 12.dp)) { actions() }
+            if (actions != null) Box(Modifier.padding(top = ZetaSpacing.Md)) { actions() }
             if (hint != null) {
                 Text(
                     text = hint,

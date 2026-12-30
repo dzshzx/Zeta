@@ -360,7 +360,12 @@ private fun ChatFindHintText(earlierLeft: Int, earlierProblem: String?) {
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
+        modifier =
+            Modifier.padding(
+                start = ZetaSpacing.MdPlus,
+                end = ZetaSpacing.MdPlus,
+                top = ZetaSpacing.XsPlus,
+            ),
     )
 }
 

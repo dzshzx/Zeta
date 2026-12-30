@@ -121,6 +121,15 @@ package com.dzshzx.zeta.ui.newpkg
 	}
 }
 
+func TestMarkdownStyleExemptFromTokenScan(t *testing.T) {
+	if _, ok := packageForRelPath(androidPrefix + "ui/markdown/MarkdownStyle.kt"); ok {
+		t.Fatal("expected MarkdownStyle.kt to be exempt from uidlint token scan")
+	}
+	if pkg, ok := packageForRelPath(androidPrefix + "ui/markdown/MarkdownBlocks.kt"); !ok || pkg != "ui/markdown" {
+		t.Fatalf("expected MarkdownBlocks.kt in ui/markdown, got pkg=%q ok=%v", pkg, ok)
+	}
+}
+
 func TestRepoBudget(t *testing.T) {
 	root := filepath.Clean("../..")
 	vs, err := CheckRepo(root)

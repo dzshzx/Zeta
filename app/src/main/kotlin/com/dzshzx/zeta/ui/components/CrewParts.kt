@@ -130,7 +130,7 @@ internal fun SwarmAvatar(
                     .background(avatarFill(member.kind), CircleShape)
                     .then(
                         if (member.kind == SwarmKind.Review) {
-                            Modifier.border(ZetaStroke.Emphasis, colors.crewInk, CircleShape)
+                            Modifier.border(ZetaStroke.Emphasis.dp, colors.crewInk, CircleShape)
                         } else {
                             Modifier
                         },
@@ -204,7 +204,7 @@ internal fun SwarmMemberName(member: SwarmCrewMember) {
             modifier = Modifier.widthIn(max = 200.dp),
         )
         if (member.identity.isNotEmpty()) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(ZetaSpacing.Sm))
             SmallNote(
                 member.identity,
                 maxLines = 1,

@@ -24,7 +24,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.FileActivity
 import com.dzshzx.zeta.core.FileActivityKind
 import com.dzshzx.zeta.core.FileActivityView
@@ -38,6 +37,8 @@ import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaIconSize
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
@@ -517,15 +518,11 @@ internal fun FileActivityBadge(step: ToolStep, modifier: Modifier = Modifier) {
     val text = fileActivityBadgeText(activity) ?: return
     Text(
         text = text,
-        style =
-            MiuixTheme.textStyles.footnote1.copy(
-                fontSize = 12.sp,
-                fontFeatureSettings = "tnum",
-            ),
+        style = ZetaType.Caption,
         color = rememberWorkInk().muted,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
-        modifier = modifier.padding(start = 8.dp),
+        modifier = modifier.padding(start = ZetaSpacing.Sm),
     )
 }
 
@@ -712,13 +709,13 @@ internal fun FileActivityCard(
             loading -> {
                 SmallNote(
                     Strings.commonReading(),
-                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    Modifier.padding(horizontal = ZetaSpacing.SmPlus, vertical = ZetaSpacing.Sm),
                 )
             }
             preview.totalParsedLines == 0 -> {
                 SmallNote(
                     fileActivityEmptyText(activity.kind),
-                    Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    Modifier.padding(horizontal = ZetaSpacing.SmPlus, vertical = ZetaSpacing.Sm),
                 )
             }
             else -> {
@@ -765,7 +762,7 @@ internal fun FileActivityCard(
         ) {
             SmallNote(
                 Strings.fileActivityTruncatedNote(),
-                Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp),
+                Modifier.padding(horizontal = ZetaSpacing.SmPlus).padding(bottom = ZetaSpacing.Sm),
             )
         }
     }
@@ -783,9 +780,15 @@ internal fun FileActivityHeader(
     val hasPath = path.isNotBlank()
     Row(
         modifier =
-            Modifier.fillMaxWidth().padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth()
+                .padding(
+                    start = ZetaSpacing.SmPlus,
+                    end = ZetaSpacing.XsPlus,
+                    top = ZetaSpacing.Xs,
+                    bottom = ZetaSpacing.Xs,
+                ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
     ) {
         if (hasPath) {
             CopyPathMenu(path = path, modifier = Modifier.weight(1f)) {
@@ -801,11 +804,7 @@ internal fun FileActivityHeader(
                         } else {
                             Modifier
                         },
-                    style =
-                        MiuixTheme.textStyles.footnote2.copy(
-                            fontFamily = MonoFont,
-                            fontSize = 11.sp,
-                        ),
+                    style = ZetaType.Micro.copy(fontFamily = MonoFont),
                     color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
@@ -817,11 +816,7 @@ internal fun FileActivityHeader(
             val summary = if (meta != null) "$kindLabel · $meta" else kindLabel
             Text(
                 text = summary,
-                style =
-                    MiuixTheme.textStyles.footnote2.copy(
-                        fontSize = 11.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
+                style = ZetaType.Micro,
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -854,7 +849,7 @@ internal fun FileActivityHeader(
                 Icon(
                     imageVector = MiuixSymbolIcons.Forward,
                     contentDescription = null,
-                    modifier = Modifier.size(14.dp),
+                    modifier = Modifier.size(ZetaIconSize.Sm),
                     tint = colors.primary,
                 )
             }
@@ -882,7 +877,7 @@ private fun FileActivityPreviewBody(
     val numberStyle = remember(style) { style.copy(fontFeatureSettings = "tnum") }
     val palette = rememberDiffPalette()
     TextSelectionContainer(Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(vertical = ZetaSpacing.Xs)) {
             preview.head.forEach { line ->
                 FileActivityLineRow(
                     kind = kind,
@@ -940,7 +935,10 @@ internal fun FileActivityLineRow(
     when (kind) {
         FileActivityKind.Read -> {
             Row(
-                modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.dp),
+                modifier =
+                    modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ZetaSpacing.SmPlus, vertical = 1.dp),
                 verticalAlignment = Alignment.Top,
             ) {
                 if (numberWidth > 0 && line.lineNumber != null) {
@@ -952,7 +950,7 @@ internal fun FileActivityLineRow(
                             softWrap = false,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(end = 8.dp),
+                            modifier = Modifier.padding(end = ZetaSpacing.Sm),
                         )
                     }
                 }
@@ -973,7 +971,7 @@ internal fun FileActivityLineRow(
                     modifier
                         .fillMaxWidth()
                         .then(rowClick)
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                        .padding(horizontal = ZetaSpacing.SmPlus, vertical = ZetaSpacing.Xxs),
             ) {
                 Text(
                     text = line.primary,
@@ -1004,9 +1002,9 @@ internal fun FileActivityLineRow(
                     modifier
                         .fillMaxWidth()
                         .then(rowClick)
-                        .padding(horizontal = 10.dp, vertical = 2.dp),
+                        .padding(horizontal = ZetaSpacing.SmPlus, vertical = ZetaSpacing.Xxs),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.XsPlus),
             ) {
                 Icon(
                     imageVector =
@@ -1028,7 +1026,10 @@ internal fun FileActivityLineRow(
         }
         FileActivityKind.Stat -> {
             Row(
-                modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 1.5.dp),
+                modifier =
+                    modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = ZetaSpacing.SmPlus, vertical = 1.5.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SelectableText(

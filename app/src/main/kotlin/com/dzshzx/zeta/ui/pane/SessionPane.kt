@@ -46,6 +46,7 @@ import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.StableList
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.TopBarHorizontalPadding
@@ -644,7 +645,7 @@ private fun PaneTopHeader(onCancelDrag: () -> Unit, onNewChat: () -> Unit) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             HostSwitcher(forList = true, elevated = true, onSelected = onCancelDrag)
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(ZetaSpacing.Sm))
         IconActionButton(
             icon = MiuixSymbolIcons.NewMessage,
             contentDescription = Strings.sidebarNewConversation(),

@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.IndicatorPace
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.turn
@@ -71,8 +72,9 @@ fun LoadingPlaceholder(
 ) {
     Row(
         modifier =
-            if (fill) modifier.fillMaxSize() else modifier.fillMaxWidth().padding(vertical = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            if (fill) modifier.fillMaxSize()
+            else modifier.fillMaxWidth().padding(vertical = ZetaSpacing.Xxl),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         LoadingSpinner()
@@ -87,7 +89,7 @@ fun TypingIndicator(modifier: Modifier = Modifier) {
     val dot = MiuixTheme.colorScheme.onBackgroundVariant
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         repeat(3) { index ->
@@ -113,7 +115,7 @@ fun TypingRow(
     val label = contentDescription?.takeIf { it.isNotBlank() && text.isNullOrBlank() }
     Row(
         modifier =
-            Modifier.padding(horizontal = inset, vertical = 10.dp)
+            Modifier.padding(horizontal = inset, vertical = ZetaSpacing.SmPlus)
                 .then(
                     if (label != null || live) {
                         Modifier.semantics(mergeDescendants = true) {
@@ -124,7 +126,7 @@ fun TypingRow(
                         Modifier
                     },
                 ),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         TypingIndicator()

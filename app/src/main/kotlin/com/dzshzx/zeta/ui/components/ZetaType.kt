@@ -8,6 +8,28 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 集中字号与行高角色表：统一整数 sp 与 [EditorialLineHeightStyle]，收敛 0.25/0.5sp 碎片。 */
 object ZetaType {
+    /** 分区与页内强调标题（18sp / 26sp）。 */
+    val Title: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() =
+            MiuixTheme.textStyles.title4.copy(
+                fontSize = 18.sp,
+                lineHeight = 26.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
+            )
+
+    /** 回答正文与展开大段正文（16sp / 24sp）。 */
+    val BodyLarge: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() =
+            MiuixTheme.textStyles.body1.copy(
+                fontSize = 16.sp,
+                lineHeight = 24.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
+            )
+
     /** 聊天主输入、主正文（15sp / 22sp）。 */
     val Body: TextStyle
         @Composable
@@ -16,6 +38,28 @@ object ZetaType {
             MiuixTheme.textStyles.body1.copy(
                 fontSize = 15.sp,
                 lineHeight = 22.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
+            )
+
+    /** 紧凑正文与面板项说明（14sp / 20sp）。 */
+    val BodyMedium: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() =
+            MiuixTheme.textStyles.body2.copy(
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                lineHeightStyle = EditorialLineHeightStyle,
+            )
+
+    /** 标签、筹码与次级小标题（13sp / 18sp）。 */
+    val Label: TextStyle
+        @Composable
+        @ReadOnlyComposable
+        get() =
+            MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
                 lineHeightStyle = EditorialLineHeightStyle,
             )
 

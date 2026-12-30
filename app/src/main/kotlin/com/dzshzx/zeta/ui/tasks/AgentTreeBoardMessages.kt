@@ -23,6 +23,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
@@ -108,8 +109,11 @@ private fun AgentTreeMessageFilterBar(
     onToggleFollow: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = ZetaSpacing.Md)
+                .padding(bottom = ZetaSpacing.SmPlus),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FilterPillRow(nodeFilter, onSelectNode, Modifier.weight(1f)) {
@@ -158,16 +162,21 @@ private fun AgentTreeMessageCard(
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp)
+                .padding(horizontal = ZetaSpacing.Md)
+                .padding(bottom = ZetaSpacing.Md)
                 .cardSurface(cardSurfaceColor())
                 .then(if (accentColor != null) Modifier.boardAccentBar(accentColor) else Modifier)
-                .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp),
+                .padding(
+                    start = ZetaSpacing.Lg,
+                    end = ZetaSpacing.Lg,
+                    top = 13.dp,
+                    bottom = ZetaSpacing.MdPlus,
+                ),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             AgentTreeMessageHeader(msg = msg, accentTone = accentTone)
             if (msg.title.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(ZetaSpacing.XsPlus))
                 Text(
                     text = msg.title,
                     style = boardItemTitleStyle(),
@@ -175,7 +184,7 @@ private fun AgentTreeMessageCard(
                 )
             }
             if (bodyText.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(ZetaSpacing.Sm))
                 TextSelectionContainer(Modifier.fillMaxWidth()) {
                     SelectableText(
                         text = bodyText,
@@ -190,7 +199,7 @@ private fun AgentTreeMessageCard(
                 }
             }
             if (!error.isNullOrBlank()) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(ZetaSpacing.Sm))
                 Text(
                     text = Strings.agentTreeLoadMessageFailed(error),
                     style = MiuixTheme.textStyles.footnote1,
@@ -230,11 +239,11 @@ private fun AgentTreeMessageFooter(
     onCollapse: () -> Unit,
 ) {
     if (!truncated && expanded == null) return
-    Spacer(Modifier.height(10.dp))
+    Spacer(Modifier.height(ZetaSpacing.SmPlus))
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Sm),
     ) {
         if (expanded != null) {
             ActionPill(text = Strings.agentTreeCollapseMessage(), onClick = onCollapse)

@@ -386,7 +386,7 @@ internal fun PaneDrawerLayout(
     }
 }
 
-private val PaneSheetMaxCorner = ZetaCorner.Panel
+private val PaneSheetMaxCorner = ZetaCorner.Panel.dp
 
 private val PaneSheetOpenShape: Shape =
     AbsoluteRoundedCornerShape(

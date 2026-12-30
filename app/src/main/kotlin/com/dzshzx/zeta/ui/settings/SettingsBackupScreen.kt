@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
@@ -40,6 +39,7 @@ import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalPrompts
 import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.LocalSettings
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
 import com.dzshzx.zeta.ui.components.miuix.ConfirmButtonBar
@@ -297,7 +297,7 @@ private fun PlanDetails(plan: ImportPlan) {
     if (plan.changes.isNotEmpty()) {
         DialogSectionTitle(Strings.settingsBackupWillOverwrite(plan.changes.size))
         SheetSectionCard(insideMargin = CardRowPadding) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs)) {
                 for (change in plan.changes) {
                     Text(
                         Strings.settingsBackupChange(change.label, change.from, change.to),
@@ -311,7 +311,7 @@ private fun PlanDetails(plan: ImportPlan) {
     if (plan.skipped.isNotEmpty()) {
         DialogSectionTitle(Strings.settingsBackupSkipping(plan.skipped.size))
         SheetSectionCard(insideMargin = CardRowPadding) {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xs)) {
                 for (item in plan.skipped) {
                     SmallNote(Strings.settingsBackupSkipReason(item.label, item.reason))
                 }

@@ -57,6 +57,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.measureTextLineMetrics
@@ -279,7 +280,7 @@ internal fun BlockMathView(
                 SelectableText(
                     text = text,
                     modifier =
-                        Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        Modifier.padding(horizontal = ZetaSpacing.Sm, vertical = ZetaSpacing.Xs)
                             .then(if ('\n' in text.text) firstLine.modifier else Modifier),
                     inlineContent = inline,
                     softWrap = false,
@@ -310,7 +311,7 @@ private fun MathActionStrip(
     DisableTextSelection {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Md, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onOpenFullScreen != null) {
@@ -392,7 +393,7 @@ private fun MathSource(
             key = block.start,
             style = textStyle,
             scope = scope,
-            modifier = Modifier.padding(vertical = 2.dp),
+            modifier = Modifier.padding(vertical = ZetaSpacing.Xxs),
             softWrap = false,
         )
     }

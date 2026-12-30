@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.isWide
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.LocalPrompts
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -198,7 +199,10 @@ private fun SavedPromptsListDialog(ui: PromptsUi) {
         if (prompts.isEmpty()) {
             DialogSummaryText(Strings.composerPromptsEmpty())
         } else {
-            SheetSectionCard(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+            SheetSectionCard(
+                insideMargin =
+                    PaddingValues(horizontal = ZetaSpacing.Lg, vertical = ZetaSpacing.Xs),
+            ) {
                 prompts.forEachIndexed { index, prompt ->
                     PromptRow(
                         prompt,

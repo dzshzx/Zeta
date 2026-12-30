@@ -37,6 +37,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.disabledOnTonalFill
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.statusColor
@@ -293,15 +294,15 @@ private fun TagLabel(
     style: TextStyle = MiuixTheme.textStyles.footnote2.copy(fontWeight = ZetaFontWeight.Label),
     fill: Color = MiuixTheme.colorScheme.tonalFill,
     ink: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    corner: Dp = ZetaCorner.Micro,
+    corner: ZetaCorner = ZetaCorner.Micro,
     inline: Boolean = false,
 ) {
     Box(
         modifier =
             modifier
                 .heightIn(min = if (inline) 19.dp else TagHeight)
-                .squircleBackground(fill, corner)
-                .padding(horizontal = 6.dp, vertical = if (inline) 0.dp else 2.dp),
+                .squircleBackground(fill, corner.dp)
+                .padding(horizontal = ZetaSpacing.XsPlus, vertical = if (inline) 0.dp else 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -344,10 +345,11 @@ private fun PillFrame(
                 .padding(
                     start = if (hasIcon) 10.dp else 12.dp,
                     end = if (hasTrailing) 8.dp else 12.dp,
-                    top = 4.dp,
-                    bottom = 4.dp,
+                    top = ZetaSpacing.Xs,
+                    bottom = ZetaSpacing.Xs,
                 ),
-        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+        horizontalArrangement =
+            Arrangement.spacedBy(ZetaSpacing.XsPlus, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.DisableTextSelection
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.copyText
@@ -67,7 +68,7 @@ private val MaxColumn = 260.dp
 private val CellPaddingX = 12.dp
 private val CellPaddingY = 9.dp
 private val TableCorner = ZetaCorner.Nested
-private val Hairline = ZetaStroke.Hairline
+private val Hairline = ZetaStroke.Hairline.dp
 
 private val CellMathWidth = MaxColumn - CellPaddingX * 2
 
@@ -313,7 +314,7 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
                     available = available,
                     grid = grid,
                     modifier =
-                        Modifier.squircleBorder(Hairline, hairline, TableCorner)
+                        Modifier.squircleBorder(Hairline, hairline, TableCorner.dp)
                             .clip(rememberSquircleShape(TableCorner))
                             .drawBehind { drawGrid(grid, header, hairline) },
                 ) {
@@ -337,7 +338,10 @@ internal fun TableView(table: MarkdownTable, scope: MarkdownScope, modifier: Mod
                 onOpenFullScreen = openFullScreen?.let { open -> { open(table) } },
             )
         }
-        ContentFoldToggle(fold, contentPadding = PaddingValues(top = 6.dp, bottom = 2.dp))
+        ContentFoldToggle(
+            fold,
+            contentPadding = PaddingValues(top = ZetaSpacing.XsPlus, bottom = ZetaSpacing.Xxs),
+        )
     }
 }
 
@@ -353,7 +357,7 @@ private fun TableActionStrip(
     DisableTextSelection {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(ZetaSpacing.Md, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onOpenFullScreen != null) {
@@ -399,7 +403,7 @@ internal fun CompactInlineAction(
         modifier =
             Modifier.heightIn(min = 28.dp)
                 .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 4.dp, vertical = 2.dp),
+                .padding(horizontal = ZetaSpacing.Xs, vertical = ZetaSpacing.Xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -408,7 +412,7 @@ internal fun CompactInlineAction(
             modifier = Modifier.size(13.dp),
             tint = tint,
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(ZetaSpacing.Xs))
         Text(
             text = label,
             style = ZetaType.Caption,

@@ -271,7 +271,7 @@ internal fun BrowserScreen(
                                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                             )
                             .padding(horizontal = ZetaSpacing.Lg)
-                            .padding(bottom = 10.dp),
+                            .padding(bottom = ZetaSpacing.SmPlus),
                 )
             }
             ConfirmDialog(
@@ -356,7 +356,7 @@ internal fun BrowserTopBar(
                             Modifier.heightIn(min = AddressHeight)
                                 .clip(CircleShape)
                                 .clickable(role = Role.Button, onClick = onCancelEdit)
-                                .padding(horizontal = 10.dp),
+                                .padding(horizontal = ZetaSpacing.SmPlus),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -604,7 +604,7 @@ private fun StatusPill(
             modifier
                 .fillMaxWidth()
                 .solidFloatSurface()
-                .padding(start = ZetaSpacing.Lg, end = 6.dp)
+                .padding(start = ZetaSpacing.Lg, end = ZetaSpacing.XsPlus)
                 .heightIn(min = ZetaControlSize.Touch),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -669,7 +669,7 @@ internal fun BrowserStepButton() {
         icon = MiuixSymbolIcons.Forward,
         contentDescription = Strings.browserViewInBrowser(),
         size = IconButtonSize.Small,
-        modifier = Modifier.padding(start = 6.dp),
+        modifier = Modifier.padding(start = ZetaSpacing.XsPlus),
         tint = MiuixTheme.colorScheme.primary,
     ) {
         BrowserActivity.open(context)

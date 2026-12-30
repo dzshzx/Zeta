@@ -79,22 +79,26 @@ import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-object ZetaCorner {
-    val Micro = 4.dp
-    val Compact = 6.dp
-    val Control = 8.dp
-    val Nested = 12.dp
-    val Card = 16.dp
-    val Surface = 20.dp
-    val Menu = 22.dp
-    val Panel = 24.dp
-    val Sheet = 32.dp
+/** 全仓圆角九档阶梯（私有构造值类，编译期拒绝任意裸 Dp）。 */
+@JvmInline
+value class ZetaCorner private constructor(val dp: Dp) {
+    companion object {
+        val Micro = ZetaCorner(4.dp)
+        val Compact = ZetaCorner(6.dp)
+        val Control = ZetaCorner(8.dp)
+        val Nested = ZetaCorner(12.dp)
+        val Card = ZetaCorner(16.dp)
+        val Surface = ZetaCorner(20.dp)
+        val Menu = ZetaCorner(22.dp)
+        val Panel = ZetaCorner(24.dp)
+        val Sheet = ZetaCorner(32.dp)
+    }
 }
 
 /** HyperOS 4.0 轻量半透明陶瓷表面样式表（94%–98% 校准透光 + 定向高光描边 + 轻柔环境影；零实时模糊采样）。 */
 object SolidSurface {
-    val StrokeWidth: Dp = ZetaStroke.Hairline
-    val RimWidth: Dp = ZetaStroke.Rim
+    val StrokeWidth: ZetaStroke = ZetaStroke.Hairline
+    val RimWidth: ZetaStroke = ZetaStroke.Rim
 
     @Composable
     fun specularRimBrush(): Brush {
@@ -161,16 +165,16 @@ fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
 
 private val CardShadowShape: Shape = RoundedCornerShape(CardDefaults.CornerRadius)
 private val CardSquircleShape: Shape = SquircleOutlineShape(CardDefaults.CornerRadius)
-internal val FloatingCapsuleShadow: Dp = ZetaElevation.Capsule
-private val FloatingPanelShadow: Dp = ZetaElevation.Panel
+internal val FloatingCapsuleShadow: ZetaElevation = ZetaElevation.Capsule
+private val FloatingPanelShadow: ZetaElevation = ZetaElevation.Panel
 
 @Composable
-internal fun Modifier.floatingShadow(shape: Shape, elevation: Dp): Modifier {
-    if (elevation <= 0.dp) return this
+internal fun Modifier.floatingShadow(shape: Shape, elevation: ZetaElevation): Modifier {
+    if (elevation.dp <= 0.dp) return this
     val dark = MiuixTheme.colorScheme.isDark
     if (dark) return this
     return shadow(
-        elevation = elevation,
+        elevation = elevation.dp,
         shape = shape,
         clip = false,
         ambientColor = Color.Black.copy(alpha = 0.12f),
@@ -179,12 +183,12 @@ internal fun Modifier.floatingShadow(shape: Shape, elevation: Dp): Modifier {
 }
 
 @Composable
-private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
-    if (elevation <= 0.dp) return this
+private fun Modifier.surfaceShadow(shape: Shape, elevation: ZetaElevation): Modifier {
+    if (elevation.dp <= 0.dp) return this
     val dark = MiuixTheme.colorScheme.isDark
     if (dark) return this
     return shadow(
-        elevation = elevation,
+        elevation = elevation.dp,
         shape = shape,
         ambientColor = Color.Black.copy(alpha = 0.16f),
         spotColor = Color.Black.copy(alpha = 0.22f),
@@ -192,7 +196,10 @@ private fun Modifier.surfaceShadow(shape: Shape, elevation: Dp): Modifier {
 }
 
 @Composable
-fun Modifier.cardSurface(color: Color = cardSurfaceColor(), elevation: Dp = 0.dp): Modifier {
+fun Modifier.cardSurface(
+    color: Color = cardSurfaceColor(),
+    elevation: ZetaElevation = ZetaElevation.None,
+): Modifier {
     val shape = if (LocalSquircleEnabled.current) CardSquircleShape else CardShadowShape
     return surfaceShadow(CardShadowShape, elevation).clip(shape).background(color)
 }
@@ -204,7 +211,7 @@ fun ZetaCard(
     color: Color = cardSurfaceColor(),
     contentColor: Color = MiuixTheme.colorScheme.onSurfaceContainer,
     insideMargin: PaddingValues = CardDefaults.InsideMargin,
-    elevation: Dp = 0.dp,
+    elevation: ZetaElevation = ZetaElevation.None,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
@@ -213,7 +220,7 @@ fun ZetaCard(
         if (onClick != null) {
             Modifier.clickable(
                 interactionSource = remember { MutableInteractionSource() },
-                indication = rememberSquircleIndication(CardDefaults.CornerRadius),
+                indication = rememberSquircleIndication(ZetaCorner.Card),
                 enabled = enabled,
                 role = Role.Button,
                 onClick = onClick,
@@ -244,23 +251,27 @@ private fun nestedBlockColor(): Color =
     MiuixTheme.colorScheme.let { it.onBackground.copy(alpha = ZetaAlpha.subtle(it.isDark)) }
 
 @Composable
-fun Modifier.nestedBlock(): Modifier = squircleBackground(nestedBlockColor(), ZetaCorner.Nested)
+fun Modifier.nestedBlock(): Modifier = squircleBackground(nestedBlockColor(), ZetaCorner.Nested.dp)
 
 @Composable
 fun Modifier.pageBlock(outlined: Boolean = false): Modifier =
     if (outlined) {
-        squircleBackground(baseSurfaceColor(), ZetaCorner.Nested)
-            .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), ZetaCorner.Nested)
+        squircleBackground(baseSurfaceColor(), ZetaCorner.Nested.dp)
+            .squircleBorder(
+                SolidSurface.StrokeWidth.dp,
+                SolidSurface.strokeColor(),
+                ZetaCorner.Nested.dp,
+            )
     } else {
-        squircleBackground(cardSurfaceColor(), ZetaCorner.Nested)
+        squircleBackground(cardSurfaceColor(), ZetaCorner.Nested.dp)
     }
 
 @Composable
-fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier =
+fun Modifier.floatSurface(shape: Shape, elevation: ZetaElevation = ZetaElevation.None): Modifier =
     surfaceShadow(shape, elevation)
         .clip(shape)
         .background(floatSurfaceColor())
-        .border(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), shape)
+        .border(SolidSurface.StrokeWidth.dp, SolidSurface.strokeColor(), shape)
 
 /** 四角独立半径的 G2 连续超椭圆 [Shape]（支持 RTL 翻转）。 */
 internal class SquircleOutlineShape(
@@ -313,32 +324,32 @@ internal class SquircleOutlineShape(
     }
 }
 
-private val SheetSquircleShape: Shape = SquircleOutlineShape(ZetaCorner.Sheet)
+private val SheetSquircleShape: Shape = SquircleOutlineShape(ZetaCorner.Sheet.dp)
 
 @Composable
-internal fun rememberSquircleShape(cornerRadius: Dp): Shape {
+internal fun rememberSquircleShape(cornerRadius: ZetaCorner): Shape {
     if (!LocalSquircleEnabled.current) {
         return if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
-        else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+        else remember(cornerRadius) { RoundedCornerShape(cornerRadius.dp) }
     }
     return if (cornerRadius == ZetaCorner.Sheet) SheetSquircleShape
-    else remember(cornerRadius) { SquircleOutlineShape(cornerRadius) }
+    else remember(cornerRadius) { SquircleOutlineShape(cornerRadius.dp) }
 }
 
 /** 零离屏、零 CPU 位图的超椭圆渐变描边（替代会走 `ImageBitmap` 的 `Modifier.border(..., Outline.Generic)`）。 */
 @Composable
 internal fun Modifier.squircleGradientBorder(
-    width: Dp,
+    width: ZetaStroke,
     brush: Brush,
-    cornerRadius: Dp,
+    cornerRadius: ZetaCorner,
 ): Modifier {
     val squircle = LocalSquircleEnabled.current
     return drawWithCache {
-        val strokePx = width.toPx()
+        val strokePx = width.dp.toPx()
         val inset = strokePx / 2f
         val innerW = (size.width - strokePx).coerceAtLeast(0f)
         val innerH = (size.height - strokePx).coerceAtLeast(0f)
-        val radiusPx = (cornerRadius.toPx() - inset).coerceAtLeast(0f)
+        val radiusPx = (cornerRadius.dp.toPx() - inset).coerceAtLeast(0f)
         val stroke = Stroke(width = strokePx)
         val path =
             if (squircle) {
@@ -478,12 +489,12 @@ internal class SquircleIndicationNode(
 }
 
 @Composable
-internal fun rememberSquircleIndication(cornerRadius: Dp): IndicationNodeFactory {
+internal fun rememberSquircleIndication(cornerRadius: ZetaCorner): IndicationNodeFactory {
     val color = MiuixTheme.colorScheme.onBackground
     val dark = MiuixTheme.colorScheme.isDark
     return remember(cornerRadius, color, dark) {
         SquircleIndication(
-            cornerRadius = cornerRadius,
+            cornerRadius = cornerRadius.dp,
             color = color,
             pressAlpha = if (dark) 0.141f else 0.078f,
             hoverAlpha = if (dark) 0.06f else 0.08f,
@@ -494,7 +505,7 @@ internal fun rememberSquircleIndication(cornerRadius: Dp): IndicationNodeFactory
 
 @Composable
 fun Modifier.solidPanelSurface(
-    cornerRadius: Dp,
+    cornerRadius: ZetaCorner,
     fill: Color = SolidSurface.panelFill(),
     strokeColor: Color = Color.Unspecified,
 ): Modifier {
@@ -508,7 +519,7 @@ fun Modifier.solidPanelSurface(
                 cornerRadius,
             )
         } else {
-            Modifier.squircleBorder(SolidSurface.StrokeWidth, strokeColor, cornerRadius)
+            Modifier.squircleBorder(SolidSurface.StrokeWidth.dp, strokeColor, cornerRadius.dp)
         }
     return clip(panelShape).background(fill).then(strokeMod)
 }
@@ -531,20 +542,20 @@ fun Modifier.solidCapsule(
         floatingShadow(CircleShape, FloatingCapsuleShadow)
             .clip(CircleShape)
             .then(bg)
-            .border(SolidSurface.RimWidth, SolidSurface.specularRimBrush(), CircleShape)
+            .border(SolidSurface.RimWidth.dp, SolidSurface.specularRimBrush(), CircleShape)
     }
 
-val ChatPanelShape: Shape = RoundedCornerShape(ZetaCorner.Sheet)
+val ChatPanelShape: Shape = RoundedCornerShape(ZetaCorner.Sheet.dp)
 val ChatPanelContentPadding = PaddingValues(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Md)
 
 @Composable
 internal fun Modifier.floatingSquircleSurface(
     fill: Color,
-    cornerRadius: Dp,
-    elevation: Dp,
+    cornerRadius: ZetaCorner,
+    elevation: ZetaElevation,
     shadowShape: Shape =
         if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
-        else remember(cornerRadius) { RoundedCornerShape(cornerRadius) },
+        else remember(cornerRadius) { RoundedCornerShape(cornerRadius.dp) },
 ): Modifier {
     val rimShape = rememberSquircleShape(cornerRadius)
     return floatingShadow(shadowShape, elevation)
@@ -558,16 +569,20 @@ internal fun Modifier.floatingSquircleSurface(
 }
 
 @Composable
-fun Modifier.solidFloatSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier {
+fun Modifier.solidFloatSurface(cornerRadius: ZetaCorner = ZetaCorner.Sheet): Modifier {
     val squircleShape = rememberSquircleShape(cornerRadius)
     if (LocalInPanelSurface.current) {
         return clip(squircleShape)
             .background(floatSurfaceColor())
-            .squircleBorder(SolidSurface.StrokeWidth, SolidSurface.strokeColor(), cornerRadius)
+            .squircleBorder(
+                SolidSurface.StrokeWidth.dp,
+                SolidSurface.strokeColor(),
+                cornerRadius.dp,
+            )
     }
     val shadowShape =
         if (cornerRadius == ZetaCorner.Sheet) ChatPanelShape
-        else remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
+        else remember(cornerRadius) { RoundedCornerShape(cornerRadius.dp) }
     return floatingShadow(shadowShape, FloatingPanelShadow)
         .clip(squircleShape)
         .background(SolidSurface.floatSheenBrush())
@@ -579,7 +594,7 @@ fun Modifier.solidFloatSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier {
 }
 
 @Composable
-fun Modifier.chatPanelSurface(cornerRadius: Dp = ZetaCorner.Sheet): Modifier =
+fun Modifier.chatPanelSurface(cornerRadius: ZetaCorner = ZetaCorner.Sheet): Modifier =
     solidFloatSurface(cornerRadius)
 
 /** 侧边抽屉统一采用页面主基底（深色回归 True OLED #000000 纯黑，选中行/卡用 #242424 拉开层次）。 */
