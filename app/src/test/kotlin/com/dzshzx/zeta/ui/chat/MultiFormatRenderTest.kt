@@ -684,10 +684,7 @@ class MultiFormatRenderTest : ComposeUiTest() {
                 }
             }
         }
-        awaitNodes(hasText("fun alpha() = 1"))
-        advanceUi(400)
-
-        val lightSpans =
+        fun currentSpans() =
             compose
                 .onNodeWithText("fun alpha() = 1")
                 .fetchSemanticsNode()
@@ -696,37 +693,24 @@ class MultiFormatRenderTest : ComposeUiTest() {
                 ?.single()
                 ?.spanStyles
                 .orEmpty()
-        assertTrue(lightSpans.any { it.item.color == lightKeywordColor })
+
+        awaitNodes(hasText("fun alpha() = 1"))
+        awaitUi {
+            val expected = lightKeywordColor ?: return@awaitUi false
+            currentSpans().any { it.item.color == expected }
+        }
 
         darkState.value = true
-        advanceUi(400)
-        val darkSpans =
-            compose
-                .onNodeWithText("fun alpha() = 1")
-                .fetchSemanticsNode()
-                .config
-                .getOrNull(SemanticsProperties.Text)
-                ?.single()
-                ?.spanStyles
-                .orEmpty()
-        assertTrue(darkSpans.any { it.item.color == darkKeywordColor })
-        if (lightKeywordColor != darkKeywordColor) {
-            assertTrue(darkSpans.none { it.item.color == lightKeywordColor })
+        awaitUi {
+            val expected = darkKeywordColor ?: return@awaitUi false
+            val spans = currentSpans()
+            spans.any { it.item.color == expected } &&
+                (lightKeywordColor == expected || spans.none { it.item.color == lightKeywordColor })
         }
 
         // 切换到纯文本语言提示后应立即回退为无高亮纯文本
         langState.value = "plain.unknown"
-        advanceUi(400)
-        val plainSpans =
-            compose
-                .onNodeWithText("fun alpha() = 1")
-                .fetchSemanticsNode()
-                .config
-                .getOrNull(SemanticsProperties.Text)
-                ?.single()
-                ?.spanStyles
-                .orEmpty()
-        assertTrue(plainSpans.isEmpty())
+        awaitUi { currentSpans().isEmpty() }
     }
 
     @Test
