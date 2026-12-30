@@ -33,7 +33,7 @@ type PhoneHooks struct {
 	TaskOutput func(convKey string) (string, bool)
 }
 
-func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *sysops.SettingsStore, phone PhoneHooks) *Conversations {
+func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *sysops.SettingsStore, phone PhoneHooks, readState conv.ReadStateHooks) *Conversations {
 	h := &Conversations{clients: map[int]*core.Client{}}
 	windows, err := ctxusage.LoadWindows(e.Home + "/.config/" + e.Name + "/context-windows.json")
 	if err != nil {
@@ -150,6 +150,7 @@ func NewConversations(e *harness.Env, quota *acctrpc.QuotaWatch, coreSettings *s
 			}
 			return sessionproto.DefaultCoreSettings(e.DetectDefaultHarness())
 		},
+		ReadState: readState,
 		Harnesses: tools,
 	}, h.send)
 	if coreSettings != nil {

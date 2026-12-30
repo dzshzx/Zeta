@@ -149,6 +149,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"agent_control":      raw(c.agentControlMode()),
 		"busy":               raw(c.busy),
 		"turn_started_at":    raw(turnStartedAt(c.busy, c.turnStartedAt)),
+		"turn_end":           raw(c.turnEnd),
 		"status":             raw(statusText(c.status)),
 		"status_code":        raw(c.status.Key),
 		"status_args":        raw(c.status.Args),

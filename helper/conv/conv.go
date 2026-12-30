@@ -278,6 +278,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		delegatedWaitingDrain:  spec.delegatedWaitingDrain,
 		leaseCount:             spec.leaseCount,
 		mgr:                    spec.mgr,
+		turnEnd:                deps.readStateTurnEnd(spec.Session),
 		stateRefs:              stateRefs, isFenceStale: spec.isFenceStale,
 	}
 	c.usage = c.newUsageTracker()

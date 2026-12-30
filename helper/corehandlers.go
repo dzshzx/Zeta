@@ -22,6 +22,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/internal/peerhub"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
+	"github.com/dzshzx/Zeta/helper/internal/readstate"
 	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/internal/sysops"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -47,6 +48,7 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 	harness.WatchLogins(e, logins.Saved, quota.ChangedFor)
 
 	coreSettings := sysops.NewSettingsStore(e.Settings, e.Idle, e.DetectDefaultHarness)
+	readState := readstate.New(e.ReadState)
 	translateSvc := newThinkingTranslateService(coreSettings)
 	translateHandler := newThinkingTranslateHandler(coreSettings, translateSvc, nil)
 	fastGUISvc := newFastGUIService(coreSettings)
@@ -85,16 +87,28 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 		Cancel:     phone.OnCancel,
 		Supplement: phone.OnUserSupplement,
 		TaskOutput: phone.TaskOutput,
+	}, conv.ReadStateHooks{
+		Get:              readState.Get,
+		RecordTurnFinish: readState.RecordTurnFinish,
 	})
 	m.Handle("conv.", convs)
 	m.Handle("phone.", phone)
+	m.Handle("readstate.", readState)
 	m.HandleAsync("peer.", newPeerHub(e, convs.Manager))
 
 	sessWatch := sessions.NewSessionsHandler(e, watch)
 	m.Handle("sessions.watch", sessWatch)
 	m.Handle("sessions.unwatch", sessWatch)
 	m.Handle("sessions.search", sessions.NewSessionSearches(e))
-	m.HandleAsync("sessions.", sessions.SessionOps{Env: e, Convs: convs.Manager, Lists: sessWatch})
+	m.HandleAsync("sessions.", sessions.SessionOps{
+		Env:   e,
+		Convs: convs.Manager,
+		Lists: sessWatch,
+		ReadState: sessions.ReadStateHooks{
+			MarkArchived: readState.MarkArchived,
+			Forget:       readState.Forget,
+		},
+	})
 	m.HandleAsync("sessions.end_elsewhere", sessions.EndElsewhereHandler{Env: e})
 
 	coreSettings.OnChange(func(prev, next sessionproto.CoreSettings) {

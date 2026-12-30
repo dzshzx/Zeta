@@ -241,7 +241,7 @@ func TestSettingsStoreHotToggleClearsActiveConversationSuggestion(t *testing.T) 
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	e.TmpDir = t.TempDir()
 	store := sysops.NewSettingsStore(filepath.Join(e.Home, ".config", e.Name, "settings.json"), "", nil)
-	convs := NewConversations(e, nil, store, PhoneHooks{})
+	convs := NewConversations(e, nil, store, PhoneHooks{}, conv.ReadStateHooks{})
 	t.Cleanup(convs.Release)
 	settingsH := NewSettingsHandler(store)
 

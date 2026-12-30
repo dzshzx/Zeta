@@ -17,11 +17,18 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
+// ReadStateHooks 把归档与删除会话同步到主机权威的 read_state.json 存储，避免 sessions 反向依赖 internal/readstate。
+type ReadStateHooks struct {
+	MarkArchived func(session string)
+	Forget       func(session string)
+}
+
 // SessionOps 做 sessions.search 以外的会话操作（sessions.rename/archive/pin/order/delete/end/export/handoff/lookup/image）。
 type SessionOps struct {
-	Env   *harness.Env
-	Convs *conv.Manager
-	Lists *SessionsHandler
+	Env       *harness.Env
+	Convs     *conv.Manager
+	Lists     *SessionsHandler
+	ReadState ReadStateHooks
 }
 
 type sessionParams struct {
@@ -260,6 +267,9 @@ func (h SessionOps) archive(q sessionParams) (any, error) {
 	if err := ArchiveSessions(h.Env, []string{q.Session}, q.Archived); err != nil {
 		return nil, err
 	}
+	if q.Archived && h.ReadState.MarkArchived != nil {
+		h.ReadState.MarkArchived(q.Session)
+	}
 	return fsutil.Obj{"archived": q.Archived}, nil
 }
 
@@ -314,6 +324,9 @@ func (h SessionOps) deleteSession(q sessionParams) (any, error) {
 	}
 	h.Env.ForgetSession(q.Session)
 	h.Convs.ForgetSessionEffort(q.Session)
+	if h.ReadState.Forget != nil {
+		h.ReadState.Forget(q.Session)
+	}
 	return fsutil.Obj{"deleted": deleted}, nil
 }
 

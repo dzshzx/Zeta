@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-var methodName = regexp.MustCompile(`^(conv|sessions|accounts|quota|system|storage|files|images|config|diag|phone)\.[A-Za-z_.]+$`)
+var methodName = regexp.MustCompile(`^(conv|sessions|accounts|quota|system|storage|files|images|config|diag|phone|readstate)\.[A-Za-z_.]+$`)
 
 // serverMethods 只扫 helper/corehandlers.go 挂载的 6 个 RPC 路由域（非测试源码），
 // 且仅提取分发位置（switch case、方法表 map 键、Handle/HandleAsync 首参及 == 比较）里的核心方法字面量，
@@ -29,6 +29,7 @@ func serverMethods(t *testing.T) map[string]bool {
 		"../internal/acctrpc",
 		"../internal/configrpc",
 		"../internal/phonehub",
+		"../internal/readstate",
 	}
 	out := map[string]bool{}
 	addLit := func(expr ast.Expr) {

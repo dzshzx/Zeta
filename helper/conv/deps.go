@@ -12,14 +12,21 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
+// ReadStateHooks 把回合结束水位与历史已读水位接到主机级 read_state.json 存储，避免 conv 反向依赖 internal/readstate。
+type ReadStateHooks struct {
+	Get              func(session string) sessionproto.ReadStateEntry
+	RecordTurnFinish func(session string, nowMs int64, outcome, preview string) (sessionproto.ReadStateEntry, bool)
+}
+
 // Deps 是对话用到的外部部件：收拢为托管进程运行时（Host）、会话存储（Store）、会话协调（Coord）、
 // 轮询配置（Poll）、各工具在这台主机上的部件（Harnesses）与时钟（Now）。
 // 核心进程里接上真的，测试里按需只填关心的端口字段；未填的回调按无操作兜底。
 type Deps struct {
-	Host  HostRuntime
-	Store SessionStore
-	Coord SessionCoord
-	Poll  PollConfig
+	Host      HostRuntime
+	Store     SessionStore
+	Coord     SessionCoord
+	Poll      PollConfig
+	ReadState ReadStateHooks
 	// Settings 读取当前主机核心设置（默认 CLI、自动标题、默认目录、闲置超时）；为 nil 时按默认值。
 	Settings  func() sessionproto.CoreSettings
 	Harnesses map[string]*Harness
@@ -214,6 +221,13 @@ func (d Deps) coreSettings() sessionproto.CoreSettings {
 		return d.Settings()
 	}
 	return sessionproto.DefaultCoreSettings("")
+}
+
+func (d Deps) readStateTurnEnd(session string) int64 {
+	if session == "" || d.ReadState.Get == nil {
+		return 0
+	}
+	return d.ReadState.Get(session).TurnEnd
 }
 
 func (s SessionStore) sessionFile(session string) string {

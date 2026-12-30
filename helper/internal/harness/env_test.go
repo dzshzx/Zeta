@@ -57,6 +57,7 @@ func TestNewEnvAtRootHome(t *testing.T) {
 		{"pinned", e.Pinned, "/.config/zeta/pinned"},
 		{"order", e.Order, "/.config/zeta/order"},
 		{"settings", e.Settings, "/.config/zeta/settings.json"},
+		{"read_state", e.ReadState, "/.config/zeta/read_state.json"},
 		{"idle", e.Idle, "/.config/zeta/idle-minutes"},
 	} {
 		if tc.got != tc.want {

@@ -376,6 +376,9 @@ func (c *Conversation) handleConversationReset(p *process, b bridgeproto.Convers
 	for _, it := range c.r.Items {
 		it.ForkAnchor = ""
 	}
+	c.turnEnd = 0
+	c.turnOutcome = ""
+	c.turnPreview = ""
 	c.setSession(newSession)
 	if len(c.delegatedPrompts) > 0 {
 		c.delegatedPrompts = nil
@@ -908,6 +911,7 @@ type turnMsg struct {
 	Phase      string `json:"phase"`
 	Outcome    string `json:"outcome,omitempty"`
 	StopReason string `json:"stop_reason,omitempty"`
+	TurnEnd    int64  `json:"turn_end,omitempty"`
 	// Text 是结局那一句的源语言；Code 是它的种类码，客户端按自己的语言出字
 	Text string `json:"text,omitempty"`
 	Code string `json:"code,omitempty"`
@@ -1007,9 +1011,18 @@ func (c *Conversation) turnFinished(outcome string) {
 	c.flushNextSuggestStreams(c.deps.now())
 	c.settleNextSuggestion(outcome)
 	c.syncRichItems()
-	c.turnEnd = c.deps.now()
+	now := c.deps.now()
 	c.turnOutcome = outcome
 	c.turnPreview = turnPreviewOf(c.r.Items, outcome, c.cwd, c.deps.Store.Home)
+	if c.session != "" && c.delegatedTaskID == "" && outcome != outcomeStopped && c.deps.ReadState.RecordTurnFinish != nil {
+		if entry, ok := c.deps.ReadState.RecordTurnFinish(c.session, now, outcome, c.turnPreview); ok {
+			c.turnEnd = entry.TurnEnd
+		} else {
+			c.turnEnd = max(c.turnEnd, now)
+		}
+	} else {
+		c.turnEnd = max(c.turnEnd, now)
+	}
 	var answer string
 	if c.hasSilentHolder() {
 		answer = turnAnswerOf(c.r.Items, outcome)
@@ -1024,6 +1037,7 @@ func (c *Conversation) turnFinished(outcome string) {
 			Phase:      "finished",
 			Outcome:    outcome,
 			StopReason: c.lastStopReason,
+			TurnEnd:    c.turnEnd,
 			Text:       said.String(),
 			Code:       said.Key,
 			Preview:    c.turnPreview,
@@ -1134,6 +1148,9 @@ func (c *Conversation) setSession(id string) {
 	}
 	before := c.session
 	c.session = id
+	if (before != "" && before != id) || c.turnEnd == 0 {
+		c.turnEnd = c.deps.readStateTurnEnd(id)
+	}
 	if before != "" {
 		c.allowPeerAlways = false
 		if err := c.deps.Store.PeerLedger.ClearAlwaysDeliver(before); err != nil {

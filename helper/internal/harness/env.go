@@ -54,18 +54,19 @@ type EndedResult struct {
 
 // Env 是各命令和核心服务要用的主机路径与运行时依赖。
 type Env struct {
-	Home     string // 家目录，去掉末尾的斜杠（可能是空串，表示根目录）
-	Name     string // Zeta 自己的目录名（zeta 或 zeta-dev）
-	Agy      string // ~/.gemini/antigravity-cli
-	Hosts    string // ~/.cache/<name>/hosts
-	Uploads  string // ~/.cache/<name>/files
-	Archive  string // ~/.config/<name>/archived
-	Pinned   string // ~/.config/<name>/pinned
-	Order    string // ~/.config/<name>/order
-	Settings string // ~/.config/<name>/settings.json
-	Idle     string // ~/.config/<name>/idle-minutes（旧版单文件，首次读取时迁移进 Settings）
-	AptRoot  string // /var/cache/apt
-	TmpDir   string // /tmp
+	Home      string // 家目录，去掉末尾的斜杠（可能是空串，表示根目录）
+	Name      string // Zeta 自己的目录名（zeta 或 zeta-dev）
+	Agy       string // ~/.gemini/antigravity-cli
+	Hosts     string // ~/.cache/<name>/hosts
+	Uploads   string // ~/.cache/<name>/files
+	Archive   string // ~/.config/<name>/archived
+	Pinned    string // ~/.config/<name>/pinned
+	Order     string // ~/.config/<name>/order
+	Settings  string // ~/.config/<name>/settings.json
+	ReadState string // ~/.config/<name>/read_state.json
+	Idle      string // ~/.config/<name>/idle-minutes（旧版单文件，首次读取时迁移进 Settings）
+	AptRoot   string // /var/cache/apt
+	TmpDir    string // /tmp
 
 	SearchTime  time.Duration
 	SearchLimit int
@@ -159,18 +160,19 @@ func NewEnv() *Env {
 func NewEnvAt(home, name string) *Env {
 	home = strings.TrimRight(home, "/")
 	return &Env{
-		Home:     home,
-		Name:     name,
-		Agy:      agystore.Dir(home),
-		Hosts:    home + "/.cache/" + name + "/hosts",
-		Uploads:  home + "/.cache/" + name + "/files",
-		Archive:  home + "/.config/" + name + "/archived",
-		Pinned:   home + "/.config/" + name + "/pinned",
-		Order:    home + "/.config/" + name + "/order",
-		Settings: home + "/.config/" + name + "/settings.json",
-		Idle:     home + "/.config/" + name + "/idle-minutes",
-		AptRoot:  "/var/cache/apt",
-		TmpDir:   "/tmp",
+		Home:      home,
+		Name:      name,
+		Agy:       agystore.Dir(home),
+		Hosts:     home + "/.cache/" + name + "/hosts",
+		Uploads:   home + "/.cache/" + name + "/files",
+		Archive:   home + "/.config/" + name + "/archived",
+		Pinned:    home + "/.config/" + name + "/pinned",
+		Order:     home + "/.config/" + name + "/order",
+		Settings:  home + "/.config/" + name + "/settings.json",
+		ReadState: home + "/.config/" + name + "/read_state.json",
+		Idle:      home + "/.config/" + name + "/idle-minutes",
+		AptRoot:   "/var/cache/apt",
+		TmpDir:    "/tmp",
 
 		SearchTime:  DefaultSearchTime,
 		SearchLimit: DefaultSearchLimit,

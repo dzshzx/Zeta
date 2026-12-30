@@ -118,7 +118,7 @@ func TestReadSubagentAndDeleteSessionIsolateAndReleaseCodexCaches(t *testing.T) 
 	}
 
 	// 通过 sessions.delete 删除 e1 的父会话：必须释放 e1 的所有子线程增量与 .zst 缓存，且不影响 e2
-	convs1 := NewConversations(e1, nil, nil, PhoneHooks{})
+	convs1 := NewConversations(e1, nil, nil, PhoneHooks{}, conv.ReadStateHooks{})
 	t.Cleanup(convs1.Release)
 	ops := SessionOps{
 		Env:   e1,
