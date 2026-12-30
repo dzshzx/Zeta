@@ -673,3 +673,113 @@ func TestSidebarUnarchiveAndNewChatUnfoldTarget(t *testing.T) {
 		requireOrderInViewport(t, f.fixture, locales.SidebarProjects(), "beta", "beta 新对话")
 	})
 }
+
+func TestSidebarEmptyGroupClearsStaleFoldedState(t *testing.T) {
+	t.Run("remote_push_after_empty", func(t *testing.T) {
+		f := newChatFixture(t)
+		f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+			{ID: "p1", Title: "置顶旧", Cwd: "/srv/work", Harness: "agy", Pinned: true, Updated: at(14)},
+			{ID: "c1", Title: "普通对话", Cwd: "/srv/work", Harness: "agy", Updated: at(13)},
+		}})
+		tester.Refresh(f.tt)
+		f.tt.Frame()
+
+		f.click(t, locales.SidebarGroupPinned())
+		f.tt.Frame()
+		f.notSee(t, "置顶旧")
+
+		f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
+			{ID: "p1", Title: "置顶旧", Cwd: "/srv/work", Harness: "agy", Pinned: false, Updated: at(14)},
+		}})
+		tester.Refresh(f.tt)
+		f.tt.Frame()
+		if _, ok := f.tt.AccessByRole(ui.RoleButton, locales.SidebarGroupPinned()); ok {
+			t.Fatalf("远端取消唯一置顶后仍显示「%s」分组标题", locales.SidebarGroupPinned())
+		}
+
+		f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
+			{ID: "p2", Title: "远端新置顶", Cwd: "/srv/work", Harness: "agy", Pinned: true, Updated: at(15)},
+		}})
+		tester.Refresh(f.tt)
+		f.tt.Frame()
+
+		if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.SidebarGroupPinned()); !ok || !btn.Expanded {
+			t.Fatalf("「%s」分组重新出现后未展开：ok=%v expanded=%v", locales.SidebarGroupPinned(), ok, btn.Expanded)
+		}
+		requireOrderInViewport(t, f.fixture, locales.SidebarGroupPinned(), "远端新置顶", locales.SidebarGroupChats())
+	})
+
+	t.Run("host_switch_without_pinned", func(t *testing.T) {
+		f := newFixture(t)
+		hosts := f.withHosts(t, "box", "lab")
+		boxSessions := []hostlink.Session{
+			{ID: "p1", Title: "盒子置顶", Cwd: "/srv/box", Harness: "agy", Pinned: true, Updated: at(14)},
+			{ID: "c1", Title: "盒子普通", Cwd: "/srv/box", Harness: "agy", Updated: at(13)},
+		}
+		labSessions := []hostlink.Session{
+			{ID: "l1", Title: "实验普通", Cwd: "/srv/lab", Harness: "agy", Updated: at(12)},
+		}
+		f.devices.Push(hosts[0].ID, hostlink.SessionsUpdate{Full: true, Upsert: boxSessions})
+		tester.Refresh(f.tt)
+		f.tt.Frame()
+
+		f.click(t, locales.SidebarGroupPinned())
+		f.tt.Frame()
+		f.notSee(t, "盒子置顶")
+
+		f.click(t, "box")
+		f.clickMenuItem(t, "lab")
+		f.devices.Push(hosts[1].ID, hostlink.SessionsUpdate{Full: true, Upsert: labSessions})
+		tester.Refresh(f.tt)
+		f.tt.Frame()
+		f.see(t, "实验普通")
+		if _, ok := f.tt.AccessByRole(ui.RoleButton, locales.SidebarGroupPinned()); ok {
+			t.Fatalf("切换到无置顶设备后仍显示「%s」分组标题", locales.SidebarGroupPinned())
+		}
+
+		f.click(t, "lab")
+		f.clickMenuItem(t, "box")
+		f.devices.Push(hosts[0].ID, hostlink.SessionsUpdate{Full: true, Upsert: boxSessions})
+		tester.Refresh(f.tt)
+		f.tt.Frame()
+
+		if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.SidebarGroupPinned()); !ok || !btn.Expanded {
+			t.Fatalf("切回含置顶设备后「%s」分组未展开：ok=%v expanded=%v", locales.SidebarGroupPinned(), ok, btn.Expanded)
+		}
+		requireOrderInViewport(t, f, locales.SidebarGroupPinned(), "盒子置顶", locales.SidebarGroupChats())
+	})
+}
+
+func TestSidebarDesktopBackFocusUnfoldsFoldedGroup(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", File: "/home/box/.gemini/antigravity-cli/brain/s1/transcript.jsonl", Title: "当前对话", Cwd: "/srv/work", Harness: "agy", Updated: at(14)},
+		{ID: "s2", File: "/home/box/.gemini/antigravity-cli/brain/s2/transcript.jsonl", Title: "另一对话", Cwd: "/srv/work", Harness: "agy", Updated: at(13)},
+	}})
+	tester.Refresh(f.tt)
+	f.tt.Frame()
+
+	f.click(t, "当前对话")
+	f.reportSession("s1")
+	f.tt.Frame()
+
+	f.click(t, locales.SidebarGroupChats())
+	f.tt.Frame()
+	f.notSee(t, "当前对话")
+
+	f.tt.Key(ui.Cmd, ui.KeyComma)
+	f.tt.Frame()
+	if f.app.page != pageSettings {
+		t.Fatalf("快捷键未进入设置页，当前页面 %q", f.app.page)
+	}
+
+	f.click(t, locales.DesktopBack())
+	f.tt.Frame()
+	if f.app.page != pageHome {
+		t.Fatalf("点击顶栏后退未回到对话页，当前页面 %q", f.app.page)
+	}
+	if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.SidebarGroupChats()); !ok || !btn.Expanded {
+		t.Fatalf("从设置页后退回到当前会话后「%s」分组未展开：ok=%v expanded=%v", locales.SidebarGroupChats(), ok, btn.Expanded)
+	}
+	requireOrderInViewport(t, f.fixture, locales.SidebarGroupChats(), "当前对话")
+}

@@ -292,3 +292,68 @@ func TestWorkspaceFilesContextMenuSeparatesFilesAndFolders(t *testing.T) {
 	}
 	uitest.CloseMenu(f.tt)
 }
+
+func TestWorkspaceFilesCollapseAllResetsScrollToTop(t *testing.T) {
+	f, root := workspaceTestFiles(t)
+	p := f.app.pane
+	rootEntries := make([]coreapi.DirEntry, 0, 40)
+	rootEntries = append(rootEntries, coreapi.DirEntry{Name: "dir-00", Dir: true, Kind: "dir"})
+	for i := 1; i <= 39; i++ {
+		rootEntries = append(rootEntries, coreapi.DirEntry{Name: fmt.Sprintf("file-%02d.go", i), Kind: "file"})
+	}
+	childEntries := make([]coreapi.DirEntry, 0, 30)
+	for i := 0; i < 30; i++ {
+		childEntries = append(childEntries, coreapi.DirEntry{Name: fmt.Sprintf("child-%02d.go", i), Kind: "file"})
+	}
+	f.devices.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		dir := c.Str("path")
+		switch dir {
+		case root:
+			return hubtest.JSON(coreapi.Listing{Path: dir, Total: len(rootEntries), Entries: rootEntries})
+		case root + "/dir-00":
+			return hubtest.JSON(coreapi.Listing{Path: dir, Total: len(childEntries), Entries: childEntries})
+		default:
+			return nil, hubtest.Refuse("找不到目录", coreapi.FileMissing)
+		}
+	})
+
+	f.app.openWorkspace(p, wsFiles)
+	tester.Refresh(f.tt)
+	waitFor(t, f, func() bool { return f.shows("dir-00") })
+	f.click(t, "dir-00")
+	waitFor(t, f, func() bool { return f.shows("child-00.go") })
+
+	tree, ok := f.tt.AccessByRole(ui.RoleList, locales.WsFileTree())
+	if !ok || tree.Bounds.Empty() {
+		t.Fatalf("找不到文件树视口：ok=%v bounds=%v", ok, tree.Bounds)
+	}
+	vp := tree.Bounds
+	for range 12 {
+		f.tt.Scroll(vp.Center(), 0, 400)
+	}
+	f.tt.Frame()
+
+	files := p.ws.current().files
+	if files.scroll.Y() <= 0 {
+		t.Fatalf("折叠前未向下滚动：scroll.Y=%v MaxY=%v", files.scroll.Y(), files.scroll.MaxY())
+	}
+	if dir, ok := f.tt.AccessByRole(ui.RoleButton, "dir-00"); ok && !dir.UnclippedBounds.Intersect(vp).Empty() {
+		t.Fatalf("折叠前 dir-00 仍在视口 %v 内（Bounds=%v, UnclippedBounds=%v）", vp, dir.Bounds, dir.UnclippedBounds)
+	}
+
+	f.click(t, locales.WsFileCollapse())
+	f.tt.Frame()
+
+	scroll := p.ws.current().files.scroll
+	if scroll.Y() != 0 {
+		t.Errorf("全部收起后未回到顶部：scroll.Y=%v MaxY=%v", scroll.Y(), scroll.MaxY())
+	}
+	dir, ok := f.tt.AccessByRole(ui.RoleButton, "dir-00")
+	if !ok {
+		t.Fatalf("全部收起后未找到 dir-00（视口 %v）", vp)
+	}
+	u := dir.UnclippedBounds
+	if dir.Bounds.Empty() || u.Empty() || u.X < vp.X-0.5 || u.Y < vp.Y-0.5 || u.X+u.W > vp.X+vp.W+0.5 || u.Y+u.H > vp.Y+vp.H+0.5 {
+		t.Fatalf("全部收起后 dir-00 未完整落在文件树视口 %v 内（Bounds=%v, UnclippedBounds=%v, scroll.Y=%v）", vp, dir.Bounds, u, scroll.Y())
+	}
+}

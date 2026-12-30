@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 )
@@ -350,4 +351,86 @@ func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
 	if before() || v.highlightSeq != 10 {
 		t.Fatalf("切换筛选后旧定位仍生效：active=%v highlightSeq=%d", before(), v.highlightSeq)
 	}
+}
+
+func TestSwarmFilterSwitchAfterScrollResetsToTop(t *testing.T) {
+	f := newWideChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,` + sampleSwarmStateJSON)
+	f.click(t, "打开消息板与分工")
+
+	msgText := func(seq int) string {
+		return "Swarm filter scroll message #" + strconv.Itoa(seq) + " body text to overflow the viewport."
+	}
+	var msgs []string
+	for seq := 1; seq <= 40; seq++ {
+		agent := "beta"
+		if seq%2 == 1 {
+			agent = "alpha"
+		}
+		channel := "main"
+		if (seq/2)%2 == 1 {
+			channel = "backend"
+		}
+		msgs = append(msgs, `{"seq":`+strconv.Itoa(seq)+`,"agent":"`+agent+`","channel":"`+channel+`","text":"`+msgText(seq)+`","time":"21:53"}`)
+	}
+	f.pushEvent(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+		"head":40,"boardEpoch":1,"omitted":0,"total":40,"lastPostTime":"21:53",
+		"channels":[{"name":"main"},{"name":"backend"}],
+		"members":[
+			{"name":"alpha","role":"worker","status":"working"},
+			{"name":"beta","role":"worker","status":"waiting"}
+		],
+		"messages":[` + strings.Join(msgs, ",") + `]}`)
+
+	list, ok := f.tt.AccessByRole(ui.RoleList, locales.SwarmMessagesListLabel())
+	if !ok || list.Bounds.Empty() {
+		t.Fatalf("找不到共享消息板列表视口：ok=%v bounds=%v", ok, list.Bounds)
+	}
+	vp := list.Bounds
+
+	msgInViewport := func(step, text string) bool {
+		t.Helper()
+		a, ok := f.tt.AccessNamed(text)
+		if !ok {
+			t.Errorf("%s：未找到消息 %q（视口 %v）", step, text, vp)
+			return false
+		}
+		if a.Bounds.Empty() || a.UnclippedBounds.Empty() || a.UnclippedBounds.Intersect(vp) != a.UnclippedBounds {
+			t.Errorf("%s：消息 %q 未完整落在视口 %v 内（Bounds=%v, UnclippedBounds=%v）", step, text, vp, a.Bounds, a.UnclippedBounds)
+			return false
+		}
+		return true
+	}
+	scrollPast := func(step string, hidden ...string) {
+		t.Helper()
+		for range 8 {
+			f.tt.Scroll(vp.Center(), 0, 400)
+		}
+		f.tt.Frame()
+		for _, text := range hidden {
+			if a, ok := f.tt.AccessNamed(text); ok && !a.UnclippedBounds.Intersect(vp).Empty() {
+				t.Fatalf("%s：滚动后消息 %q 仍在视口 %v 内（Bounds=%v, UnclippedBounds=%v）", step, text, vp, a.Bounds, a.UnclippedBounds)
+			}
+		}
+	}
+
+	if !msgInViewport("初始", msgText(40)) {
+		t.Fatal("初始最新消息 #40 不在视口内")
+	}
+
+	scrollPast("切 alpha 前", msgText(40), msgText(39))
+	f.filterSwarm(t, "alpha")
+	f.tt.Frame()
+	msgInViewport("切 alpha 后", msgText(39))
+
+	scrollPast("切全部前", msgText(39))
+	f.click(t, locales.SwarmFilterAll())
+	f.tt.Frame()
+	msgInViewport("切全部后", msgText(40))
+
+	scrollPast("切 #backend 前", msgText(40), msgText(39))
+	f.click(t, "#backend")
+	f.tt.Frame()
+	msgInViewport("切 #backend 后", msgText(39))
 }

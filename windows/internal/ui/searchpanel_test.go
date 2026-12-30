@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -244,5 +245,88 @@ func TestSearchPanelFitsBelowWindowControls(t *testing.T) {
 				t.Fatalf("底栏提示 %v 与搜索结果 %v 重叠或被弹窗 %v 裁切", hint, list, panel.Bounds)
 			}
 		}
+	}
+}
+
+func TestSearchPanelQueryChangeAfterWheelScrollResetsToTop(t *testing.T) {
+	f := newChatFixture(t)
+	var list []hostlink.Session
+	for i := range 20 {
+		id := fmt.Sprintf("a-%02d", i)
+		list = append(list, hostlink.Session{
+			ID:      id,
+			File:    "/home/box/.gemini/antigravity-cli/brain/" + id + "/transcript.jsonl",
+			Title:   fmt.Sprintf("报告-A %02d", i),
+			Cwd:     "/home/box/web",
+			Harness: "agy",
+			Updated: now.UnixMilli() - int64(i)*60_000,
+		})
+	}
+	for i := range 20 {
+		id := fmt.Sprintf("b-%02d", i)
+		list = append(list, hostlink.Session{
+			ID:      id,
+			File:    "/home/box/.gemini/antigravity-cli/brain/" + id + "/transcript.jsonl",
+			Title:   fmt.Sprintf("报告-B %02d", i),
+			Cwd:     "/home/box/web",
+			Harness: "agy",
+			Updated: now.UnixMilli() - int64(20+i)*60_000,
+		})
+	}
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: true, Upsert: list})
+	tester.Refresh(f.tt)
+	f.tt.Frame()
+
+	f.tt.Key(ui.Cmd, ui.KeyK)
+	f.tt.Type("报告")
+	tester.Refresh(f.tt)
+	f.tt.Frame()
+
+	p := f.app.layout.panel
+	if p == nil {
+		t.Fatal("搜索面板未打开")
+	}
+	if p.index.Peek() != 0 || len(p.entries) != 40 {
+		t.Fatalf("初始搜索结果异常：index=%d entries=%d", p.index.Peek(), len(p.entries))
+	}
+	listBox, ok := f.tt.AccessByRole(ui.RoleList, locales.SearchResults())
+	if !ok || listBox.Bounds.Empty() {
+		t.Fatalf("未找到搜索结果列表：ok=%v bounds=%v", ok, listBox.Bounds)
+	}
+	if opt, ok := uitest.Option(f.tt, "报告-A 00"); !ok || !opt.Selected || opt.Bounds.Empty() || opt.UnclippedBounds.Empty() || opt.UnclippedBounds.Intersect(listBox.Bounds) != opt.UnclippedBounds {
+		t.Fatalf("初始首项「报告-A 00」未选中或未完整落在视口 %v 内：ok=%v selected=%v bounds=%v unclipped=%v", listBox.Bounds, ok, opt.Selected, opt.Bounds, opt.UnclippedBounds)
+	}
+
+	f.tt.Wheel(listBox.Bounds.Center(), 0, 500, true, 0)
+	f.tt.Frame()
+	if p.index.Peek() != 0 {
+		t.Fatalf("滚轮滚动不应改变选中索引，实际 %d", p.index.Peek())
+	}
+	listBox, ok = f.tt.AccessByRole(ui.RoleList, locales.SearchResults())
+	if !ok || listBox.Bounds.Empty() {
+		t.Fatalf("滚动后未找到搜索结果列表：ok=%v bounds=%v", ok, listBox.Bounds)
+	}
+	if opt, ok := uitest.Option(f.tt, "报告-A 00"); ok && opt.UnclippedBounds.Y+opt.UnclippedBounds.H > listBox.Bounds.Y {
+		t.Fatalf("滚轮下滚后「报告-A 00」未离开视口 %v 顶部：bounds=%v unclipped=%v", listBox.Bounds, opt.Bounds, opt.UnclippedBounds)
+	}
+
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Type("报告-B")
+	tester.Refresh(f.tt)
+	f.tt.Frame()
+
+	if p.query != "报告-B" || len(p.entries) != 20 || p.index.Peek() != 0 {
+		t.Fatalf("切换查询词后状态异常：query=%q entries=%d index=%d", p.query, len(p.entries), p.index.Peek())
+	}
+	listBox, ok = f.tt.AccessByRole(ui.RoleList, locales.SearchResults())
+	if !ok || listBox.Bounds.Empty() {
+		t.Fatalf("切换查询词后未找到搜索结果列表：ok=%v bounds=%v", ok, listBox.Bounds)
+	}
+	opt, ok := uitest.Option(f.tt, "报告-B 00")
+	if !ok || !opt.Selected {
+		t.Fatalf("切换查询词后首项「报告-B 00」未选中：ok=%v selected=%v", ok, opt.Selected)
+	}
+	if opt.Bounds.Empty() || opt.UnclippedBounds.Empty() || opt.UnclippedBounds.Intersect(listBox.Bounds) != opt.UnclippedBounds {
+		t.Fatalf("切换查询词后「报告-B 00」未完整落在视口 %v 内：bounds=%v unclipped=%v", listBox.Bounds, opt.Bounds, opt.UnclippedBounds)
 	}
 }
