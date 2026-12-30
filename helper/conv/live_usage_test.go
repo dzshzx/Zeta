@@ -314,8 +314,7 @@ func TestCodexUsageStateIncludesRunningTurn(t *testing.T) {
 func TestCodexUsageForkAndEarlier(t *testing.T) {
 	h := newHarness(t)
 	history := usage.New()
-	const compact = `{"type":"system","subtype":"compact_boundary"}`
-	history.ObserveHistory([]byte(compact))
+	history.RecordHistoryCompact(nil)
 	history.ObserveCodex(usage.CodexUsage{TurnID: "one", Model: "gpt-5.4", Total: &usage.Tokens{Input: 100}})
 	h.history = HistoryResult{FullUsage: history, Skipped: 4, Anchor: "u0", Events: []HistoryEvent{histUser("u1", "问题"), histAnswer("m1", "回答")}}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w", "harness": "codex"})
@@ -339,7 +338,7 @@ func TestCodexUsageForkAndEarlier(t *testing.T) {
 	check(1, 100)
 	h.mu.Lock()
 	h.history = HistoryResult{UsageAlreadyCounted: true, Events: []HistoryEvent{
-		histUser("u0", "旧问题"), {Type: "system", Subtype: "compact_boundary", Raw: json.RawMessage(compact)},
+		histUser("u0", "旧问题"), {Type: "system", Subtype: "compact_boundary"},
 	}}
 	h.mu.Unlock()
 	h.call(1, "conv.earlier", map[string]any{"conv": "b"})
@@ -685,5 +684,86 @@ func TestSyncLedgerTurnIDsSkipsZeroTokenAndSyntheticTurns(t *testing.T) {
 	}
 	if u2.TurnID != "step-10" || u3.TurnID != "step-20" {
 		t.Fatalf("0-token 轮或合成前导轮导致 TurnID 错位：u1=%q u2=%q u3=%q", u1.TurnID, u2.TurnID, u3.TurnID)
+	}
+}
+
+func TestHistoryReadTypedUsageRoundTripWithLivePrepend(t *testing.T) {
+	pre := int64(82500)
+	post := int64(12000)
+	res := HistoryResult{
+		Events: []HistoryEvent{
+			{Type: "user", UUID: "u1", TurnID: "step-0", Message: &transcript.Message{Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "第一轮"}}}}},
+			{
+				Type:    "assistant",
+				Effort:  "high",
+				Message: &transcript.Message{ID: "m1", Model: "gemini-4-neon", Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "答1"}}}},
+				Usage: &usage.HistoryStep{
+					MessageID:   "m1",
+					Model:       "gemini-4-neon",
+					Effort:      "high",
+					TimestampMs: 1_000_000,
+					Timing:      usage.NewTTFTStep(800).Add(usage.NewDecodeStep(2000, 200)),
+					Usage:       &usage.APITokens{Input: 2000, CacheRead: 80000, Output: 200, Thought: 60},
+				},
+			},
+			{
+				Type:      "subagent_usage",
+				ToolUseID: "call-sub-1",
+				Models:    []SubagentUsageModel{{Model: "gemini-4-helium", Usage: usage.APITokens{Input: 500, CacheRead: 5000, Output: 100}}},
+			},
+			{Type: "system", Subtype: "turn_duration", DurationMs: 3200},
+			{
+				Type:    "system",
+				Subtype: "compact_boundary",
+				Compaction: &transcript.Compaction{
+					Trigger:    "auto",
+					PreTokens:  &pre,
+					PostTokens: &post,
+					Anchor:     "cb-1",
+				},
+			},
+		},
+	}
+
+	read := readHistory(res, "/fake/s.jsonl", "h", false)
+	hist := read.usage()
+	hSnap := hist.Snapshot(nil)
+	if len(hSnap.Turns) != 1 || hSnap.Compactions != 1 {
+		t.Fatalf("历史用量汇总异常: %+v", hSnap)
+	}
+	if hSnap.Turns[0].TurnID != "step-0" || hSnap.Turns[0].Tokens != (usage.Tokens{Input: 2500, Output: 300, CacheRead: 85000}) {
+		t.Fatalf("历史首轮（含子代理）token 不符: %+v", hSnap.Turns[0])
+	}
+	if hSnap.Turns[0].ThoughtTokens != 60 || hSnap.Turns[0].DurationMs == nil || *hSnap.Turns[0].DurationMs != 3200 {
+		t.Fatalf("历史首轮思考/耗时不符: %+v", hSnap.Turns[0])
+	}
+	if hSnap.ContextTokens == nil || *hSnap.ContextTokens != 12000 || !hSnap.ContextEstimated {
+		t.Fatalf("历史压缩后估算上下文不符: %+v", hSnap)
+	}
+
+	live := usage.New()
+	live.SetLiveTurnID("live-u2")
+	live.ObserveBusFrame(
+		bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessAgy, TimestampMs: 1_050_000}},
+		bridgeproto.UsageUpdateBody{Model: "gemini-4-neon", Effort: "high", ContextUsed: 42000, ContextWindow: 1_000_000},
+		1_050_000,
+	)
+	live.ObserveBusFrame(
+		bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessAgy, TimestampMs: 1_055_000}},
+		bridgeproto.TurnResultBody{
+			Outcome:    bridgeproto.OutcomeCompleted,
+			DurationMs: 5000,
+			Effort:     "high",
+			Usage:      &bridgeproto.TokenUsage{InputTokens: 42000, OutputTokens: 300, ThoughtTokens: 90},
+		},
+		1_055_000,
+	)
+	live.PrependHistory(hist)
+	merged := live.Snapshot(nil)
+	if len(merged.Turns) != 2 || merged.Compactions != 1 || merged.TotalThoughtTokens != 150 {
+		t.Fatalf("历史拼接实时异常: %+v", merged)
+	}
+	if merged.Turns[1].CacheDrop == nil || merged.Turns[1].CacheDrop.Reason != usage.CacheDropCompactReset {
+		t.Fatalf("历史压缩边界应传导至实时首轮缓存掉底归因: %+v", merged.Turns[1].CacheDrop)
 	}
 }

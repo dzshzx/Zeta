@@ -116,20 +116,11 @@ func TestSummarizeTimelineRenameDeleteAndSubagent(t *testing.T) {
 	if firstBlock.Type != "thinking" || !firstBlock.Fold {
 		t.Fatalf("first planner block = %+v, want folded thinking", firstBlock)
 	}
-	var parsed struct {
-		Message struct {
-			Usage struct {
-				InputTokens          int64 `json:"input_tokens"`
-				CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
-				OutputTokens         int64 `json:"output_tokens"`
-			} `json:"usage"`
-		} `json:"message"`
+	if tl.Events[1].Usage == nil || tl.Events[1].Usage.Usage == nil {
+		t.Fatalf("expected step usage: %+v", tl.Events[1])
 	}
-	if err := json.Unmarshal(tl.Events[1].Raw, &parsed); err != nil {
-		t.Fatalf("unmarshal assistant raw: %v", err)
-	}
-	u := parsed.Message.Usage
-	if u.InputTokens != 2000 || u.CacheReadInputTokens != 500 || u.OutputTokens != 120 {
+	u := tl.Events[1].Usage.Usage
+	if u.Input != 2000 || u.CacheRead != 500 || u.Output != 120 {
 		t.Fatalf("step usage = %+v, want input=2000 cache_read=500 output=120", u)
 	}
 	verifySubagentAndMutate(t, agyDir, parentID, childID, parentPath)
@@ -143,12 +134,12 @@ func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T)
 		OutputTokens:       413,
 		ThoughtTokens:      95,
 	})
-	if outTok != 413 || got["input_tokens"] != int64(9323) || got["cache_read_input_tokens"] != int64(25247) ||
-		got["output_tokens"] != int64(413) || got["cache_creation_input_tokens"] != int64(120) || got["thought_tokens"] != int64(95) {
+	if outTok != 413 || got == nil || got.Input != 9323 || got.CacheRead != 25247 ||
+		got.Output != 413 || got.CacheWrite != 120 || got.Thought != 95 {
 		t.Fatalf("stepUsage = (%+v, %d), want input=9323 cache_read=25247 cache_write=120 output=413 thought=95", got, outTok)
 	}
 	fallback, fbOut := stepUsage(rawStep{InputTokens: 100, OutputTokens: 0, ThoughtTokens: 80})
-	if fbOut != 80 || fallback["output_tokens"] != int64(80) || fallback["thought_tokens"] != int64(80) {
+	if fbOut != 80 || fallback == nil || fallback.Output != 80 || fallback.Thought != 80 {
 		t.Fatalf("stepUsage fallback = (%+v, %d), want output=80 thought=80", fallback, fbOut)
 	}
 

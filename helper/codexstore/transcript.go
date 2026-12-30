@@ -357,8 +357,6 @@ type usageEvent struct {
 	compact   bool
 }
 
-const compactBoundary = `{"type":"system","subtype":"compact_boundary"}`
-
 // fullUsage 汇总所有轮次，不受消息列表分页影响。
 func (tl *Timeline) fullUsage(codexDir string, children map[string]childUsage, resolver *rolloutBillingResolver) *usage.Tracker {
 	if codexDir == "" {
@@ -371,7 +369,7 @@ func (tl *Timeline) fullUsage(codexDir string, children map[string]childUsage, r
 	for _, ev := range tl.usageEvents {
 		switch {
 		case ev.compact:
-			t.ObserveHistory([]byte(compactBoundary))
+			t.RecordHistoryCompact(nil)
 		case ev.childCall != "":
 			samples := children[ev.childCall]
 			keys := slices.SortedFunc(maps.Keys(samples), func(a, b childUsageKey) int {
@@ -517,7 +515,6 @@ func (b *timelineBuilder) consumeLine(rl rolloutLine) {
 			Type:       "system",
 			Subtype:    "compact_boundary",
 			Timestamp:  ts,
-			Raw:        json.RawMessage(compactBoundary),
 			Compaction: comp,
 		})
 		b.turnsSinceCompact = 0

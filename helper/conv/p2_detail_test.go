@@ -52,7 +52,6 @@ func TestToolDetailFullAndNoticeDetail(t *testing.T) {
 			{
 				Type:    "system",
 				Subtype: "compact_boundary",
-				Raw:     json.RawMessage(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":90000,"post_tokens":15000}}`),
 				Compaction: &transcript.Compaction{
 					Trigger:                  "auto",
 					PreTokens:                &pre,
@@ -67,7 +66,6 @@ func TestToolDetailFullAndNoticeDetail(t *testing.T) {
 			{
 				Type:    "system",
 				Subtype: "compact_boundary",
-				Raw:     json.RawMessage(`{"type":"system","subtype":"compact_boundary"}`),
 				Compaction: &transcript.Compaction{
 					CoveredTurns: 2,
 				},

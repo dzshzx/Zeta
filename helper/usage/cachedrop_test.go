@@ -234,8 +234,14 @@ func TestCacheDropEndToEndBusAndHistoryPrepend(t *testing.T) {
 	// 1. 历史回放中遇到 usage_compact_boundary（agy CHECKPOINT），并接到实时首轮
 	hist := New()
 	hist.BeginHistoryTurn("h1")
-	hist.ObserveHistory([]byte(`{"type":"assistant","effort":"high","timestamp_ms":1000000,"message":{"id":"m1","model":"gemini-4-neon","usage":{"input_tokens":2000,"cache_read_input_tokens":80000,"output_tokens":300}}}`))
-	hist.ObserveHistory([]byte(`{"type":"system","subtype":"usage_compact_boundary"}`))
+	hist.RecordHistoryStep(HistoryStep{
+		MessageID:   "m1",
+		Model:       "gemini-4-neon",
+		Effort:      "high",
+		TimestampMs: 1_000_000,
+		Usage:       &APITokens{Input: 2000, CacheRead: 80000, Output: 300},
+	})
+	hist.RecordHistoryUsageCompact()
 	hist.FinishHistory()
 
 	live := New()
@@ -305,9 +311,19 @@ func TestCacheDropEndToEndBusAndHistoryPrepend(t *testing.T) {
 	// 3. Antigravity 同基础模型带思考强度后缀切档归类为 effort_switch，而非 model_switch
 	agyEffort := New()
 	agyEffort.BeginHistoryTurn("u1")
-	agyEffort.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":3000000,"message":{"id":"m1","model":"gemini-4-neon-high","usage":{"input_tokens":2000,"cache_read_input_tokens":80000,"output_tokens":200}}}`))
+	agyEffort.RecordHistoryStep(HistoryStep{
+		MessageID:   "m1",
+		Model:       "gemini-4-neon-high",
+		TimestampMs: 3_000_000,
+		Usage:       &APITokens{Input: 2000, CacheRead: 80000, Output: 200},
+	})
 	agyEffort.BeginHistoryTurn("u2")
-	agyEffort.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":3020000,"message":{"id":"m2","model":"gemini-4-neon-xhigh","usage":{"input_tokens":82000,"cache_read_input_tokens":0,"output_tokens":200}}}`))
+	agyEffort.RecordHistoryStep(HistoryStep{
+		MessageID:   "m2",
+		Model:       "gemini-4-neon-xhigh",
+		TimestampMs: 3_020_000,
+		Usage:       &APITokens{Input: 82000, Output: 200},
+	})
 	agyEffort.FinishHistory()
 	esnap := agyEffort.Snapshot(nil)
 	if len(esnap.Turns) != 2 || esnap.Turns[1].CacheDrop == nil || esnap.Turns[1].CacheDrop.Reason != CacheDropEffortSwitch {
@@ -372,9 +388,20 @@ func TestCacheDropEndToEndBusAndHistoryPrepend(t *testing.T) {
 	// 5. 历史末步耗时应计入 EndedAtMs，避免长耗时步骤被算进下一轮空闲间隔
 	histDur := New()
 	histDur.BeginHistoryTurn("u1")
-	histDur.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":5000000,"timing":{"decode_ms":120000,"decode_tokens":1000},"message":{"id":"m1","model":"gemini-3-flash","usage":{"input_tokens":2000,"cache_read_input_tokens":80000,"output_tokens":1000}}}`))
+	histDur.RecordHistoryStep(HistoryStep{
+		MessageID:   "m1",
+		Model:       "gemini-3-flash",
+		TimestampMs: 5_000_000,
+		Timing:      StepTiming{DecodeMs: 120_000, DecodeTokens: 1000},
+		Usage:       &APITokens{Input: 2000, CacheRead: 80000, Output: 1000},
+	})
 	histDur.BeginHistoryTurn("u2")
-	histDur.ObserveHistory([]byte(`{"type":"assistant","timestamp_ms":5150000,"message":{"id":"m2","model":"gemini-3-flash","usage":{"input_tokens":82000,"cache_read_input_tokens":0,"output_tokens":200}}}`))
+	histDur.RecordHistoryStep(HistoryStep{
+		MessageID:   "m2",
+		Model:       "gemini-3-flash",
+		TimestampMs: 5_150_000,
+		Usage:       &APITokens{Input: 82000, Output: 200},
+	})
 	histDur.FinishHistory()
 	hdSnap := histDur.Snapshot(nil)
 	if len(hdSnap.Turns) != 2 || hdSnap.Turns[1].CacheDrop == nil || hdSnap.Turns[1].CacheDrop.Reason != CacheDropEvicted {

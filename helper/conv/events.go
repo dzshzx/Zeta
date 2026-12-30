@@ -926,9 +926,6 @@ func (c *Conversation) startTurn() {
 	if c.tool().LiveUsage != nil {
 		c.usage.BeginLedgerTurn()
 	}
-	if !c.def().Caps().ExternalTiming {
-		c.usage.MarkRequestStart(c.turnStartedAt)
-	}
 	c.setBusy()
 }
 

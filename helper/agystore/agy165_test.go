@@ -32,8 +32,8 @@ func TestPlannerErrorStatusSuppressesTextAndThinking(t *testing.T) {
 		tr := usage.New()
 		var toolIDs []string
 		for _, ev := range tl.Events {
-			if len(ev.Raw) > 0 {
-				tr.ObserveHistory(ev.Raw)
+			if ev.Usage != nil {
+				tr.RecordHistoryStep(*ev.Usage)
 			}
 			if ev.Type == "assistant" && ev.Message != nil {
 				for _, blk := range ev.Message.Content.Blocks {
@@ -76,8 +76,8 @@ func TestPlannerErrorStatusSuppressesTextAndThinking(t *testing.T) {
 				if ev.Message != nil && len(ev.Message.Content.Blocks) != 0 {
 					t.Fatalf("expected zero content blocks, got %+v", ev.Message.Content.Blocks)
 				}
-				if len(ev.Raw) > 0 {
-					tr.ObserveHistory(ev.Raw)
+				if ev.Usage != nil {
+					tr.RecordHistoryStep(*ev.Usage)
 				}
 			}
 		}
@@ -88,7 +88,7 @@ func TestPlannerErrorStatusSuppressesTextAndThinking(t *testing.T) {
 		gotTotal := tr.Snapshot(nil).Total
 		wantTotal := usage.Tokens{Input: 120, Output: 35, CacheRead: 50}
 		if gotTotal != wantTotal {
-			t.Fatalf("ObserveHistory usage = %+v, want %+v", gotTotal, wantTotal)
+			t.Fatalf("RecordHistoryStep usage = %+v, want %+v", gotTotal, wantTotal)
 		}
 		_, hist := tl.ConversationUsage(agyDir, path)
 		if wantMain := [3]int64{120, 35, 50}; hist.MainTotal != wantMain {

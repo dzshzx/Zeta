@@ -2,7 +2,6 @@ package usage
 
 import (
 	"cmp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -38,11 +37,6 @@ func IsOfficialOpenAIProvider(provider string) bool {
 // IsCodexRelay 判断 Codex 请求是否根据模型名或 model_provider 明确走第三方中转。
 func IsCodexRelay(model, provider string) bool {
 	return IsCodexRelayModel(model) || !IsOfficialOpenAIProvider(provider)
-}
-
-// AwaitHistory 在异步加载历史前调用。读盘期间收到的会话累计要等历史基线到齐才能相减。
-func (t *Tracker) AwaitHistory() {
-	t.pendingCodex = []event{}
 }
 
 func (t *Tracker) lastTurn() *Turn {
@@ -84,26 +78,8 @@ func (t *Tracker) settleCodexTurn(id string, durationMs *int64, isError bool, en
 	return t.changed()
 }
 
-func (t *Tracker) observeCodexEvent(e event) bool {
-	if e.Event != nil && e.Event.CodexUsage != nil {
-		s := *e.Event.CodexUsage
-		if !t.ObserveCodex(s) {
-			return false
-		}
-		if turn := t.lastTurn(); turn != nil && turn.TurnID == t.codexTurn {
-			turn.InFlight = true
-		}
-		return true
-	}
-	if e.CodexTurnID == "" && e.Type != "result" {
-		return false
-	}
-	return t.settleCodexTurn(e.CodexTurnID, e.DurationMs, e.IsError, e.TimestampMs, e.Effort)
-}
-
-// ResumeCodexTurn 标记记录末尾仍在运行的轮次。可能已经开轮，但还没收到第一笔用量。
+// ResumeCodexTurn 标记记录末尾仍在运行的轮次。
 func (t *Tracker) ResumeCodexTurn(id string) {
-	t.legacyResumeTurn = id
 	if turn := t.lastTurn(); id != "" && turn != nil && turn.TurnID == id {
 		turn.InFlight = true
 	}
@@ -119,25 +95,6 @@ func (t *Tracker) FinishLiveTurn() bool {
 		turn.InFlight = false
 		changed = t.changed()
 	}
-	return changed
-}
-
-// 核心升级时旧桥仍可能在运行。它只在 result 里给出会话累计和最后一次请求。
-func (t *Tracker) observeLegacyCodexResult(e event) bool {
-	total, _ := sumModels(e.ModelUsage)
-	id := t.legacyResumeTurn
-	if id == "" {
-		id = "legacy-result-" + strconv.Itoa(len(t.turns))
-	}
-	s := CodexUsage{TurnID: id, Model: singleModelKey(e.ModelUsage), Total: &total, Window: orZero(t.windowOf(e.ModelUsage))}
-	if last, ok := e.Usage.tokens(); ok {
-		s.Last = &last
-	}
-	changed := t.ObserveCodex(s)
-	if t.settleCodexTurn(id, e.DurationMs, e.IsError, e.TimestampMs, e.Effort) {
-		changed = true
-	}
-	t.legacyResumeTurn = ""
 	return changed
 }
 
@@ -193,7 +150,6 @@ func (t *Tracker) ObserveCodex(s CodexUsage) bool {
 			turn.addTiming(*s.Timing)
 		}
 	}
-	t.legacyResumeTurn = s.TurnID
 	return t.changed()
 }
 

@@ -2,7 +2,6 @@ package harness
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -615,16 +614,10 @@ func SubagentUsageEvent(toolUse string, models map[sessionstore.UsageBucket]ctxu
 	for _, k := range keys {
 		list = append(list, conv.SubagentUsageModel{Model: k.Model, Usage: models[k]})
 	}
-	raw, _ := json.Marshal(struct {
-		Type      string                    `json:"type"`
-		ToolUseID string                    `json:"tool_use_id"`
-		Models    []conv.SubagentUsageModel `json:"models"`
-	}{"subagent_usage", toolUse, list})
 	return &conv.HistoryEvent{
 		Type:      "subagent_usage",
 		ToolUseID: toolUse,
 		Models:    list,
-		Raw:       raw,
 	}
 }
 

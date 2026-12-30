@@ -79,7 +79,6 @@ func TestCodexBridgeStepTimingExcludesToolsAndCompaction(t *testing.T) {
 	b.onTokenUsageUpdated(json.RawMessage(`{"turnId":"turn-2","tokenUsage":{"modelContextWindow":200000,"total":{"inputTokens":3000,"outputTokens":300}}}`))
 
 	tracker := usage.New()
-	tracker.SetExternalTiming(true)
 	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
 		f, _, err := bridgeproto.Decode(line)
 		if err != nil {
@@ -145,7 +144,6 @@ func TestCodexBridgeMultiStepTotalDeltaNotOverwrittenByLast(t *testing.T) {
 	b.onTokenUsageUpdated(json.RawMessage(`{"turnId":"turn-1","tokenUsage":{"modelContextWindow":200000,"last":{"inputTokens":1500,"outputTokens":60,"reasoningOutputTokens":20},"total":{"inputTokens":2500,"outputTokens":200,"reasoningOutputTokens":70}}}`))
 
 	tracker := usage.New()
-	tracker.SetExternalTiming(true)
 	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
 		tracker.Observe(line)
 	}

@@ -89,109 +89,35 @@ func TestFormatSpeedAndTTFT(t *testing.T) {
 	}
 }
 
-func TestStreamTimingSingleAndMultiStep(t *testing.T) {
+func TestExternalTimingCodexAndAgyAggregationOnBusV2(t *testing.T) {
 	tr := New()
 
-	// 第 1 步：1000ms 发请求，1800ms 吐首个 thinking chunk（TTFT 800ms），2800ms message_delta 结算 100 output tokens（1000ms -> 100 tok/s）
-	tr.MarkRequestStart(1000)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000}}}}`), 1750)
-	if !tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"先分析"}}}`), 1800) {
-		t.Fatal("首字到达应触发用量变化以暴露实时 TTFT")
+	// Codex 同一轮两步（含一次重复推送的去重检验与子代理隔离）
+	step1 := bridgeproto.UsageUpdateBody{
+		Model:      "gpt-5.4",
+		LastUsage:  &bridgeproto.TokenUsage{InputTokens: 100, OutputTokens: 50},
+		TotalUsage: &bridgeproto.TokenUsage{InputTokens: 100, OutputTokens: 50},
+		Timing:     &bridgeproto.StepTiming{TTFTMs: 600, DurationMs: 1000, OutputTokens: 50},
 	}
-	// 进行中轮次尚未结算 decode 时，TTFT 已经可见，速度尚不可用
-	live1 := tr.Snapshot(nil)
-	eqPtr(t, "live ttft", live1.AvgTTFTMs, 800)
-	if live1.TokensPerSecond != nil {
-		t.Fatalf("未结算 decode 前不应有 tok/s，实际 %v", *live1.TokensPerSecond)
-	}
-
-	// 中间块结束后的 assistant 事件早于最终 message_delta 到达时，不得抢先锁死 settled
-	tr.ObserveAt([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":20}}}`), 2000)
-
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"调用工具"}}}`), 2600)
-	if !tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":100}}}`), 2800) {
-		t.Fatal("message_delta 结算应触发用量变化")
-	}
-	// 同 msgID 的 assistant 回放不得重复计入 decode
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_stop"}}`), 2810)
-	tr.ObserveAt([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":100}}}`), 2820)
-
-	// 中间工具跑了 10 秒（2800ms -> 12800ms），有两个并行工具结果先后返回（10000ms 和 12800ms）
-	// 在工具执行期间打开用量弹窗，本对话累计应已实时显示第 1 步的 TTFT 与端到端 tok/s（100 / 1.8s）
-	mid := tr.Snapshot(nil)
-	eqPtr(t, "mid ttft", mid.AvgTTFTMs, 800)
-	if mid.TokensPerSecond == nil || math.Abs(*mid.TokensPerSecond-100.0/1.8) > 0.01 {
-		t.Fatalf("mid tps = %v, want ~55.56", mid.TokensPerSecond)
-	}
-
-	tr.ObserveAt([]byte(`{"type":"user","message":{"content":[{"type":"tool_result"}]}}`), 10000)
-	tr.ObserveAt([]byte(`{"type":"user","message":{"content":[{"type":"tool_result"}]}}`), 12800)
-
-	// 第 2 步：以最后一个 tool_result（12800ms）为起点，14000ms 吐首字（TTFT 1200ms），16000ms 结算 100 tokens（端到端 3200ms）
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":2000}}}}`), 13950)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"完成"}}}`), 14000)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":100}}}`), 16000)
-	tr.ObserveAt([]byte(`{"type":"result","duration_ms":15000,"usage":{"input_tokens":3000,"output_tokens":200}}`), 16050)
-
-	snap := tr.Snapshot(nil)
-	if len(snap.Turns) != 1 {
-		t.Fatalf("turns = %d, want 1", len(snap.Turns))
-	}
-	turn := snap.Turns[0]
-	// 两步 TTFT 800 + 1200 -> 均值 1000ms
-	eqPtr(t, "turn avg ttft", turn.AvgTTFTMs(), 1000)
-	eqPtr(t, "total avg ttft", snap.AvgTTFTMs, 1000)
-	// 两步端到端加权平均：(100 + 100) / (1.8s + 3.2s) = 40.0 tok/s（含两步 TTFT，绝不含 10s 工具等待）
-	if turn.TokensPerSecond() == nil || math.Abs(*turn.TokensPerSecond()-40.0) > 0.01 {
-		t.Fatalf("turn tps = %v, want 40.0", turn.TokensPerSecond())
-	}
-	if snap.TokensPerSecond == nil || math.Abs(*snap.TokensPerSecond-40.0) > 0.01 {
-		t.Fatalf("total tps = %v, want 40.0", snap.TokensPerSecond)
-	}
-}
-
-func TestStreamTimingFiltersSubagentsCompactionAndShortDecode(t *testing.T) {
-	tr := New()
-
-	// 压缩期间应清空 reqStart，不把压缩耗时错算成 TTFT
-	tr.MarkRequestStart(1000)
-	tr.ObserveAt([]byte(`{"type":"system","subtype":"status","status":"compacting"}`), 2000)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}`), 9000)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"hi"}}}`), 9100)
-	// 低于 500ms 的极短解码（400ms）应被过滤，避免单包落盘算出异常高的 tok/s
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"output_tokens":30}}}`), 9500)
-	// 子代理流式事件不应污染主对话计时
-	tr.ObserveAt([]byte(`{"type":"stream_event","parent_tool_use_id":"tool-1","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"sub"}}}`), 9200)
-	tr.ObserveAt([]byte(`{"type":"stream_event","parent_tool_use_id":"tool-1","event":{"type":"message_delta","usage":{"output_tokens":500}}}`), 10200)
-	tr.ObserveAt([]byte(`{"type":"result","duration_ms":8500,"usage":{"input_tokens":100,"output_tokens":30}}`), 9500)
-
-	snap := tr.Snapshot(nil)
-	if snap.AvgTTFTMs != nil {
-		t.Fatalf("压缩后不应有 TTFT，实际 %v", *snap.AvgTTFTMs)
-	}
-	if snap.TokensPerSecond != nil {
-		t.Fatalf("极短解码与子代理流不应产出 tok/s，实际 %v", *snap.TokensPerSecond)
-	}
-
-	// /clear 重置应清除进行中的 liveTiming
-	tr.MarkRequestStart(20000)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m2"}}}`), 20500)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}}`), 21000)
-	tr.ObserveAt([]byte(`{"type":"conversation_reset"}`), 21500)
-	if got := tr.Snapshot(nil).AvgTTFTMs; got != nil {
-		t.Fatalf("conversation_reset 后 live TTFT 应清零，实际 %v", *got)
-	}
-}
-
-func TestExternalTimingCodexAndAgyAggregation(t *testing.T) {
-	tr := New()
-	tr.SetExternalTiming(true)
-
-	// Codex 同一轮两步（含一次重复推送的去重检验）
-	tr.Observe([]byte(`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-5.4","last":{"input":100,"output":50},"total":{"input":100,"output":50},"timing":{"ttft_ms":600,"ttft_steps":1,"decode_ms":1000,"decode_tokens":50}}}}`))
+	codexHdr := bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessCodex, TurnID: "t1"}}
+	tr.ObserveBusFrame(codexHdr, step1, 0)
 	// 重复 total，必须去重不重复累加 timing
-	tr.Observe([]byte(`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-5.4","last":{"input":100,"output":50},"total":{"input":100,"output":50},"timing":{"ttft_ms":600,"ttft_steps":1,"decode_ms":1000,"decode_tokens":50}}}}`))
-	tr.Observe([]byte(`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-5.4","last":{"input":120,"output":150},"total":{"input":220,"output":200},"timing":{"ttft_ms":1400,"ttft_steps":1,"decode_ms":1500,"decode_tokens":150}}}}`))
+	tr.ObserveBusFrame(codexHdr, step1, 0)
+	// 子代理帧不得污染主对话计时
+	tr.ObserveBusFrame(
+		bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessCodex, TurnID: "t1", ParentAgentID: "sub-1"}},
+		bridgeproto.UsageUpdateBody{
+			Model:  "gpt-5.4",
+			Timing: &bridgeproto.StepTiming{TTFTMs: 5000, DurationMs: 2000, OutputTokens: 999},
+		},
+		0,
+	)
+	tr.ObserveBusFrame(codexHdr, bridgeproto.UsageUpdateBody{
+		Model:      "gpt-5.4",
+		LastUsage:  &bridgeproto.TokenUsage{InputTokens: 120, OutputTokens: 150},
+		TotalUsage: &bridgeproto.TokenUsage{InputTokens: 220, OutputTokens: 200},
+		Timing:     &bridgeproto.StepTiming{TTFTMs: 1400, DurationMs: 1500, OutputTokens: 150},
+	}, 0)
 
 	snap := tr.Snapshot(nil)
 	eqPtr(t, "codex avg ttft", snap.AvgTTFTMs, 1000)
@@ -199,20 +125,28 @@ func TestExternalTimingCodexAndAgyAggregation(t *testing.T) {
 		t.Fatalf("codex tps = %v, want 80", snap.TokensPerSecond)
 	}
 
-	// Agy 显式 message_delta.step_timing + result.timing 兜底
+	// Agy 显式 UsageUpdateBody.Timing + TurnResultBody.Timing 兜底
 	agy := New()
-	agy.SetExternalTiming(true)
-	agy.Observe([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":500},"step_timing":{"ttft_ms":900,"ttft_steps":1,"decode_ms":1000,"decode_tokens":60}}}`))
+	agyHdr := bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessAgy}}
+	agy.ObserveBusFrame(agyHdr, bridgeproto.UsageUpdateBody{
+		ContextUsed: 500,
+		Timing:      &bridgeproto.StepTiming{TTFTMs: 900, DurationMs: 1000, OutputTokens: 60},
+	}, 0)
 	mid := agy.Snapshot(nil)
 	eqPtr(t, "agy mid ttft", mid.AvgTTFTMs, 900)
 	if mid.TokensPerSecond == nil || math.Abs(*mid.TokensPerSecond-60) > 0.01 {
 		t.Fatalf("agy mid tps = %v, want 60", mid.TokensPerSecond)
 	}
-	// 抢占提前收尾的无用量空 result 不应清零已上报的 liveTiming，待下一轮实际 usage 到来时一并归档
-	agy.Observe([]byte(`{"type":"result","subtype":"success","is_error":false,"duration_ms":1000}`))
+	// 抢占提前收尾的无用量空 TurnResultBody 不应清零已上报的 liveTiming，待下一轮实际 usage 到来时一并归档
+	agy.ObserveBusFrame(agyHdr, bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeCompleted, DurationMs: 1000}, 0)
 	afterPreempt := agy.Snapshot(nil)
 	eqPtr(t, "agy preempt kept ttft", afterPreempt.AvgTTFTMs, 900)
-	agy.Observe([]byte(`{"type":"result","duration_ms":3000,"usage":{"input_tokens":500,"output_tokens":100},"timing":{"decode_ms":1000,"decode_tokens":40}}`))
+	agy.ObserveBusFrame(agyHdr, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 3000,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 500, OutputTokens: 100},
+		Timing:     &bridgeproto.StepTiming{DurationMs: 1000, OutputTokens: 40},
+	}, 0)
 	fin := agy.Snapshot(nil)
 	if len(fin.Turns) != 1 {
 		t.Fatalf("agy turns = %d, want 1", len(fin.Turns))
@@ -221,22 +155,13 @@ func TestExternalTimingCodexAndAgyAggregation(t *testing.T) {
 	if fin.Turns[0].TokensPerSecond() == nil || math.Abs(*fin.Turns[0].TokensPerSecond()-50) > 0.01 {
 		t.Fatalf("agy turn tps = %v, want 50", fin.Turns[0].TokensPerSecond())
 	}
-}
 
-func TestEmptyToolUseStartWaitsForFirstTokenDelta(t *testing.T) {
-	tr := New()
-	tr.MarkRequestStart(1000)
-	tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"m-tool"}}}`), 1200)
-	if tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu1","name":"Bash"}}}`), 1500) {
-		t.Fatal("空的 tool_use content_block_start 不应提前记录首字延迟")
-	}
-	if got := tr.Snapshot(nil).AvgTTFTMs; got != nil {
-		t.Fatalf("空 tool_use 块头后不应有 TTFT，实际 %v", *got)
-	}
-	if !tr.ObserveAt([]byte(`{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"input_json_delta","partial_json":"{\"cmd\":\"ls\"}"}}}`), 1900) {
-		t.Fatal("首个非空 input_json_delta 应触发首字延迟记录")
-	}
-	eqPtr(t, "tool input delta ttft", tr.Snapshot(nil).AvgTTFTMs, 900)
+	// ConversationResetBody 应清零未结算的 liveTiming
+	agy.ObserveBusFrame(agyHdr, bridgeproto.UsageUpdateBody{
+		Timing: &bridgeproto.StepTiming{TTFTMs: 2500, DurationMs: 1000, OutputTokens: 50},
+	}, 0)
+	agy.ObserveBusFrame(agyHdr, bridgeproto.ConversationResetBody{}, 0)
+	eqPtr(t, "reset keeps settled turn ttft only", agy.Snapshot(nil).AvgTTFTMs, 900)
 }
 
 func TestSilentToolStepBusThresholdAndHistoryTimingThought(t *testing.T) {
@@ -258,7 +183,6 @@ func TestSilentToolStepBusThresholdAndHistoryTimingThought(t *testing.T) {
 
 	t.Run("busStepTiming 严格遵守 500ms 下限", func(t *testing.T) {
 		tr := New()
-		tr.SetExternalTiming(true)
 		tr.ObserveBusFrame(
 			bridgeproto.Frame{Header: bridgeproto.Header{Harness: bridgeproto.HarnessAgy}},
 			bridgeproto.UsageUpdateBody{
@@ -277,7 +201,12 @@ func TestSilentToolStepBusThresholdAndHistoryTimingThought(t *testing.T) {
 	t.Run("历史回放恢复 ThoughtTokens、TTFT 与端到端 tok/s", func(t *testing.T) {
 		tr := New()
 		tr.BeginHistoryTurn("u1")
-		tr.ObserveHistory([]byte(`{"type":"assistant","timing":{"ttft_ms":1200,"ttft_steps":1,"decode_ms":4000,"decode_tokens":400},"message":{"id":"m1","model":"gemini-4-neon","usage":{"input_tokens":5000,"cache_read_input_tokens":20000,"output_tokens":400,"thought_tokens":160}}}`))
+		tr.RecordHistoryStep(HistoryStep{
+			MessageID: "m1",
+			Model:     "gemini-4-neon",
+			Timing:    StepTiming{TTFTMs: 1200, TTFTSteps: 1, DecodeMs: 4000, DecodeTokens: 400},
+			Usage:     &APITokens{Input: 5000, CacheRead: 20000, Output: 400, Thought: 160},
+		})
 		tr.FinishHistory()
 		snap := tr.Snapshot(nil)
 		if snap.TotalThoughtTokens != 160 || len(snap.Turns) != 1 || snap.Turns[0].ThoughtTokens != 160 {

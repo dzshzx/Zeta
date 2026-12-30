@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -175,9 +176,7 @@ func TestTimelineParityItemsNormalizedToolsAndUsage(t *testing.T) {
 	r := transcript.New("h-")
 	tr := usage.New()
 	for _, ev := range tl.Events {
-		if len(ev.Raw) > 0 {
-			tr.ObserveHistory(ev.Raw)
-		}
+		conv.ApplyHistoryEventUsage(tr, ev)
 		if ev.Type == "assistant" && ev.Message != nil {
 			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
 		} else if ev.Type == "user" && ev.Message != nil {

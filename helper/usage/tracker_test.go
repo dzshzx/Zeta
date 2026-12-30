@@ -13,28 +13,34 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// 样本为 stream-json 用量输出（三轮：两条短消息、一次 /compact），
-// 只留与用量有关的字段，会话号等换成了假的。用例和 Kotlin 的 UsageTrackerTest 一一对应。
-const (
-	start1 = `{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-opus-5-5","id":"msg_1","usage":{"input_tokens":2,"cache_creation_input_tokens":11329,"cache_read_input_tokens":13021,"output_tokens":4}}},"parent_tool_use_id":null}`
-	delta1 = `{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":2,"cache_creation_input_tokens":11329,"cache_read_input_tokens":13021,"output_tokens":4}},"parent_tool_use_id":null}`
-	// result 行的键序不固定：type 在后面
-	result1  = `{"duration_api_ms":1468,"duration_ms":2100,"total_cost_usd":0.09332420000000001,"usage":{"input_tokens":2,"cache_creation_input_tokens":11329,"cache_read_input_tokens":13021,"output_tokens":4},"modelUsage":{"claude-opus-5-5":{"inputTokens":2,"outputTokens":4,"cacheReadInputTokens":13021,"cacheCreationInputTokens":11329,"costUSD":0.09332420000000001,"contextWindow":1000000}},"type":"result","subtype":"success"}`
-	delta2   = `{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":2,"cache_creation_input_tokens":11482,"cache_read_input_tokens":15364,"output_tokens":4}},"parent_tool_use_id":null}`
-	result2  = `{"total_cost_usd":0.188341,"usage":{"input_tokens":2,"cache_creation_input_tokens":11482,"cache_read_input_tokens":15364,"output_tokens":4},"modelUsage":{"claude-opus-5-5":{"inputTokens":4,"outputTokens":8,"cacheReadInputTokens":28385,"cacheCreationInputTokens":22811,"costUSD":0.188341,"contextWindow":1000000}},"type":"result","subtype":"success"}`
-	boundary = `{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":26852,"post_tokens":7459,"cumulative_dropped_tokens":19393,"duration_ms":7070}}`
-	// /compact 这一轮：result.usage 全是 0，压缩请求的花费只体现在累计里
-	result3 = `{"is_error":false,"num_turns":0,"total_cost_usd":0.23370600000000002,"usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"modelUsage":{"claude-opus-5-5":{"inputTokens":2164,"outputTokens":607,"cacheReadInputTokens":52750,"cacheCreationInputTokens":25295,"costUSD":0.23370600000000002,"contextWindow":1000000}},"subtype":"success","result":"","type":"result"}`
-)
-
-func observe(t *Tracker, lines ...string) {
-	for _, l := range lines {
-		t.Observe([]byte(l))
+func busFrame(t *testing.T, hdr bridgeproto.Header, body bridgeproto.Body) []byte {
+	t.Helper()
+	if hdr.Harness == "" {
+		hdr.Harness = bridgeproto.HarnessAgy
 	}
+	raw, err := bridgeproto.EncodeFrame(hdr, body)
+	if err != nil {
+		t.Fatalf("EncodeFrame(%T): %v", body, err)
+	}
+	return raw
 }
 
-func contextAnswer(totalTokens, maxTokens int64) []byte {
-	return fmt.Appendf(nil, `{"subtype":"success","request_id":"zeta-9","response":{"totalTokens":%d,"maxTokens":%d,"model":"claude-opus-5-5"}}`, totalTokens, maxTokens)
+func contextBusAnswer(t *testing.T, r bridgeproto.ContextUsageResult) bridgeproto.ControlResponseBody {
+	t.Helper()
+	raw, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bridgeproto.ControlResponseBody{RequestID: "zeta-9", OK: true, Result: raw}
+}
+
+func settingsBusAnswer(t *testing.T, r bridgeproto.SettingsResult) bridgeproto.ControlResponseBody {
+	t.Helper()
+	raw, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bridgeproto.ControlResponseBody{RequestID: "zeta-3", OK: true, Result: raw}
 }
 
 func eq[T comparable](t *testing.T, what string, got, want T) {
@@ -65,12 +71,27 @@ func near(t *testing.T, what string, got *float64, want, tolerance float64) {
 func TestContextIsTheLastRequestAndCompactionShrinksIt(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(0)
-	observe(meter, start1)
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.SessionInitBody{Model: "claude-opus-5-5"}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{
+		Model:         "claude-opus-5-5",
+		ContextUsed:   24356,
+		ContextWindow: 1_000_000,
+	}))
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 24356)
-	observe(meter, delta1, result1, delta2)
-	// 和压缩时报告的 pre_tokens 一致
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 2100,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 2, OutputTokens: 4, CacheReadTokens: 13021, CacheWriteTokens: 11329},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"claude-opus-5-5": {ContextWindow: 1_000_000}},
+	}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{ContextUsed: 26852}))
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 26852)
-	observe(meter, result2, boundary)
+
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.CompactBoundaryBody{
+		Trigger:    "manual",
+		PreTokens:  26852,
+		PostTokens: 7459,
+	}))
 	after := meter.Snapshot(nil)
 	eqPtr(t, "压缩后 context", after.ContextTokens, 7459)
 	eq(t, "compactions", after.Compactions, 1)
@@ -79,96 +100,114 @@ func TestContextIsTheLastRequestAndCompactionShrinksIt(t *testing.T) {
 	eqPtr(t, "window", after.ContextWindow, 1_000_000)
 	// post_tokens 不含系统提示和工具：压缩后引擎的估算到了就换上
 	eq(t, "estimated", after.ContextEstimated, true)
-	meter.ContextUsageAnswered(contextAnswer(27040, 400_000))
+	meter.ContextUsageAnsweredBus(contextBusAnswer(t, bridgeproto.ContextUsageResult{
+		Model:       "claude-opus-5-5",
+		TotalTokens: 27040,
+		MaxTokens:   400_000,
+	}))
 	eqPtr(t, "估算的 context", meter.Snapshot(nil).ContextTokens, 27040)
 	eq(t, "estimated", meter.Snapshot(nil).ContextEstimated, true)
 	eqPtr(t, "引擎上报的窗口", meter.Snapshot(nil).ContextWindow, 400_000)
 	// 有实测数之后，估算不再覆盖它
-	observe(meter, delta2)
-	meter.ContextUsageAnswered(contextAnswer(30000, 400_000))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{ContextUsed: 26852}))
+	meter.ContextUsageAnsweredBus(contextBusAnswer(t, bridgeproto.ContextUsageResult{
+		Model:       "claude-opus-5-5",
+		TotalTokens: 30000,
+		MaxTokens:   400_000,
+	}))
 	eqPtr(t, "实测的 context", meter.Snapshot(nil).ContextTokens, 26852)
 	eq(t, "estimated", meter.Snapshot(nil).ContextEstimated, false)
 }
 
-func TestTurnsAreDeltasOfTheProcessTotals(t *testing.T) {
+func TestTurnsAndResetOnBusV2(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(0)
-	observe(meter, start1, delta1, result1, delta2, result2, boundary, result3)
-	u := meter.Snapshot(nil)
-	if len(u.Turns) != 3 {
-		t.Fatalf("turns = %d，应为 3", len(u.Turns))
-	}
-	eq(t, "turn 0", u.Turns[0].Tokens, Tokens{2, 4, 13021, 11329})
-	near(t, "turn 0 cost", u.Turns[0].CostUSD, 0.0933242, 1e-9)
-	eqPtr(t, "turn 0 duration", u.Turns[0].DurationMs, 2100)
-	eq(t, "turn 1", u.Turns[1].Tokens, Tokens{2, 4, 15364, 11482})
-	near(t, "turn 1 cost", u.Turns[1].CostUSD, 0.188341-0.0933242, 1e-9)
-	eq(t, "turn 2", u.Turns[2].Tokens, Tokens{2160, 599, 24365, 2484})
-	near(t, "turn 2 cost", u.Turns[2].CostUSD, 0.233706-0.188341, 1e-9)
-	near(t, "total cost", u.TotalCost, 0.233706, 1e-9)
-	eq(t, "total", u.Total, Tokens{2164, 607, 52750, 25295})
-	eq(t, "cost partial", u.CostPartial, false)
-}
-
-func TestResumedProcessWithoutCarriedTotalsKeepsCost(t *testing.T) {
-	meter := New()
-	meter.ProcessStarted(0)
-	observe(meter, result1)
-	near(t, "cost", meter.Snapshot(nil).Turns[0].CostUSD, 0.0933242, 1e-9)
-}
-
-func TestCountersThatStartOverDoNotGiveNegativeTurns(t *testing.T) {
-	meter := New()
-	meter.ProcessStarted(0)
-	observe(meter, result1, result2, `{"type":"conversation_reset","new_conversation_id":"s2"}`)
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.SessionInitBody{Model: "gemini-4-neon"}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 2100,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 1000, OutputTokens: 100, CacheReadTokens: 10000, CacheWriteTokens: 200},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"gemini-4-neon": {ContextWindow: 1_000_000}},
+	}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{ContextUsed: 11300}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.ConversationResetBody{NewSessionID: "s2"}))
 	if c := meter.Snapshot(nil).ContextTokens; c != nil {
 		t.Errorf("/clear 之后 context 应当没有，得到 %d", *c)
 	}
-	observe(meter, `{"type":"result","total_cost_usd":0.01,"usage":{"input_tokens":3,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":900},"modelUsage":{"claude-opus-5-5":{"inputTokens":3,"outputTokens":5,"cacheReadInputTokens":0,"cacheCreationInputTokens":900}}}`)
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCompleted,
+		Usage:   &bridgeproto.TokenUsage{InputTokens: 3, OutputTokens: 5, CacheWriteTokens: 900},
+	}))
 	turns := meter.Snapshot(nil).Turns
-	last := turns[len(turns)-1]
-	eq(t, "tokens", last.Tokens, Tokens{3, 5, 0, 900})
-	near(t, "cost", last.CostUSD, 0.01, 1e-9)
+	if len(turns) != 2 {
+		t.Fatalf("turns = %d, want 2", len(turns))
+	}
+	eqPtr(t, "turn 0 duration", turns[0].DurationMs, 2100)
+	eq(t, "turn 1 tokens", turns[1].Tokens, Tokens{3, 5, 0, 900})
 }
 
-func TestSubagentMessagesDoNotMoveTheContext(t *testing.T) {
+func TestSubagentFramesDoNotMoveTheContext(t *testing.T) {
 	meter := New()
-	observe(meter, delta1,
-		`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":5,"cache_read_input_tokens":90000,"output_tokens":10}},"parent_tool_use_id":"toolu_1"}`)
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{ContextUsed: 24356}))
+	meter.Observe(busFrame(t, bridgeproto.Header{ParentAgentID: "toolu_1"}, bridgeproto.UsageUpdateBody{ContextUsed: 90015}))
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 24356)
 }
 
 func TestReportedWindowWinsAndIsRemembered(t *testing.T) {
 	meter := New()
-	observe(meter, result1)
-	meter.ContextUsageAnswered([]byte(`{"subtype":"success","request_id":"zeta-2","response":{"totalTokens":12410,"maxTokens":400000,"rawMaxTokens":400000,"model":"claude-opus-5-5"}}`))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 2, OutputTokens: 4, CacheReadTokens: 13021, CacheWriteTokens: 11329},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"claude-opus-5-5": {ContextWindow: 1_000_000}},
+	}))
+	meter.ContextUsageAnsweredBus(contextBusAnswer(t, bridgeproto.ContextUsageResult{
+		TotalTokens: 12410,
+		MaxTokens:   400_000,
+		Model:       "claude-opus-5-5",
+	}))
 	u := meter.Snapshot(nil)
 	eqPtr(t, "window", u.ContextWindow, 400_000)
 	model, window, ok := meter.LearnedWindow()
 	if !ok || model != "claude-opus-5-5" || window != 400_000 {
 		t.Errorf("learned = %q %d %v", model, window, ok)
 	}
-	// result1 之前没有消息事件，上下文先用引擎的估算
+	// 之前没有上下文实测数，先用引擎估算
 	eqPtr(t, "context", u.ContextTokens, 12410)
-	meter.SettingsAnswered([]byte(`{"subtype":"success","request_id":"zeta-3","response":{"effective":{},"applied":{"model":"claude-opus-5-5","effort":"xhigh"}}}`))
+	meter.SettingsAnsweredBus(settingsBusAnswer(t, bridgeproto.SettingsResult{
+		Model:  "claude-opus-5-5",
+		Effort: "xhigh",
+	}))
 	eq(t, "applied effort", meter.Snapshot(nil).AppliedEffort, "xhigh")
 }
 
-var historyLines = []string{
-	`{"type":"user","message":{"content":[{"type":"text","text":"a"}]}}`,
-	`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":2,"output_tokens":40,"cache_read_input_tokens":100,"cache_creation_input_tokens":10},"content":[{"type":"thinking","thinking":"x"}]}}`,
-	`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":2,"output_tokens":40,"cache_read_input_tokens":100,"cache_creation_input_tokens":10},"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{}}]}}`,
-	`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}}`,
-	`{"type":"assistant","message":{"id":"m2","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":5,"cache_read_input_tokens":150,"cache_creation_input_tokens":20},"content":[{"type":"text","text":"done"}]}}`,
-	`{"type":"user","message":{"content":[{"type":"text","text":"b"}]}}`,
-	`{"type":"assistant","message":{"id":"m3","model":"claude-opus-5-5","usage":{"input_tokens":1,"output_tokens":2,"cache_read_input_tokens":170,"cache_creation_input_tokens":8},"content":[{"type":"text","text":"ok"}]}}`,
-}
-
-func readHistory(lines []string) *Tracker {
+func buildSampleHistory(extra ...func(*Tracker)) *Tracker {
 	h := New()
-	for _, l := range lines {
-		h.ObserveHistory([]byte(l))
+	h.BeginHistoryTurn("")
+	// 同 MessageID 重复上报应去重覆盖
+	h.RecordHistoryStep(HistoryStep{
+		MessageID: "m1",
+		Model:     "claude-opus-5-5",
+		Usage:     &APITokens{Input: 2, Output: 40, CacheRead: 100, CacheWrite: 10},
+	})
+	h.RecordHistoryStep(HistoryStep{
+		MessageID: "m1",
+		Model:     "claude-opus-5-5",
+		Usage:     &APITokens{Input: 2, Output: 40, CacheRead: 100, CacheWrite: 10},
+	})
+	for _, fn := range extra {
+		fn(h)
 	}
+	h.RecordHistoryStep(HistoryStep{
+		MessageID: "m2",
+		Model:     "claude-opus-5-5",
+		Usage:     &APITokens{Input: 1, Output: 5, CacheRead: 150, CacheWrite: 20},
+	})
+	h.BeginHistoryTurn("")
+	h.RecordHistoryStep(HistoryStep{
+		MessageID: "m3",
+		Model:     "claude-opus-5-5",
+		Usage:     &APITokens{Input: 1, Output: 2, CacheRead: 170, CacheWrite: 8},
+	})
 	h.FinishHistory()
 	return h
 }
@@ -181,7 +220,7 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 	if err := known.LearnFor("agy", "claude-opus-5-5", 400_000); err != nil {
 		t.Fatal(err)
 	}
-	history := readHistory(historyLines)
+	history := buildSampleHistory()
 	restored := history.SnapshotFor(known, "agy")
 	eqPtr(t, "context", restored.ContextTokens, 181)
 	eqPtr(t, "window", restored.ContextWindow, 400_000)
@@ -197,19 +236,29 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 	eq(t, "cost estimated", restored.CostEstimated, true)
 	eq(t, "cost partial", restored.CostPartial, false)
 
-	compacted := readHistory(append(append([]string(nil), historyLines...),
-		`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":181,"post_tokens":60}}`))
+	compacted := buildSampleHistory()
+	compacted.RecordHistoryCompact(ptr(int64(60)))
+	compacted.FinishHistory()
 	eqPtr(t, "压缩后 context", compacted.Snapshot(nil).ContextTokens, 60)
 	eq(t, "compactions", compacted.Snapshot(nil).Compactions, 1)
 	// 重新打开后起了进程：压缩后的数是估算，换成引擎报的
 	reopened := New()
 	reopened.PrependHistory(compacted)
-	reopened.ContextUsageAnswered(contextAnswer(24400, 400_000))
+	reopened.ContextUsageAnsweredBus(contextBusAnswer(t, bridgeproto.ContextUsageResult{
+		Model:       "claude-opus-5-5",
+		TotalTokens: 24400,
+		MaxTokens:   400_000,
+	}))
 	eqPtr(t, "重新打开后 context", reopened.Snapshot(nil).ContextTokens, 24400)
 
 	live := New()
 	live.ProcessStarted(0)
-	observe(live, result1)
+	live.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 2100,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 2, OutputTokens: 4, CacheReadTokens: 13021, CacheWriteTokens: 11329},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"claude-opus-5-5": {ContextWindow: 1_000_000}},
+	}))
 	live.PrependHistory(history)
 	merged := live.Snapshot(nil)
 	eq(t, "merged turns", len(merged.Turns), 3)
@@ -236,8 +285,17 @@ func TestLevelsAndFormatting(t *testing.T) {
 	}
 	eq(t, "FormatCost", FormatCost(0.0933242), "$0.0933")
 	eq(t, "FormatCost", FormatCost(1.5), "$1.50")
-	eq(t, "CompactNotice", CompactNotice([]byte(boundary)).String(), "上下文已压缩（压缩前 26.9K）")
-	eq(t, "CompactNotice auto", CompactNotice([]byte(`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto"}}`)).String(), "上下文已自动压缩")
+	manualBoundary := busFrame(t, bridgeproto.Header{}, bridgeproto.CompactBoundaryBody{
+		Trigger:    "manual",
+		PreTokens:  26852,
+		PostTokens: 7459,
+	})
+	autoBoundary := busFrame(t, bridgeproto.Header{}, bridgeproto.CompactBoundaryBody{
+		Trigger: "auto",
+	})
+	eq(t, "CompactNotice", CompactNotice(manualBoundary).String(), "上下文已压缩（压缩前 26.9K）")
+	eq(t, "CompactNotice auto", CompactNotice(autoBoundary).String(), "上下文已自动压缩")
+	eq(t, "CompactNoticeMeta", CompactNoticeMeta("auto", ptr(int64(26852))).String(), "上下文已自动压缩（压缩前 26.9K）")
 }
 
 // 进位照 Java 的 String.format：最短十进制写法上逢五进一。
@@ -303,7 +361,12 @@ func TestCacheHitRateAndFormatting(t *testing.T) {
 func TestCompactPointAndFractions(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(50)
-	meter.ContextUsageAnswered([]byte(`{"response":{"totalTokens":100000,"maxTokens":400000,"isAutoCompactEnabled":true,"autoCompactThreshold":367000}}`))
+	meter.ContextUsageAnsweredBus(contextBusAnswer(t, bridgeproto.ContextUsageResult{
+		TotalTokens:          100000,
+		MaxTokens:            400000,
+		IsAutoCompactEnabled: true,
+		AutoCompactThreshold: 367000,
+	}))
 	u := meter.Snapshot(nil)
 	eqPtr(t, "compact at", u.CompactAt, 190_000)
 	eqPtr(t, "auto compact", u.AutoCompact, true)
@@ -321,7 +384,11 @@ func TestCompactPointAndFractions(t *testing.T) {
 	eqPtr(t, "29%", compactThreshold(ptr[int64](100_000-summaryBuffer), 29), 28_999)
 	eqPtr(t, "百分比不在 1..100", compactThreshold(ptr[int64](5000), 0), 5000)
 
-	meter.ContextUsageAnswered([]byte(`{"response":{"maxTokens":1000000,"isAutoCompactEnabled":false}}`))
+	meter.ContextUsageAnsweredBus(contextBusAnswer(t, bridgeproto.ContextUsageResult{
+		MaxTokens:            1000000,
+		IsAutoCompactEnabled: false,
+		AutoCompactThreshold: 367000,
+	}))
 	u = meter.Snapshot(nil)
 	if u.CompactAt != nil || u.CompactFraction != nil {
 		t.Errorf("自动压缩关着时不该有压缩点：%v %v", u.CompactAt, u.CompactFraction)
@@ -336,12 +403,13 @@ func TestCompactPointAndFractions(t *testing.T) {
 func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 	u := func(s string) *apiUsage {
 		var a apiUsage
-		if !decode([]byte(s), &a) {
-			t.Fatal(s)
+		if err := json.Unmarshal([]byte(s), &a); err != nil {
+			t.Fatal(s, err)
 		}
 		return &a
 	}
 	plain := u(`{"input_tokens":1000000}`)
+	plainAPI := APITokens{Input: 1_000_000}
 	for model, want := range map[string]float64{
 		"claude-opus-5-5":                4,
 		"claude-opus-5-5-20261001":       4,
@@ -383,16 +451,23 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 	} {
 		got, ok := estimateCost(model, plain)
 		if !ok || got != want {
-			t.Errorf("%s：%v %v，应为 %v", model, got, ok, want)
+			t.Errorf("%s estimateCost：%v %v，应为 %v", model, got, ok, want)
+		}
+		gotAPI, okAPI := estimateAPITokensCost(model, plainAPI)
+		if !okAPI || gotAPI != want {
+			t.Errorf("%s estimateAPITokensCost：%v %v，应为 %v", model, gotAPI, okAPI, want)
 		}
 	}
 	for _, unknown := range []string{"claude-unknown-1", "gemini-3.8-flash"} {
 		if _, ok := estimateCost(unknown, plain); ok {
 			t.Errorf("不在表里的模型 %s 应当算不出来", unknown)
 		}
+		if _, ok := estimateAPITokensCost(unknown, plainAPI); ok {
+			t.Errorf("不在表里的模型 %s (APITokens) 应当算不出来", unknown)
+		}
 	}
 	// Gemini 3.5 Flash-Lite：输入 $0.30、缓存读 $0.03、输出 $2.50、默认缓存写 1.25 倍 ($0.375)
-	gotLite, ok := estimateCost("gemini-3.5-flash-lite", u(`{"input_tokens":100000,"cache_read_input_tokens":1000000,"cache_creation_input_tokens":200000,"output_tokens":10000}`))
+	gotLite, ok := estimateAPITokensCost("gemini-3.5-flash-lite", APITokens{Input: 100_000, CacheRead: 1_000_000, CacheWrite: 200_000, Output: 10_000})
 	wantLite := (100_000*0.30 + 1_000_000*0.03 + 200_000*0.30*1.25 + 10_000*2.50) / 1e6
 	if !ok || math.Abs(gotLite-wantLite) > 1e-12 {
 		t.Errorf("Gemini 3.5 Flash-Lite 费用 = %v (ok=%v)，应为 %v", gotLite, ok, wantLite)
@@ -400,13 +475,20 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 	if _, ok := estimateCost("claude-opus-5-5", u(`{}`)); ok {
 		t.Error("空的 usage 应当算不出来")
 	}
+	if _, ok := estimateAPITokensCost("claude-opus-5-5", APITokens{}); ok {
+		t.Error("全零 APITokens 应当算不出来")
+	}
 	// Claude：5 分钟档按 1.25 倍、其余按 2 倍；快速模式整体 2 倍
-	got, _ := estimateCost("claude-opus-5-5", u(`{"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":400000},"speed":"fast"}`))
+	got, _ := estimateAPITokensCost("claude-opus-5-5", APITokens{
+		CacheWrite:    1_000_000,
+		CacheCreation: &CacheCreation{Ephemeral5m: 400_000},
+		Speed:         "fast",
+	})
 	if want := (400_000*4*1.25 + 600_000*4*2) * 2 / 1e6; math.Abs(got-want) > 1e-12 {
 		t.Errorf("Claude 缓存写入 = %v，应为 %v", got, want)
 	}
 	// Gemini 4：输入 $3、缓存读 $0.15、输出 $15、默认缓存写 1.25 倍 ($3.75)
-	gotGem, ok := estimateCost("gemini-4-neon-high", u(`{"input_tokens":100000,"cache_read_input_tokens":1000000,"cache_creation_input_tokens":200000,"output_tokens":10000}`))
+	gotGem, ok := estimateAPITokensCost("gemini-4-neon-high", APITokens{Input: 100_000, CacheRead: 1_000_000, CacheWrite: 200_000, Output: 10_000})
 	wantGem := (100_000*3 + 1_000_000*0.15 + 200_000*3*1.25 + 10_000*15) / 1e6
 	if !ok || math.Abs(gotGem-wantGem) > 1e-12 {
 		t.Errorf("Gemini 4 Neon 费用 = %v (ok=%v)，应为 %v", gotGem, ok, wantGem)
@@ -415,67 +497,30 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 
 func TestAgyMultiTurnEstimatesEveryTurn(t *testing.T) {
 	meter := New()
-	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-neon-high","usage":{"input_tokens":25000}}}`))
-	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":500000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-neon-high":{"inputTokens":100000,"outputTokens":10000,"cacheReadInputTokens":500000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
-	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-carbon-high","usage":{"input_tokens":40000}}}`))
-	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":50000,"output_tokens":5000,"cache_read_input_tokens":200000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-carbon-high":{"inputTokens":150000,"outputTokens":15000,"cacheReadInputTokens":700000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
-	// 第 3 轮：抢占迟到轮次并入 modelUsage，使增量 tokens (80k/8k/300k) 大于单轮 usage (50k/5k/200k)，仍应按单模型增量估全额
-	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-carbon-high","usage":{"input_tokens":50000}}}`))
-	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":50000,"output_tokens":5000,"cache_read_input_tokens":200000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-carbon-high":{"inputTokens":230000,"outputTokens":23000,"cacheReadInputTokens":1000000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{Model: "gemini-4-neon-high", ContextUsed: 25000}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 100000, OutputTokens: 10000, CacheReadTokens: 500000},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"gemini-4-neon-high": {ContextWindow: 512000}},
+	}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{Model: "gemini-4-carbon-high", ContextUsed: 40000}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 50000, OutputTokens: 5000, CacheReadTokens: 200000},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"gemini-4-carbon-high": {ContextWindow: 512000}},
+	}))
 
 	snap := meter.Snapshot(nil)
-	if len(snap.Turns) != 3 {
-		t.Fatalf("turns = %d，应为 3", len(snap.Turns))
+	if len(snap.Turns) != 2 {
+		t.Fatalf("turns = %d，应为 2", len(snap.Turns))
 	}
 	want1 := (100_000*3 + 500_000*0.15 + 10_000*15) / 1e6
 	want2 := (50_000*4 + 200_000*0.20 + 5_000*20) / 1e6
-	want3 := (80_000*4 + 300_000*0.20 + 8_000*20) / 1e6
 	near(t, "turn 0 cost", snap.Turns[0].CostUSD, want1, 1e-12)
 	near(t, "turn 1 cost", snap.Turns[1].CostUSD, want2, 1e-12)
-	near(t, "turn 2 cost", snap.Turns[2].CostUSD, want3, 1e-12)
-	near(t, "total cost", snap.TotalCost, want1+want2+want3, 1e-12)
+	near(t, "total cost", snap.TotalCost, want1+want2, 1e-12)
 	eq(t, "cost estimated", snap.CostEstimated, true)
 	eq(t, "cost partial", snap.CostPartial, false)
-}
-
-func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
-	meter := New()
-	meter.ProcessStarted(0)
-	m1 := `{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0}},"parent_tool_use_id":null}`
-	if !meter.Observe([]byte(m1)) {
-		t.Fatal("首条主对话 assistant 应触发变化")
-	}
-	if meter.Observe([]byte(m1)) {
-		t.Fatal("重复的同 id 同 usage 不应再次触发变化")
-	}
-	sub1 := `{"type":"assistant","message":{"id":"s1","model":"claude-sonnet-5-5","usage":{"input_tokens":500,"output_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}},"parent_tool_use_id":"toolu_1"}`
-	if !meter.Observe([]byte(sub1)) {
-		t.Fatal("子代理 assistant 应触发实时用量变化")
-	}
-
-	mid := meter.Snapshot(nil)
-	eqPtr(t, "进行中 context 只看主对话", mid.ContextTokens, 11200)
-	eq(t, "进行中 turns 为空", len(mid.Turns), 0)
-	eq(t, "进行中 total 含主对话与子代理", mid.Total, Tokens{Input: 1500, Output: 300, CacheRead: 12000})
-	wantMidCost := (1000*4+200*20+10000*0.20)/1e6 + (500*2+100*10+2000*0.10)/1e6
-	near(t, "进行中估算费用", mid.TotalCost, wantMidCost, 1e-12)
-	eq(t, "进行中费用标估算", mid.CostEstimated, true)
-
-	// result 到达后清空 liveMsgs，以权威累计结算，不重复计算
-	meter.Observe([]byte(`{"type":"result","subtype":"success","total_cost_usd":0.05,"usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0},"modelUsage":{"claude-opus-5-5":{"inputTokens":1000,"outputTokens":200,"cacheReadInputTokens":10000,"cacheCreationInputTokens":0},"claude-sonnet-5-5":{"inputTokens":500,"outputTokens":100,"cacheReadInputTokens":2000,"cacheCreationInputTokens":0}}}`))
-	done := meter.Snapshot(nil)
-	eq(t, "结算后 total 不重复", done.Total, Tokens{Input: 1500, Output: 300, CacheRead: 12000})
-	near(t, "结算后费用用权威值", done.TotalCost, 0.05, 1e-12)
-	eq(t, "结算后不再标估算", done.CostEstimated, false)
-
-	sub2 := `{"type":"assistant","message":{"id":"s2","model":"claude-sonnet-5-5","usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}},"parent_tool_use_id":"toolu_bg"}`
-	if !meter.Observe([]byte(sub2)) {
-		t.Fatal("空闲期后台子代理应触发变化")
-	}
-	afterBg := meter.Snapshot(nil)
-	eq(t, "后台增量并入 total", afterBg.Total, Tokens{Input: 2500, Output: 350, CacheRead: 12000})
-	near(t, "后台增量并入费用", afterBg.TotalCost, 0.05+(1000*2+50*10)/1e6, 1e-12)
-	eq(t, "含未结算估算标 estimated", afterBg.CostEstimated, true)
 }
 
 func TestKnownWindowsAreKeptPerHost(t *testing.T) {
@@ -539,7 +584,17 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 func TestUsageJSON(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(0)
-	observe(meter, start1, delta1, result1)
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.UsageUpdateBody{
+		Model:         "claude-opus-5-5",
+		ContextUsed:   24356,
+		ContextWindow: 1_000_000,
+	}))
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 2100,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 2, OutputTokens: 4, CacheReadTokens: 13021, CacheWriteTokens: 11329},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"claude-opus-5-5": {ContextWindow: 1_000_000}},
+	}))
 	data, err := json.Marshal(meter.Snapshot(nil))
 	if err != nil {
 		t.Fatal(err)
@@ -548,7 +603,7 @@ func TestUsageJSON(t *testing.T) {
 	for _, part := range []string{
 		`"context_tokens":24356`, `"context_window":1000000`, `"model":"claude-opus-5-5"`,
 		`"tokens":{"input":2,"output":4,"cache_read":13021,"cache_write":11329,"total":24356}`, `"duration_ms":2100`,
-		`"total_cost":0.0933242`, `"fraction":0.024356`, `"level":"normal"`,
+		`"fraction":0.024356`, `"level":"normal"`,
 	} {
 		if !strings.Contains(got, part) {
 			t.Errorf("JSON 里没有 %s：%s", part, got)
@@ -561,13 +616,18 @@ func TestUsageJSON(t *testing.T) {
 	}
 }
 
-func TestMalformedLines(t *testing.T) {
+func TestMalformedAndLegacyLinesIgnored(t *testing.T) {
 	meter := New()
 	if meter.Observe([]byte(`not json`)) {
 		t.Error("不是 JSON 的行不该算变化")
 	}
-	observe(meter, `{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":"x","output_tokens":7}},"parent_tool_use_id":null}`)
-	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 7)
+	// 旧 stream-json 格式已彻底移除，Observe 应忽略
+	if meter.Observe([]byte(`{"type":"stream_event","event":{"type":"message_delta","usage":{"input_tokens":100,"output_tokens":7}}}`)) {
+		t.Error("旧 stream-json 行不应再被消费")
+	}
+	if meter.Snapshot(nil).ContextTokens != nil {
+		t.Error("非法/旧格式行不应修改 ContextTokens")
+	}
 }
 
 func TestUsageRoundTripsThroughJSON(t *testing.T) {
@@ -589,12 +649,12 @@ func TestUsageRoundTripsThroughJSON(t *testing.T) {
 }
 
 func TestHistorySubagentUsageCountsInItsTurn(t *testing.T) {
-	lines := append([]string(nil), historyLines[:3]...)
-	lines = append(lines, `{"type":"subagent_usage","tool_use_id":"t1","models":[`+
-		`{"model":"claude-sonnet-5-5","usage":{"input_tokens":10,"output_tokens":100,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0}},`+
-		`{"model":"claude-unknown","usage":{"input_tokens":1,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}]}`)
-	lines = append(lines, historyLines[3:]...)
-	restored := readHistory(lines).Snapshot(nil)
+	restored := buildSampleHistory(func(h *Tracker) {
+		h.RecordHistorySubagent("t1", []SubagentUsageModel{
+			{Model: "claude-sonnet-5-5", Usage: APITokens{Input: 10, Output: 100, CacheRead: 1000}},
+			{Model: "claude-unknown", Usage: APITokens{Input: 1}},
+		})
+	}).Snapshot(nil)
 	eqPtr(t, "context", restored.ContextTokens, 181)
 	if len(restored.Turns) != 2 {
 		t.Fatalf("turns = %d，应为 2", len(restored.Turns))
@@ -604,41 +664,36 @@ func TestHistorySubagentUsageCountsInItsTurn(t *testing.T) {
 		t.Fatalf("turn 0 cost = %v，应估不出来", *restored.Turns[0].CostUSD)
 	}
 
-	priced := append([]string(nil), historyLines[:3]...)
-	priced = append(priced, `{"type":"subagent_usage","tool_use_id":"t1","models":[`+
-		`{"model":"claude-sonnet-5-5","usage":{"input_tokens":10,"output_tokens":100,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0}}]}`)
-	priced = append(priced, historyLines[3:]...)
-	turn := readHistory(priced).Snapshot(nil).Turns[0]
+	turn := buildSampleHistory(func(h *Tracker) {
+		h.RecordHistorySubagent("t1", []SubagentUsageModel{
+			{Model: "claude-sonnet-5-5", Usage: APITokens{Input: 10, Output: 100, CacheRead: 1000}},
+		})
+	}).Snapshot(nil).Turns[0]
 	// 主对话的 1202e-6，加上 Sonnet 5.5 的 10×2 + 100×10 + 1000×0.1 = 1120（每百万）
 	near(t, "turn 0 cost", turn.CostUSD, 1202e-6+1120e-6, 1e-12)
 	eq(t, "estimated", turn.CostEstimated, true)
 }
 
-func TestLiveSubagentSurvivesZeroResultAndUnknownBaseResult(t *testing.T) {
-	meter := New()
-	observe(meter,
-		`{"type":"assistant","parent_tool_use_id":"toolu_bg","message":{"id":"sub_1","model":"claude-sonnet-5-5","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":500,"cache_creation_input_tokens":0}}}`,
-		`{"type":"result","subtype":"success","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}`,
-	)
-	eq(t, "after zero result", meter.Snapshot(nil).Total, Tokens{Input: 100, Output: 20, CacheRead: 500})
+func TestHistoryCacheCreationSpeedAndTurnDuration(t *testing.T) {
+	h := New()
+	h.BeginHistoryTurn("")
+	h.RecordHistoryStep(HistoryStep{
+		MessageID: "m1",
+		Model:     "claude-opus-5-5",
+		Usage: &APITokens{
+			CacheWrite:    1_000_000,
+			CacheCreation: &CacheCreation{Ephemeral5m: 1_000_000},
+			Speed:         "fast",
+		},
+	})
+	h.RecordHistorySubagent("t1", []SubagentUsageModel{
+		{Model: "claude-sonnet-5-5", Usage: APITokens{Input: 1_000_000}},
+		{Model: "claude-sonnet-5-5", Usage: APITokens{Input: 1_000_000, Speed: "fast"}},
+	})
+	h.RecordHistoryTurnDuration(4250)
+	h.FinishHistory()
 
-	observe(meter,
-		`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"main_1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`,
-		`{"type":"result","subtype":"success","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"modelUsage":{"claude-opus-5-5":{"inputTokens":900,"outputTokens":50,"cacheReadInputTokens":0,"cacheCreationInputTokens":0}}}`,
-	)
-	eq(t, "after unknown-base result", meter.Snapshot(nil).Total, Tokens{Input: 110, Output: 25, CacheRead: 500})
-}
-
-func TestObserveHistoryCacheCreationSpeedAndTurnDuration(t *testing.T) {
-	lines := []string{
-		`{"type":"user","message":{"content":[{"type":"text"}]}}`,
-		`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":1000000},"speed":"fast"}}}`,
-		`{"type":"subagent_usage","tool_use_id":"t1","models":[` +
-			`{"model":"claude-sonnet-5-5","usage":{"input_tokens":1000000,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}},` +
-			`{"model":"claude-sonnet-5-5","usage":{"input_tokens":1000000,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"speed":"fast"}}]}`,
-		`{"type":"system","subtype":"turn_duration","duration_ms":4250}`,
-	}
-	snap := readHistory(lines).Snapshot(nil)
+	snap := h.Snapshot(nil)
 	if len(snap.Turns) != 1 {
 		t.Fatalf("turns = %d, want 1", len(snap.Turns))
 	}
@@ -649,14 +704,15 @@ func TestObserveHistoryCacheCreationSpeedAndTurnDuration(t *testing.T) {
 	near(t, "turn cost", turn.CostUSD, 16.0, 1e-9)
 }
 
-func TestCodexResultEstimatesCostFromModelUsageKey(t *testing.T) {
+func TestTurnResultEstimatesCostFromModelUsageKey(t *testing.T) {
 	meter := New()
 	meter.ProcessStarted(0)
-	// 首轮未先收到带 model 的 assistant，result 仅通过 modelUsage 携带模型键 gpt-6.2-astra
-	observe(meter,
-		`{"type":"result","subtype":"success","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":500000,"cache_creation_input_tokens":0},`+
-			`"modelUsage":{"gpt-6.2-astra":{"inputTokens":200000,"outputTokens":20000,"cacheReadInputTokens":1000000,"cacheCreationInputTokens":0}}}`,
-	)
+	// 首轮未先收到 SessionInit/UsageUpdate，TurnResultBody 仅通过 ModelUsage 携带模型键 gpt-6.2-astra
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 200000, OutputTokens: 20000, CacheReadTokens: 1000000},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"gpt-6.2-astra": {InputTokens: 200000, OutputTokens: 20000, CacheReadTokens: 1000000}},
+	}))
 	snap := meter.Snapshot(nil)
 	eq(t, "model", snap.Model, "gpt-6.2-astra")
 	// 200k * 8 + 1M * 0.4 + 20k * 40 = 1.6 + 0.4 + 0.8 = 2.8 USD
@@ -665,19 +721,30 @@ func TestCodexResultEstimatesCostFromModelUsageKey(t *testing.T) {
 	eq(t, "cost partial", snap.CostPartial, false)
 }
 
-func TestCodexUsageDuringHistoryLoadAndResume(t *testing.T) {
+func TestCodexUsageResumeAndReset(t *testing.T) {
 	history := New()
 	history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-6.3-astra", Total: &Tokens{Input: 100, CacheRead: 500, Output: 50}})
 	history.AddCodexChild(CodexUsage{TurnID: "a", Model: "gpt-5.4"}, Tokens{Input: 40, Output: 10})
+	history.ResumeCodexTurn("a")
+
 	tracker := New()
-	tracker.AwaitHistory()
-	const update = `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"a","total":{"input":150,"cache_read":600,"output":60},"last":{"input":50,"cache_read":100,"output":10}}}}`
-	const result = `{"type":"result","codex_turn_id":"a","duration_ms":500,"usage":{"input_tokens":50,"output_tokens":10},"modelUsage":{"gpt-6.3-astra":{"inputTokens":150,"cacheReadInputTokens":600,"outputTokens":60}}}`
-	tracker.Observe([]byte(update))
-	tracker.Observe([]byte(result))
 	tracker.PrependHistory(history)
 	tracker.ProcessStarted(0)
-	if tracker.Observe([]byte(update)) {
+	update := busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessCodex, TurnID: "a"}, bridgeproto.UsageUpdateBody{
+		LastUsage:  &bridgeproto.TokenUsage{InputTokens: 50, CacheReadTokens: 100, OutputTokens: 10},
+		TotalUsage: &bridgeproto.TokenUsage{InputTokens: 150, CacheReadTokens: 600, OutputTokens: 60},
+	})
+	result := busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessCodex, TurnID: "a"}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 500,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 50, OutputTokens: 10},
+		ModelUsage: map[string]bridgeproto.ModelUsageEntry{"gpt-6.3-astra": {InputTokens: 150, CacheReadTokens: 600, OutputTokens: 60}},
+	})
+	if !tracker.Observe(update) {
+		t.Fatal("新累计通知应计入")
+	}
+	tracker.Observe(result)
+	if tracker.Observe(update) {
 		t.Fatal("重复的累计通知不应再次计入")
 	}
 	u := tracker.Snapshot(nil)
@@ -689,66 +756,20 @@ func TestCodexUsageDuringHistoryLoadAndResume(t *testing.T) {
 	if len(v.Turns) != 2 || v.Turns[1].Tokens != (Tokens{Input: 30, CacheRead: 80, Output: 12}) {
 		t.Fatalf("第二轮未按主会话增量计入: %+v", v)
 	}
-	tracker.Observe([]byte(`{"type":"conversation_reset"}`))
+	tracker.Observe(busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessCodex}, bridgeproto.ConversationResetBody{}))
 	tracker.ObserveCodex(CodexUsage{TurnID: "c", Model: "gpt-5.4", Total: &Tokens{Input: 8}})
 	if got := tracker.Snapshot(nil); len(got.Turns) != 3 || got.Turns[2].Tokens.Input != 8 {
 		t.Fatalf("清空后没有从零开始统计: %+v", got)
 	}
 }
 
-func TestCodexClearAndCompactDuringLoad(t *testing.T) {
-	history := New()
-	history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-5.4", Window: 200000, Total: &Tokens{Input: 100}})
-	meter := New()
-	meter.AwaitHistory()
-	observe(meter,
-		`{"type":"system","subtype":"init"}`,
-		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"a","total":{"input":110}}}}`,
-		`{"type":"conversation_reset"}`,
-		`{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"b","total":{"input":20}}}}`,
-		`{"type":"system","subtype":"compact_boundary"}`)
-	meter.PrependHistory(history)
-	got := meter.Snapshot(nil)
-	if got.Total.Input != 130 || len(got.Turns) != 2 || got.Turns[1].Tokens.Input != 20 || got.ContextTokens != nil || got.Compactions != 1 {
-		t.Fatalf("清空、压缩顺序不对：%+v", got)
-	}
-}
-
-func TestCodexLegacyResultAfterAdoption(t *testing.T) {
-	for _, total := range []int{100, 130} {
-		history := New()
-		history.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-5.4", Total: &Tokens{Input: 100}})
-		meter := New()
-		meter.PrependHistory(history)
-		meter.ProcessStarted(0)
-		const result = `{"type":"result","duration_ms":30,"usage":{"input_tokens":10},"modelUsage":{"gpt-5.4":{"inputTokens":%d}}}`
-		observe(meter, fmt.Sprintf(result, total), `{"type":"system","subtype":"init"}`, fmt.Sprintf(result, total+40))
-		got := meter.Snapshot(nil)
-		if len(got.Turns) != 2 || got.Turns[0].Tokens.Input != int64(total) || got.Turns[1].Tokens.Input != 40 {
-			t.Fatalf("接回旧进程时重复计入或丢失用量：%+v", got)
-		}
-	}
-}
-
 func TestCodexLatestWindowOverridesEarlierQuery(t *testing.T) {
 	meter := New()
-	meter.ContextUsageAnswered([]byte(`{"response":{"model":"gpt-5.4","maxTokens":200000}}`))
+	meter.ContextUsageAnsweredBus(contextBusAnswer(t, bridgeproto.ContextUsageResult{Model: "gpt-5.4", MaxTokens: 200000}))
 	meter.ObserveCodex(CodexUsage{TurnID: "a", Model: "gpt-5.4", Window: 475000, Total: &Tokens{Input: 237500}})
 	got := meter.Snapshot(nil)
 	if got.ContextWindow == nil || *got.ContextWindow != 475000 || got.Fraction == nil || *got.Fraction != 0.5 {
 		t.Fatalf("窗口未更新：%+v", got)
-	}
-}
-
-func TestCodexLegacyAdoptBeforeFirstUsage(t *testing.T) {
-	history := New()
-	history.ObserveCodex(CodexUsage{TurnID: "first", Model: "gpt-5.4", Total: &Tokens{Input: 100}})
-	history.ResumeCodexTurn("second")
-	meter := New()
-	meter.PrependHistory(history)
-	observe(meter, `{"type":"result","modelUsage":{"gpt-5.4":{"inputTokens":175}}}`)
-	if got := meter.Snapshot(nil); len(got.Turns) != 2 || got.Turns[1].Tokens.Input != 75 {
-		t.Fatalf("未收到读数的进行中轮次并入了上一轮：%+v", got)
 	}
 }
 
@@ -782,11 +803,10 @@ func TestCodexTrackerBillingModesAndHistoryPrepend(t *testing.T) {
 		t.Fatalf("relay session should have nil CostUSD, got %+v", snapRelay)
 	}
 
-	// 从 API Key / 中转历史切回 ChatGPT 订阅后，显式 CodexBillingSubscription 必须覆盖历史身份恢复 1.5x 倍率（含 AwaitHistory 异步到达场景）
+	// 从 API Key / 中转历史切回 ChatGPT 订阅后，显式 CodexBillingSubscription 必须覆盖历史身份恢复 1.5x 倍率
 	resumedSub := New()
-	resumedSub.AwaitHistory()
-	observe(resumedSub, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"b","model":"gpt-6.2-astra","billing":"subscription","total":{"input":200000}}}}`)
 	resumedSub.PrependHistory(history)
+	resumedSub.ObserveCodex(CodexUsage{TurnID: "b", Model: "gpt-6.2-astra", Billing: CodexBillingSubscription, Total: &Tokens{Input: 200_000}})
 	snapSubAfterAPI := resumedSub.Snapshot(nil)
 	// turn 0 (API fast 100K): $1.60；turn 1 (Subscription standard 100K delta * $8/1M * 1.5x): $1.20 -> 合计 $2.80
 	near(t, "resumed subscription after api history", snapSubAfterAPI.TotalCost, 2.80, 1e-12)
@@ -795,17 +815,29 @@ func TestCodexTrackerBillingModesAndHistoryPrepend(t *testing.T) {
 func TestHistoryAndLiveTurnIDsSkipZeroTokenTurnsWithoutShifting(t *testing.T) {
 	hist := New()
 	hist.BeginHistoryTurn("h1")
-	hist.ObserveHistory([]byte(`{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-4-6","usage":{"input_tokens":100,"output_tokens":20}}}`))
+	hist.RecordHistoryStep(HistoryStep{
+		MessageID: "m1",
+		Model:     "claude-sonnet-4-6",
+		Usage:     &APITokens{Input: 100, Output: 20},
+	})
 	// 中间插入一轮无模型调用（0 token），不应把下一轮的 TurnID 挤错位
 	hist.BeginHistoryTurn("h2")
 	hist.BeginHistoryTurn("h3")
-	hist.ObserveHistory([]byte(`{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-4-6","usage":{"input_tokens":200,"output_tokens":40}}}`))
+	hist.RecordHistoryStep(HistoryStep{
+		MessageID: "m2",
+		Model:     "claude-sonnet-4-6",
+		Usage:     &APITokens{Input: 200, Output: 40},
+	})
 	hist.FinishHistory()
 
 	live := New()
 	live.PrependHistory(hist)
 	live.SetLiveTurnID("u4")
-	observe(live, `{"type":"result","subtype":"success","duration_ms":3000,"usage":{"input_tokens":50,"output_tokens":10}}`)
+	live.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome:    bridgeproto.OutcomeCompleted,
+		DurationMs: 3000,
+		Usage:      &bridgeproto.TokenUsage{InputTokens: 50, OutputTokens: 10},
+	}))
 
 	snap := live.Snapshot(nil)
 	if len(snap.Turns) != 3 {
@@ -819,14 +851,20 @@ func TestHistoryAndLiveTurnIDsSkipZeroTokenTurnsWithoutShifting(t *testing.T) {
 func TestConversationResetClearsLiveTurnID(t *testing.T) {
 	meter := New()
 	meter.SetLiveTurnID("u1")
-	observe(meter, `{"type":"stream_event","event":{"type":"message_delta","codex_usage":{"turn_id":"t1","model":"gpt-6.3-astra","total":{"input":100,"output":10}}}}`)
-	observe(meter, `{"type":"conversation_reset"}`)
+	meter.Observe(busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessCodex, TurnID: "t1"}, bridgeproto.UsageUpdateBody{
+		Model:      "gpt-6.3-astra",
+		TotalUsage: &bridgeproto.TokenUsage{InputTokens: 100, OutputTokens: 10},
+	}))
+	meter.Observe(busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessCodex}, bridgeproto.ConversationResetBody{}))
 
 	if meter.liveTurnID != "" {
 		t.Fatalf("conversation_reset 后 liveTurnID = %q, want empty", meter.liveTurnID)
 	}
-	// 再收到普通 result 时不应沿用清空前的 u1
-	observe(meter, `{"type":"result","subtype":"success","usage":{"input_tokens":20,"output_tokens":5}}`)
+	// 再收到普通 TurnResultBody 时不应沿用清空前的 u1
+	meter.Observe(busFrame(t, bridgeproto.Header{}, bridgeproto.TurnResultBody{
+		Outcome: bridgeproto.OutcomeCompleted,
+		Usage:   &bridgeproto.TokenUsage{InputTokens: 20, OutputTokens: 5},
+	}))
 	snap := meter.Snapshot(nil)
 	if len(snap.Turns) != 2 || snap.Turns[1].TurnID != "" {
 		t.Fatalf("conversation_reset 后新轮次不应沿用旧 TurnID：%+v", snap.Turns)
@@ -838,14 +876,11 @@ func TestBridgeProtoV2UsageWithThoughtTokens(t *testing.T) {
 	meter.ProcessStarted(0)
 	meter.SetLiveTurnID("u-v2-1")
 
-	initLine, err := bridgeproto.EncodeFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.SessionInitBody{
+	initLine := busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.SessionInitBody{
 		SessionID: "s-v2",
 		Model:     "gemini-4-neon",
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	usageLine, err := bridgeproto.EncodeFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.UsageUpdateBody{
+	usageLine := busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.UsageUpdateBody{
 		ContextUsed:   42000,
 		ContextWindow: 1_000_000,
 		Model:         "gemini-4-neon",
@@ -858,10 +893,7 @@ func TestBridgeProtoV2UsageWithThoughtTokens(t *testing.T) {
 		},
 		Timing: &bridgeproto.StepTiming{TTFTMs: 250, DurationMs: 1000, OutputTokens: 500},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	resultLine, err := bridgeproto.EncodeFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.TurnResultBody{
+	resultLine := busFrame(t, bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-v2"}, bridgeproto.TurnResultBody{
 		Outcome:    bridgeproto.OutcomeCompleted,
 		StopReason: bridgeproto.StopReasonEndTurn,
 		DurationMs: 1800,
@@ -883,9 +915,6 @@ func TestBridgeProtoV2UsageWithThoughtTokens(t *testing.T) {
 			},
 		},
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	meter.Observe(initLine)
 	if !meter.Observe(usageLine) {

@@ -2,7 +2,6 @@ package conv
 
 import (
 	"cmp"
-	"encoding/json"
 	"maps"
 	"slices"
 
@@ -46,13 +45,10 @@ type SessionHistoryUsage struct {
 }
 
 // SubagentUsageModel 是子代理历史用量里单个模型的 token 计数。
-type SubagentUsageModel struct {
-	Model string          `json:"model"`
-	Usage usage.APITokens `json:"usage"`
-}
+type SubagentUsageModel = usage.SubagentUsageModel
 
 // HistoryEvent 是读出的历史里的一条事件（user、assistant、system 或 subagent_usage）。
-// 展示与归约走强类型字段；Raw 保留原始（或精简的）JSON 字节供 usage.CompactNotice 与 usage.ObserveHistory 使用。
+// 展示、归约与用量统计均走强类型字段，不再携带伪造的流式 JSON 字节。
 type HistoryEvent struct {
 	Type            string
 	Subtype         string
@@ -74,8 +70,10 @@ type HistoryEvent struct {
 	// ToolUseID、Models 用于 subagent_usage 事件。
 	ToolUseID string
 	Models    []SubagentUsageModel
-	// Raw 供 usage.CompactNotice 与 usage.ObserveHistory 直接读取。
-	Raw json.RawMessage
+	// Usage 是 assistant 历史步骤的强类型用量与计时信息。
+	Usage *usage.HistoryStep
+	// DurationMs 是 turn_duration 系统事件的轮次耗时（毫秒）。
+	DurationMs int64
 	// Compaction 是 compact_boundary 携带的轻量压缩元信息（不含摘要正文）。
 	Compaction *transcript.Compaction
 }
@@ -114,8 +112,6 @@ type historyRead struct {
 	userIDs map[int]string
 }
 
-var rawUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":"text"}]}}`)
-
 func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) historyRead {
 	return readHistoryWithLedger(res, file, "", prefix, keepRunningTools, nil)
 }
@@ -126,21 +122,13 @@ func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, ke
 	for i, ev := range res.Events {
 		switch {
 		case ev.Type == "system" && ev.Subtype == "compact_boundary":
-			var notice locales.Msg
 			comp := ev.Compaction
+			var notice locales.Msg
 			if comp != nil {
 				notice = usage.CompactNoticeMeta(comp.Trigger, comp.PreTokens)
 			} else {
-				var meta usage.CompactMetadata
-				notice, meta = usage.CompactNoticeAndMeta(ev.Raw)
-				comp = compactionFromMeta(meta, 0, ev.UUID)
-				if comp.Anchor == "" && len(ev.Raw) > 0 {
-					var head struct {
-						UUID string `json:"uuid"`
-					}
-					_ = json.Unmarshal(ev.Raw, &head)
-					comp.Anchor = head.UUID
-				}
+				notice = usage.CompactNoticeMeta("", nil)
+				comp = &transcript.Compaction{Anchor: ev.UUID}
 			}
 			r.AddCompactionNotice(notice, comp)
 		case ev.Type == "system" && ev.Subtype == "hook_context":
@@ -230,6 +218,49 @@ func restoreRawEnvelopeText(msg transcript.Message, raw string) transcript.Messa
 	return msg
 }
 
+// ApplyHistoryEventUsage 把一条历史事件的用量语义直接写入强类型 usage.Tracker（不经过 JSON 往返）。
+func ApplyHistoryEventUsage(t *usage.Tracker, ev HistoryEvent) {
+	switch ev.Type {
+	case "user":
+		if ev.Message != nil && hasUserVisibleContent(ev.Message) {
+			t.BeginHistoryTurn(cmp.Or(ev.TurnID, ev.UUID))
+		}
+	case "assistant":
+		if ev.Usage != nil {
+			step := *ev.Usage
+			if step.MessageID == "" && ev.Message != nil {
+				step.MessageID = ev.Message.ID
+			}
+			if step.Model == "" && ev.Message != nil {
+				step.Model = ev.Message.Model
+			}
+			if step.Effort == "" {
+				step.Effort = ev.Effort
+			}
+			t.RecordHistoryStep(step)
+		}
+	case "subagent_usage":
+		if len(ev.Models) > 0 {
+			t.RecordHistorySubagent(ev.ToolUseID, ev.Models)
+		}
+	case "system":
+		switch ev.Subtype {
+		case "compact_boundary":
+			var post *int64
+			if ev.Compaction != nil {
+				post = ev.Compaction.PostTokens
+			}
+			t.RecordHistoryCompact(post)
+		case "usage_compact_boundary":
+			t.RecordHistoryUsageCompact()
+		case "turn_duration":
+			if ev.DurationMs > 0 {
+				t.RecordHistoryTurnDuration(ev.DurationMs)
+			}
+		}
+	}
+}
+
 func (read historyRead) usage() *usage.Tracker {
 	if read.res.FullUsage != nil {
 		return read.res.FullUsage
@@ -240,20 +271,13 @@ func (read historyRead) usage() *usage.Tracker {
 			t.BeginHistoryTurn(id)
 			continue
 		}
-		switch {
-		case len(ev.Raw) > 0:
-			t.ObserveHistory(ev.Raw)
-		case ev.Type == "user" && ev.Message != nil && hasUserVisibleContent(ev.Message):
-			t.ObserveHistory(rawUserTurn)
-		case ev.Type == "subagent_usage" && len(ev.Models) > 0:
-			if raw, err := json.Marshal(struct {
-				Type      string               `json:"type"`
-				ToolUseID string               `json:"tool_use_id"`
-				Models    []SubagentUsageModel `json:"models"`
-			}{"subagent_usage", ev.ToolUseID, ev.Models}); err == nil {
-				t.ObserveHistory(raw)
+		if ev.Type == "user" {
+			if ev.Message != nil && hasUserVisibleContent(ev.Message) {
+				t.BeginHistoryTurn("")
 			}
+			continue
 		}
+		ApplyHistoryEventUsage(t, ev)
 	}
 	t.FinishHistory()
 	return t

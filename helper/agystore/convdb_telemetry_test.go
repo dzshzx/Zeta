@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/usage"
 	_ "modernc.org/sqlite"
 )
@@ -160,11 +161,7 @@ func TestConvDBTelemetryEnrichesHistoryAndDeduplicatesFork(t *testing.T) {
 	}
 	meter := usage.New()
 	for _, ev := range tl.Events {
-		if len(ev.Raw) > 0 {
-			meter.ObserveHistory(ev.Raw)
-		} else if ev.Type == "user" {
-			meter.BeginHistoryTurn(ev.UUID)
-		}
+		conv.ApplyHistoryEventUsage(meter, ev)
 	}
 	meter.FinishHistory()
 	snap := meter.Snapshot(nil)

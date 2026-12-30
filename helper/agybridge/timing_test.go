@@ -44,7 +44,6 @@ func TestAgyBridgeStepTimingPerStepUsageUpdateAndFallback(t *testing.T) {
 	}, 10050, "", ts)
 
 	tracker := usage.New()
-	tracker.SetExternalTiming(true)
 	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
 		tracker.Observe(line)
 	}
@@ -84,7 +83,6 @@ func TestAgyBridgeSilentBufferedToolCallE2E(t *testing.T) {
 	}, 15050, "", ts)
 
 	tracker := usage.New()
-	tracker.SetExternalTiming(true)
 	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
 		tracker.Observe(line)
 	}
@@ -113,7 +111,6 @@ func TestAgyBridgeOutOfTurnSkipsInitialTTFT(t *testing.T) {
 	b.onOutOfTurnIdle(b.curStream, b.curStream.idleGen)
 
 	tracker := usage.New()
-	tracker.SetExternalTiming(true)
 	for _, line := range bytes.Split(bytes.TrimSpace(out.Bytes()), []byte("\n")) {
 		tracker.Observe(line)
 	}

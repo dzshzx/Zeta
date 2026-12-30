@@ -20,6 +20,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 const (
@@ -353,7 +354,6 @@ func (tb *timelineBuilder) apply(st rawStep) {
 		tb.tl.add(conv.HistoryEvent{
 			Type:    "system",
 			Subtype: "usage_compact_boundary",
-			Raw:     json.RawMessage(`{"type":"system","subtype":"usage_compact_boundary"}`),
 		}, owner)
 	}
 }
@@ -587,8 +587,8 @@ func plannerMessageFor(st rawStep, sessionID string, mcp *mcpNameResolver) (tran
 
 func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver, dbStep convDBStepTelemetry, hasDB bool) (conv.HistoryEvent, bool) {
 	msg, ts := plannerMessageFor(st, sessionID, mcp)
-	usage, outTok := stepUsage(st)
-	if len(msg.Content.Blocks) == 0 && usage == nil {
+	toks, outTok := stepUsage(st)
+	if len(msg.Content.Blocks) == 0 && toks == nil {
 		return conv.HistoryEvent{}, false
 	}
 	effort := ""
@@ -601,40 +601,28 @@ func plannerEventFor(st rawStep, sessionID string, mcp *mcpNameResolver, dbStep 
 		Message:   &msg,
 		Effort:    effort,
 	}
-	if msg.Model != "" || usage != nil {
-		raw := map[string]any{
-			"type": "assistant",
-			"message": map[string]any{
-				"id":    msg.ID,
-				"model": msg.Model,
-				"usage": usage,
-			},
-		}
-		if effort != "" {
-			raw["effort"] = effort
-		}
+	if msg.Model != "" || toks != nil {
 		stepTS := parseISOMillis(st.CreatedAt)
 		if stepTS <= 0 && hasDB && dbStep.CreatedAtMs > 0 {
 			stepTS = dbStep.CreatedAtMs
 		}
-		if stepTS > 0 {
-			raw["timestamp_ms"] = stepTS
-		}
+		var timing usage.StepTiming
 		if hasDB {
-			timing := map[string]any{}
 			if dbStep.TTFTMs > 0 {
-				timing["ttft_ms"] = dbStep.TTFTMs
-				timing["ttft_steps"] = 1
+				timing = timing.Add(usage.NewTTFTStep(dbStep.TTFTMs))
 			}
-			if dbStep.DurationMs >= 500 && outTok > 0 {
-				timing["decode_ms"] = dbStep.DurationMs
-				timing["decode_tokens"] = outTok
-			}
-			if len(timing) > 0 {
-				raw["timing"] = timing
+			if dbStep.DurationMs > 0 && outTok > 0 {
+				timing = timing.Add(usage.NewDecodeStep(dbStep.DurationMs, outTok))
 			}
 		}
-		ev.Raw = fsutil.MarshalRaw(raw)
+		ev.Usage = &usage.HistoryStep{
+			MessageID:   msg.ID,
+			Model:       msg.Model,
+			Effort:      effort,
+			TimestampMs: stepTS,
+			Timing:      timing,
+			Usage:       toks,
+		}
 	}
 	return ev, true
 }
@@ -739,22 +727,19 @@ func mergeConvDBStep(st rawStep, dbStep convDBStepTelemetry) rawStep {
 	return st
 }
 
-func stepUsage(st rawStep) (map[string]any, int64) {
+func stepUsage(st rawStep) (*usage.APITokens, int64) {
 	inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, rawStepCacheWrite(st), st.ThoughtTokens)
 	thought := max(int64(0), st.ThoughtTokens)
 	if inTok <= 0 && outTok <= 0 && cacheRead <= 0 && cacheWrite <= 0 && thought <= 0 {
 		return nil, 0
 	}
-	out := map[string]any{
-		"input_tokens":                inTok,
-		"output_tokens":               outTok,
-		"cache_read_input_tokens":     cacheRead,
-		"cache_creation_input_tokens": cacheWrite,
-	}
-	if thought > 0 {
-		out["thought_tokens"] = thought
-	}
-	return out, outTok
+	return &usage.APITokens{
+		Input:      inTok,
+		Output:     outTok,
+		Thought:    thought,
+		CacheRead:  cacheRead,
+		CacheWrite: cacheWrite,
+	}, outTok
 }
 
 func genericToolResultMessage(callID, status, output string, images []string) transcript.Message {

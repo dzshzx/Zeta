@@ -2,7 +2,6 @@ package usage
 
 import (
 	"encoding/json"
-	"errors"
 )
 
 // Tokens 是一次或几次模型请求的 token 数。
@@ -80,10 +79,11 @@ type CacheCreation struct {
 	Ephemeral1h int64 `json:"ephemeral_1h_input_tokens,omitempty"`
 }
 
-// APITokens 是 usage 里的 token 计数及计费分档，按 API 的键名读写（核心读历史时给的 subagent_usage 行就是这个格式）。
+// APITokens 是历史回放与子代理用量里单条记录的 token 计数及计费分档。
 type APITokens struct {
 	Input         int64          `json:"input_tokens"`
 	Output        int64          `json:"output_tokens"`
+	Thought       int64          `json:"thought_tokens,omitempty"`
 	CacheRead     int64          `json:"cache_read_input_tokens"`
 	CacheWrite    int64          `json:"cache_creation_input_tokens"`
 	CacheCreation *CacheCreation `json:"cache_creation,omitempty"`
@@ -100,6 +100,7 @@ func (a APITokens) Add(o APITokens) APITokens {
 	out := APITokens{
 		Input:      a.Input + o.Input,
 		Output:     a.Output + o.Output,
+		Thought:    a.Thought + o.Thought,
 		CacheRead:  a.CacheRead + o.CacheRead,
 		CacheWrite: a.CacheWrite + o.CacheWrite,
 		Speed:      a.Speed,
@@ -124,24 +125,33 @@ func (a APITokens) Add(o APITokens) APITokens {
 	return out
 }
 
-// apiUsage 是 API 的 usage 结构：assistant 消息、stream_event、result 行都是它。
+// estimateAPITokensCost 按官方标价估算单条强类型 APITokens 记录的费用；模型不在价目表里或全为零时 ok 为 false。
+func estimateAPITokensCost(model string, u APITokens) (float64, bool) {
+	p, ok := priceOf(model)
+	if !ok {
+		return 0, false
+	}
+	t := u.Tokens()
+	if t.Total() <= 0 && u.Thought <= 0 {
+		return 0, false
+	}
+	var shortLived int64
+	if u.CacheCreation != nil {
+		shortLived = u.CacheCreation.Ephemeral5m
+	}
+	return costOfTokens(p, t, shortLived, u.Speed == "fast"), true
+}
+
+// apiUsage 保留供 prices.go 的 estimateCost 使用。
 type apiUsage struct {
 	InputTokens              *int64 `json:"input_tokens"`
 	OutputTokens             *int64 `json:"output_tokens"`
-	ThoughtTokens            *int64 `json:"thought_tokens"`
 	CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
 	CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
 	CacheCreation            *struct {
 		Ephemeral5m *int64 `json:"ephemeral_5m_input_tokens"`
 	} `json:"cache_creation"`
 	Speed string `json:"speed"`
-}
-
-func (u *apiUsage) thoughtTokens() int64 {
-	if u == nil || u.ThoughtTokens == nil || *u.ThoughtTokens <= 0 {
-		return 0
-	}
-	return *u.ThoughtTokens
 }
 
 func (u *apiUsage) tokens() (t Tokens, ok bool) {
@@ -155,25 +165,6 @@ func (u *apiUsage) tokens() (t Tokens, ok bool) {
 		orZero(u.CacheCreationInputTokens)}, true
 }
 
-// modelUsage 是 result 行 modelUsage 里一个模型的累计。
-type modelUsage struct {
-	InputTokens              int64  `json:"inputTokens"`
-	OutputTokens             int64  `json:"outputTokens"`
-	CacheReadInputTokens     int64  `json:"cacheReadInputTokens"`
-	CacheCreationInputTokens int64  `json:"cacheCreationInputTokens"`
-	ContextWindow            *int64 `json:"contextWindow"`
-}
-
-func sumModels(models map[string]modelUsage) (t Tokens, ok bool) {
-	if len(models) == 0 {
-		return Tokens{}, false
-	}
-	for _, m := range models {
-		t = t.Add(Tokens{m.InputTokens, m.OutputTokens, m.CacheReadInputTokens, m.CacheCreationInputTokens})
-	}
-	return t, true
-}
-
 func orZero(v *int64) int64 {
 	if v == nil {
 		return 0
@@ -182,9 +173,3 @@ func orZero(v *int64) int64 {
 }
 
 func ptr[T any](v T) *T { return &v }
-
-func decode(data []byte, v any) bool {
-	err := json.Unmarshal(data, v)
-	var typeErr *json.UnmarshalTypeError
-	return err == nil || errors.As(err, &typeErr)
-}

@@ -394,8 +394,8 @@ func TestRealtimeAndHistoryParityItemsToolsAndUsage(t *testing.T) {
 	histR := transcript.New("h-")
 	histU := usage.New()
 	for _, ev := range tl.Events {
-		if len(ev.Raw) > 0 {
-			histU.ObserveHistory(ev.Raw)
+		if ev.Usage != nil {
+			histU.RecordHistoryStep(*ev.Usage)
 		}
 		if ev.Type == "assistant" && ev.Message != nil {
 			histR.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)

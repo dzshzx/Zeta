@@ -298,9 +298,6 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	}
 	if spec.File != "" {
 		c.loadingHistory = true
-		if c.harness == sessionproto.HarnessCodex {
-			c.usage.AwaitHistory()
-		}
 	}
 	go c.loop()
 	if spec.File != "" {
@@ -951,7 +948,6 @@ func (c *Conversation) def() harnessdef.Harness {
 
 func (c *Conversation) newUsageTracker() *usage.Tracker {
 	t := usage.New()
-	t.SetExternalTiming(c.def().Caps().ExternalTiming)
 	t.SetLedgerMode(c.tool().LiveUsage != nil)
 	return t
 }
