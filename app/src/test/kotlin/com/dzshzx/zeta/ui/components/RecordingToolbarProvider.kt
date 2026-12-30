@@ -14,31 +14,42 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import org.junit.Assert.assertTrue
 
 internal class RecordingToolbarProvider : TextContextMenuProvider {
-    private var currentProvider: TextContextMenuDataProvider? = null
-    private var currentContinuation: CancellableContinuation<Unit>? = null
+    private class Session(val provider: TextContextMenuDataProvider) {
+        var continuation: CancellableContinuation<Unit>? = null
+    }
 
-    private fun findItem(key: Any): TextContextMenuItem? =
-        currentProvider?.data()?.components?.filterIsInstance<TextContextMenuItem>()?.firstOrNull {
-            it.key == key
-        }
+    private var currentSession: Session? = null
+
+    private fun findItem(session: Session?, key: Any): TextContextMenuItem? =
+        session
+            ?.provider
+            ?.data()
+            ?.components
+            ?.filterIsInstance<TextContextMenuItem>()
+            ?.firstOrNull {
+                it.key == key
+            }
 
     val hasCopy: Boolean
-        get() = findItem(TextContextMenuKeys.CopyKey) != null
+        get() = findItem(currentSession, TextContextMenuKeys.CopyKey) != null
 
     fun clickCopy(): Boolean = click(TextContextMenuKeys.CopyKey)
 
     fun clickSelectAll(): Boolean = click(TextContextMenuKeys.SelectAllKey)
 
     fun close() {
-        currentContinuation?.takeIf { it.isActive }?.resume(Unit)
+        currentSession?.continuation?.takeIf { it.isActive }?.resume(Unit)
     }
 
     private fun click(key: Any): Boolean {
-        val item = findItem(key) ?: return false
+        val active = currentSession ?: return false
+        val item = findItem(active, key) ?: return false
         val session =
             object : TextContextMenuSession {
                 override fun close() {
-                    this@RecordingToolbarProvider.close()
+                    if (currentSession === active) {
+                        active.continuation?.takeIf { it.isActive }?.resume(Unit)
+                    }
                 }
             }
         item.onClick(session)
@@ -46,13 +57,14 @@ internal class RecordingToolbarProvider : TextContextMenuProvider {
     }
 
     override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
-        currentProvider = dataProvider
+        currentSession?.continuation?.takeIf { it.isActive }?.resume(Unit)
+        val session = Session(dataProvider)
+        currentSession = session
         try {
-            suspendCancellableCoroutine { cont -> currentContinuation = cont }
+            suspendCancellableCoroutine { cont -> session.continuation = cont }
         } finally {
-            if (currentProvider === dataProvider) {
-                currentProvider = null
-                currentContinuation = null
+            if (currentSession === session) {
+                currentSession = null
             }
         }
     }
