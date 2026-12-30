@@ -186,7 +186,7 @@ private fun SwarmEntriesGroup(
     }
 }
 
-internal fun Conversation.label(): String = title.ifBlank { Strings.tasksUntitled() }
+internal fun Conversation.label(): String = title.ifBlank { Strings.sidebarNewConversation() }
 
 internal sealed interface TaskSubPage {
     data class Task(val conversation: String, val task: String) : TaskSubPage

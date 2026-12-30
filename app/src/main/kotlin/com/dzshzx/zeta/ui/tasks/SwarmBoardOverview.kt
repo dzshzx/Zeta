@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.conv.SwarmCrewMember
 import com.dzshzx.zeta.core.conv.SwarmLineup
 import com.dzshzx.zeta.core.conv.SwarmLineupGroup
 import com.dzshzx.zeta.core.conv.SwarmPage
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SwarmAvatar
 import com.dzshzx.zeta.ui.components.SwarmMemberName
@@ -60,7 +61,7 @@ internal fun LazyListScope.swarmOverviewItems(
             PreferenceGroup {
                 item {
                     if (board.loaded) EmptyRow(Strings.swarmMembersEmpty())
-                    else LoadingRow(Strings.swarmLoading())
+                    else LoadingRow(CoreStrings.swarmLoading())
                 }
             }
         }

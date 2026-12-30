@@ -4,7 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.fileBaseName
-import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.CoreStrings
 import java.io.IOException
 import java.util.UUID
 
@@ -20,7 +20,7 @@ data class ImportedKey(
 
 /** 导入的密钥密文无法解密或密文文件缺失时抛出，消息统一为「导入的密钥已失效，请重新导入」。 */
 class InvalidImportedKeyException(
-    message: String = Strings.sshImportedKeyInvalid(),
+    message: String = CoreStrings.sshImportedKeyInvalid(),
     cause: Throwable? = null,
 ) : IOException(message, cause)
 

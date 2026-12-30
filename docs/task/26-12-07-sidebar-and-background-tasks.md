@@ -9,7 +9,7 @@
 - [x] 补齐 `hub/mobile` 与 Android 侧栏跨对话入口汇总，并统一 `hub/mobile` 的 `SessionTitle`（见「后台任务入口统一」）
 - [ ] Android 侧栏会话操作全面切复合键 `pinKey`、清理本地镜像与提前关闭，并迁移导出至 `hub/mobile` `export` RPC（见「Android 侧栏切 pinKey 与导出迁中枢」）
 - [x] 清理 Android 端后台扩展状态盲刷、字段嗅探与 1 秒延迟兜底（见「清理 Android 后台扩展状态兜底」）
-- [ ] 两端侧栏与后台任务文案表收敛（见「侧栏与后台任务文案表收敛」）
+- [x] 两端侧栏与后台任务文案表收敛（见「侧栏与后台任务文案表收敛」）
 
 ## 后台任务入口统一
 
@@ -34,7 +34,5 @@
 ## 侧栏与后台任务文案表收敛
 
 - **现状**：
-  - **跨目录重复**：`helper/locales/`、`app/src/main/locales/` 与 `windows/internal/locales/` 三处重复定义 `tasksKind*`（`tasksKindAgent`、`tasksKindAgentType`、`tasksKindCommand`、`tasksKindMonitor`、`tasksKindOther`），且 `app/src/main/locales/` 与 `windows/internal/locales/` 之间存在二十余项重复的 `tasks*` / `sidebar*` 键。
-  - **Android 内部重复键**：`app/src/main/locales/` 内存在 `tasksConvWaiting`/`sidebarStatusWaiting`、`tasksStateEnded`/`sidebarEnded`、`tasksUntitled`/`sidebarNewConversation` 等同义重复键。
-  - **Windows 命名与英文文案**：`windows/internal/locales/` 仍沿用 `searchStatus*` 键名（实际用于侧栏与搜索会话状态）；`en.json` 中 `tasksNoneSummary` 的 `Monitor` 大小写及单复数与前后 `commands`/`subagents` 不一致（`"Background commands, Monitor and background subagents appear here"`），且 `activeChatsSummary*`、`tasksFailedCount` 存在 `one`/`other` 完全相同的冗余 ICU `plural` 模板（当前 `windows/internal/locales/en.json` 侧栏与任务词条已无漏写单复数变形的错误）。
-- **验收**：中文字面量扫描与文字表完整性测试全部通过，两端中英文界面无缺词、无重复键且术语与英文形式一致。
+  - 已完成：三表重复的 `tasksKind*`（`tasksKindAgent`、`tasksKindAgentType`、`tasksKindCommand`、`tasksKindMonitor`、`tasksKindOther`）与 `promptBackgroundSubagent` 已统一收归 `helper/locales/`（桌面端直接引用 `helper/locales`，Android 端经 `CoreStrings` 消费）；`hub/locales/` 与 `app/src/main/locales/` 之间的 10 个重名键已统一迁入 `helper/locales/`；Android 内部同义重复键（`tasksConvWaiting`→`sidebarStatusWaiting`、`sidebarEnded`→`tasksStateEnded`、`tasksUntitled`→`sidebarNewConversation`）已合并；桌面端 `searchStatus*` 已更名为 `sessionStatus*`，`en.json` 中 `tasksNoneSummary` 的 `Monitor` 已统一为 `monitors`，`activeChatsSummaryWaiting`/`Answering`/`Background` 与 `tasksFailedCount` 的冗余 ICU `plural` 模板已简化；其余仅属两端各自独立演进的界面文案按 `docs/i18n.md` 保留不盲目批量合并。
+- **验收**：中文字面量扫描与文字表完整性测试全部通过，两端中英文界面无缺词、无跨表重复键且术语与英文形式一致。

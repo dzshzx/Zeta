@@ -61,6 +61,7 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.TurnActivity
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.formatElapsed
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.AppPage
 import com.dzshzx.zeta.ui.ComposeUiTest
@@ -648,7 +649,7 @@ class ComposerStatusLaneTest : ComposeUiTest() {
 
         compose.onNodeWithText("无时间戳运行代理").assertIsDisplayed()
         compose.onNodeWithText("等待确认代理").assertIsDisplayed()
-        compose.onNodeWithText(Strings.agentTreeStatusWaiting()).assertIsDisplayed()
+        compose.onNodeWithText(CoreStrings.agentTreeStatusWaiting()).assertIsDisplayed()
         compose.onNodeWithText("无时间戳完成代理").assertIsDisplayed()
         compose.onNodeWithText("失败代理").assertIsDisplayed()
         compose.onNodeWithText(Strings.tasksStateFailed()).assertIsDisplayed()

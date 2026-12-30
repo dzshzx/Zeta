@@ -10,7 +10,7 @@ import com.dzshzx.zeta.core.conv.worktreeBaseName
 import com.dzshzx.zeta.core.delegatedWorktreeTarget
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeRootWire
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeWire
-import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.ui.tasks.formatAgentTreeWorktreeLabel
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -262,9 +262,9 @@ class HubAgentTreeDecoderTest {
         assertEquals(
             listOf(
                     "task/del-wt",
-                    Strings.agentTreeWorktreeChangedFiles(3),
-                    Strings.agentTreeWorktreeAheadCommits(2),
-                    Strings.agentTreeWorktreePreserved(),
+                    CoreStrings.agentTreeWorktreeChangedFiles(3),
+                    CoreStrings.agentTreeWorktreeAheadCommits(2),
+                    CoreStrings.agentTreeWorktreePreserved(),
                 )
                 .joinToString(" · "),
             formatAgentTreeWorktreeLabel(
@@ -279,13 +279,13 @@ class HubAgentTreeDecoderTest {
             ),
         )
         assertEquals(
-            listOf("demo-dir", Strings.agentTreeWorktreeDirty()).joinToString(" · "),
+            listOf("demo-dir", CoreStrings.agentTreeWorktreeDirty()).joinToString(" · "),
             formatAgentTreeWorktreeLabel(
                 AgentTreeWorktree(path = "/tmp/demo-dir", dirty = true),
             ),
         )
         assertEquals(
-            listOf("task/done", Strings.agentTreeWorktreeCleaned()).joinToString(" · "),
+            listOf("task/done", CoreStrings.agentTreeWorktreeCleaned()).joinToString(" · "),
             formatAgentTreeWorktreeLabel(
                 AgentTreeWorktree(
                     path = "/tmp/wt",

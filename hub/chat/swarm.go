@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -217,7 +218,7 @@ func (b SwarmBoard) Subtitle(lang string) string {
 func (b SwarmBoard) SubtitleIn(lang string, zone *time.Location) string {
 	msgs := locales.In(lang)
 	if !b.Loaded && len(b.Members) == 0 && !b.RemoteUnsupported {
-		return msgs.SwarmLoading()
+		return corelocales.In(lang).SwarmLoading()
 	}
 	var working, waiting, errored, outOfQuota, terminated int
 	for _, m := range b.Members {

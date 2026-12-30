@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.conv.AgentTreeFilterChoice
 import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SelectableText
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -72,7 +73,7 @@ internal fun LazyListScope.agentTreeMessageItems(
         cardListGroup(key = "msg-empty") {
             item(key = "state") {
                 when {
-                    !board.loaded -> LoadingRow(Strings.agentTreeLoading())
+                    !board.loaded -> LoadingRow(CoreStrings.agentTreeLoading())
                     callbacks.nodeFilter.isNotEmpty() ->
                         EmptyRow(Strings.agentTreeMessagesEmptyFiltered())
                     else -> EmptyRow(Strings.agentTreeMessagesEmpty())

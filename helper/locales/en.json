@@ -562,5 +562,15 @@
   "fastGuiOutcomeCancelled": "Cancelled",
   "fastGuiOutcomeError": "Failed",
   "fastGuiOutcomeFailover": "Failover",
-  "fastGuiOutcomeTurns": "{count} turns"
+  "fastGuiOutcomeTurns": "{count} turns",
+  "sshImportedKeyInvalid": "The imported key is no longer valid. Please import it again.",
+  "swarmLoading": "Loading swarm board…",
+  "agentTreeLoading": "Loading agent tree…",
+  "agentTreeStatusWaiting": "Waiting",
+  "agentTreeStatusKilled": "Terminated",
+  "agentTreeWorktreeDirty": "Uncommitted changes",
+  "agentTreeWorktreeChangedFiles": "{count, plural, one {# changed file} other {# changed files}}",
+  "agentTreeWorktreeAheadCommits": "{count, plural, one {# commit ahead} other {# commits ahead}}",
+  "agentTreeWorktreePreserved": "Preserved",
+  "agentTreeWorktreeCleaned": "Worktree cleaned"
 }

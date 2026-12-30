@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.conv.SwarmLineupGroup
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 
 enum class SwarmTab {
@@ -51,12 +52,12 @@ internal fun formatRecipients(msg: SwarmMessage): String {
 }
 
 internal fun fallbackSwarmPage(swarm: SwarmState?, crew: SwarmCrew?): SwarmPage {
-    if (swarm == null) return SwarmPage(subtitle = Strings.swarmLoading())
+    if (swarm == null) return SwarmPage(subtitle = CoreStrings.swarmLoading())
     val (coordinator, others) =
         crew?.members.orEmpty().partition { it.kind == SwarmKind.Coordinator }
     return SwarmPage(
         title = swarm.title,
-        subtitle = if (swarm.remoteUnsupported) "" else Strings.swarmLoading(),
+        subtitle = if (swarm.remoteUnsupported) "" else CoreStrings.swarmLoading(),
         backend = swarm.backend,
         remoteUnsupported = swarm.remoteUnsupported,
         readError = swarm.readError,

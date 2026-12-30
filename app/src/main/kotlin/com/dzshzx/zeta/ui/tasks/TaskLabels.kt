@@ -6,21 +6,23 @@ import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.singleLine
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 
 object TaskLabels {
     fun kind(task: BackgroundTask): String =
         when (task.kind) {
-            TaskKind.Command -> Strings.tasksKindCommand()
-            TaskKind.Monitor -> Strings.tasksKindMonitor()
+            TaskKind.Command -> CoreStrings.tasksKindCommand()
+            TaskKind.Monitor -> CoreStrings.tasksKindMonitor()
             TaskKind.Agent ->
-                task.agentType?.takeIf { it.isNotBlank() }?.let { Strings.tasksKindAgentType(it) }
-                    ?: Strings.tasksKindAgent()
-            TaskKind.Other -> task.type.ifBlank { Strings.tasksKindOther() }
+                task.agentType
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { CoreStrings.tasksKindAgentType(it) } ?: CoreStrings.tasksKindAgent()
+            TaskKind.Other -> task.type.ifBlank { CoreStrings.tasksKindOther() }
         }
 
     fun page(task: BackgroundTask): String =
-        if (task.kind == TaskKind.Agent) Strings.tasksKindAgent() else kind(task)
+        if (task.kind == TaskKind.Agent) CoreStrings.tasksKindAgent() else kind(task)
 
     fun title(task: BackgroundTask): String =
         task.description
@@ -69,7 +71,7 @@ object TaskLabels {
     fun conversation(busy: Boolean, waiting: Boolean, tasks: Int, schedule: String?): String {
         val state =
             when {
-                waiting -> Strings.tasksConvWaiting()
+                waiting -> Strings.sidebarStatusWaiting()
                 busy -> Strings.tasksConvAnswering()
                 tasks > 0 -> Strings.tasksConvTasks(tasks)
                 else -> Strings.tasksConvIdle()

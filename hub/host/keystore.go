@@ -2,6 +2,7 @@ package host
 
 import (
 	"github.com/dzshzx/Zeta/client/sshlink"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"golang.org/x/crypto/ssh"
 )
@@ -138,7 +139,7 @@ func (r *KeyStoreResolver) importedInvalid() error {
 	if r.Errors.ImportedInvalid != nil {
 		return r.Errors.ImportedInvalid()
 	}
-	return locales.Err(locales.SshImportedKeyInvalid)
+	return locales.Err(corelocales.SshImportedKeyInvalid)
 }
 
 func (r *KeyStoreResolver) ownUnavailable(err error) error {

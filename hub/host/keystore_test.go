@@ -15,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/egoist/mygo/i18n"
 	"golang.org/x/crypto/ssh"
@@ -179,7 +180,7 @@ func (s *stubKeyStore) ImportedSigner(id string) (ssh.Signer, error) {
 	s.importCalls++
 	signer, ok := s.imported[id]
 	if !ok {
-		return nil, locales.Err(locales.SshImportedKeyInvalid)
+		return nil, locales.Err(corelocales.SshImportedKeyInvalid)
 	}
 	return signer, nil
 }
@@ -317,7 +318,7 @@ func assertKeyStoreErrors(t *testing.T, devices *Devices, resolver *KeyStoreReso
 	}
 
 	store.DropKey("k-1")
-	if _, err := resolver.Resolve("zeta@mem.local", "k-1"); err == nil || err.Error() != locales.SshImportedKeyInvalid() {
+	if _, err := resolver.Resolve("zeta@mem.local", "k-1"); err == nil || err.Error() != corelocales.SshImportedKeyInvalid() {
 		t.Fatalf("missing imported key err = %v", err)
 	}
 	store.ownErr = errors.New("keystore locked")

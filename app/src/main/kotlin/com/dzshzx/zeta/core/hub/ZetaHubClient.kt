@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import java.io.BufferedReader
 import java.io.File
@@ -1479,7 +1480,7 @@ class ZetaHubClient(
         }
             .getOrElse { err ->
                 val message =
-                    if (err is InvalidImportedKeyException) Strings.sshImportedKeyInvalid()
+                    if (err is InvalidImportedKeyException) CoreStrings.sshImportedKeyInvalid()
                     else err.message ?: err.javaClass.simpleName
                 CallbackAnswer(error = message)
             }

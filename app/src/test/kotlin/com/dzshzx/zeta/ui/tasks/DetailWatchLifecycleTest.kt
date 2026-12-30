@@ -31,6 +31,7 @@ import com.dzshzx.zeta.core.conv.WorkflowRun
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -787,7 +788,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         settle(runtime)
         compose.onNodeWithText(Strings.swarmWatchFailed("swarm boom")).assertExists()
         assertTrue(
-            compose.onAllNodesWithText(Strings.swarmLoading()).fetchSemanticsNodes().isEmpty(),
+            compose.onAllNodesWithText(CoreStrings.swarmLoading()).fetchSemanticsNodes().isEmpty(),
         )
         failSwarm.set(false)
         compose.onNodeWithText(Strings.commonRetry()).performClick()
@@ -799,7 +800,10 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         settle(runtime)
         compose.onNodeWithText(Strings.agentTreeWatchFailed("tree boom")).assertExists()
         assertTrue(
-            compose.onAllNodesWithText(Strings.agentTreeLoading()).fetchSemanticsNodes().isEmpty(),
+            compose
+                .onAllNodesWithText(CoreStrings.agentTreeLoading())
+                .fetchSemanticsNodes()
+                .isEmpty(),
         )
         failTree.set(false)
         compose.onNodeWithText(Strings.commonRetry()).performClick()

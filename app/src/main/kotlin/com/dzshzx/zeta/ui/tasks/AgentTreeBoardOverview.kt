@@ -24,6 +24,7 @@ import com.dzshzx.zeta.core.conv.AgentTreeWorktree
 import com.dzshzx.zeta.core.conv.BoostPipeline
 import com.dzshzx.zeta.core.conv.worktreeBaseName
 import com.dzshzx.zeta.core.delegatedWorktreeTarget
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
@@ -185,7 +186,7 @@ private fun LazyListScope.genericTreeNodes(
         if (!loaded && suppressLoading) return
         item(key = "tree-empty") {
             if (loaded) EmptyRow(Strings.agentTreeNodesEmpty())
-            else LoadingRow(Strings.agentTreeLoading())
+            else LoadingRow(CoreStrings.agentTreeLoading())
         }
         return
     }
@@ -250,18 +251,18 @@ internal fun formatAgentTreeWorktreeLabel(
     val head = worktree.branch.trim().ifEmpty { worktreeBaseName(worktree.path) }
     if (head.isNotEmpty()) parts += head
     if (worktree.status == AgentTreeWorktree.STATUS_CLEANED) {
-        parts += Strings.agentTreeWorktreeCleaned()
+        parts += CoreStrings.agentTreeWorktreeCleaned()
     } else {
         when {
             worktree.changedFiles > 0 ->
-                parts += Strings.agentTreeWorktreeChangedFiles(worktree.changedFiles)
-            worktree.dirty -> parts += Strings.agentTreeWorktreeDirty()
+                parts += CoreStrings.agentTreeWorktreeChangedFiles(worktree.changedFiles)
+            worktree.dirty -> parts += CoreStrings.agentTreeWorktreeDirty()
         }
         if (worktree.aheadCommits > 0) {
-            parts += Strings.agentTreeWorktreeAheadCommits(worktree.aheadCommits)
+            parts += CoreStrings.agentTreeWorktreeAheadCommits(worktree.aheadCommits)
         }
         if (worktree.status == AgentTreeWorktree.STATUS_PRESERVED) {
-            parts += Strings.agentTreeWorktreePreserved()
+            parts += CoreStrings.agentTreeWorktreePreserved()
         }
     }
     return parts.joinToString(" · ")

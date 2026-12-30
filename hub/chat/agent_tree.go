@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -101,7 +102,7 @@ func FormatWorktreeLabel(wt *sessionproto.AgentTreeWorktree, lang string) string
 	if wt == nil {
 		return ""
 	}
-	msgs := locales.In(lang)
+	msgs := corelocales.In(lang)
 	var parts []string
 	head := tasks.SingleLine(cmp.Or(wt.Branch, worktreeBaseName(wt.Path)))
 	if head != "" {
@@ -362,11 +363,12 @@ func agentTreeModeFromState(s *coreapi.AgentTreeState, swarm *coreapi.SwarmState
 // Text 是展示态在界面语言 lang 里的说法；AgentStateUnknown 没有，用原始状态码。
 func (s AgentNodeState) Text(lang string) string {
 	msgs := locales.In(lang)
+	coreMsgs := corelocales.In(lang)
 	switch s {
 	case AgentStateRunning:
 		return msgs.AgentTreeStatusRunning()
 	case AgentStateWaiting:
-		return msgs.AgentTreeStatusWaiting()
+		return coreMsgs.AgentTreeStatusWaiting()
 	case AgentStateCompleted:
 		return msgs.AgentTreeStatusCompleted()
 	case AgentStateFailed:
@@ -374,7 +376,7 @@ func (s AgentNodeState) Text(lang string) string {
 	case AgentStateStopped:
 		return msgs.AgentTreeStatusStopped()
 	case AgentStateKilled:
-		return msgs.AgentTreeStatusKilled()
+		return coreMsgs.AgentTreeStatusKilled()
 	case AgentStateEnded:
 		return msgs.AgentTreeStatusEnded()
 	}
@@ -868,7 +870,7 @@ func (b AgentTreeBoard) HasSetback() bool {
 func (b AgentTreeBoard) Subtitle(lang string) string {
 	msgs := locales.In(lang)
 	if !b.Loaded {
-		return msgs.AgentTreeLoading()
+		return corelocales.In(lang).AgentTreeLoading()
 	}
 	var running, completed, failed, stopped int
 	for _, n := range b.Nodes {

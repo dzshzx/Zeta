@@ -73,6 +73,7 @@ import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.singleLine
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentAvatar
 import com.dzshzx.zeta.ui.components.DisableTextSelection
@@ -989,11 +990,11 @@ private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
     }
     return when (log.state) {
         SubagentState.Running -> taskLabel(TaskState.Running)
-        SubagentState.Waiting -> Strings.agentTreeStatusWaiting() to Color.Unspecified
+        SubagentState.Waiting -> CoreStrings.agentTreeStatusWaiting() to Color.Unspecified
         SubagentState.Completed -> taskLabel(TaskState.Completed)
         SubagentState.Failed -> taskLabel(TaskState.Failed)
         SubagentState.Stopped -> taskLabel(TaskState.Stopped)
-        SubagentState.Killed -> Strings.agentTreeStatusKilled() to Color.Unspecified
+        SubagentState.Killed -> CoreStrings.agentTreeStatusKilled() to Color.Unspecified
         SubagentState.Loading -> Strings.commonReading() to Color.Unspecified
         SubagentState.ReadFailed -> Strings.chatReadFailed() to statusTextColor(StatusTone.Error)
         SubagentState.Missing -> Strings.chatNoRecord() to Color.Unspecified

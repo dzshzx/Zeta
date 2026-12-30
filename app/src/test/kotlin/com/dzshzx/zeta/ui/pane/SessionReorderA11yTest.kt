@@ -80,7 +80,7 @@ class SessionReorderA11yTest : ComposeUiTest() {
 
         val endedNode = compose.onNodeWithText("第三条已结束").fetchSemanticsNode()
         assertEquals(
-            Strings.sidebarEnded(),
+            Strings.tasksStateEnded(),
             endedNode.config.getOrNull(SemanticsProperties.StateDescription),
         )
         val actions = endedNode.config.getOrNull(SemanticsActions.CustomActions).orEmpty()

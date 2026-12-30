@@ -36,6 +36,7 @@ import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmTextToken
 import com.dzshzx.zeta.core.safeCut
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.components.ListNotice
@@ -110,7 +111,7 @@ internal fun LazyListScope.swarmFeedItems(
         cardListGroup(key = "feed-empty") {
             item(key = "state") {
                 when {
-                    !board.loaded -> LoadingRow(Strings.swarmLoading())
+                    !board.loaded -> LoadingRow(CoreStrings.swarmLoading())
                     filtered -> EmptyRow(Strings.swarmFeedEmptyFiltered())
                     else -> EmptyRow(Strings.swarmFeedEmpty())
                 }

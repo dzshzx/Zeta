@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.conv.AgentTreeMessage
 import com.dzshzx.zeta.core.conv.AgentTreeMessageContent
 import com.dzshzx.zeta.core.conv.AgentTreePage
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentOverlay
 import com.dzshzx.zeta.ui.chat.scrollToEnd
@@ -74,7 +75,7 @@ fun AgentTreeBoardScreen(
             ?: conversation.agentTree?.fallback
             ?: AgentTreePage(
                 title = Strings.tasksAgentTreeTitle(),
-                subtitle = Strings.agentTreeLoading(),
+                subtitle = CoreStrings.agentTreeLoading(),
             )
 
     AgentTreeBoardPage(

@@ -2207,22 +2207,6 @@ func (msgs Messages) SshDeviceNameTaken(name string) string {
 	return Catalog.Format(msgs.locale, "sshDeviceNameTaken", map[string]any{"name": name})
 }
 
-// SshImportedKeyInvalid says "导入的密钥已失效，请重新导入"
-// in the language the app shows.
-//
-// Android 端导入的私钥文件缺失或无法解密时的提示。
-func SshImportedKeyInvalid() string {
-	return Catalog.Say("sshImportedKeyInvalid", nil)
-}
-
-// SshImportedKeyInvalid says "导入的密钥已失效，请重新导入"
-// in the language of msgs.
-//
-// Android 端导入的私钥文件缺失或无法解密时的提示。
-func (msgs Messages) SshImportedKeyInvalid() string {
-	return Catalog.Format(msgs.locale, "sshImportedKeyInvalid", nil)
-}
-
 // SshKeyUnreadable says "无法读取私钥（格式不对或密码有误）"
 // in the language the app shows.
 //
@@ -3369,22 +3353,6 @@ func (msgs Messages) SessionEndBusyManySummary() string {
 	return Catalog.Format(msgs.locale, "sessionEndBusyManySummary", nil)
 }
 
-// SwarmLoading says "正在读取…"
-// in the language the app shows.
-//
-// 协同工作板首次快照尚未到达时的副摘要占位文案。
-func SwarmLoading() string {
-	return Catalog.Say("swarmLoading", nil)
-}
-
-// SwarmLoading says "正在读取…"
-// in the language of msgs.
-//
-// 协同工作板首次快照尚未到达时的副摘要占位文案。
-func (msgs Messages) SwarmLoading() string {
-	return Catalog.Format(msgs.locale, "swarmLoading", nil)
-}
-
 // SwarmMemberErrored says "出错"
 // in the language the app shows.
 //
@@ -3579,22 +3547,6 @@ func (msgs Messages) AgentTreeBoostInvestigateTitle() string {
 	return Catalog.Format(msgs.locale, "agentTreeBoostInvestigateTitle", nil)
 }
 
-// AgentTreeLoading says "正在读取执行树…"
-// in the language the app shows.
-//
-// 执行树看板首次加载时的副摘要。
-func AgentTreeLoading() string {
-	return Catalog.Say("agentTreeLoading", nil)
-}
-
-// AgentTreeLoading says "正在读取执行树…"
-// in the language of msgs.
-//
-// 执行树看板首次加载时的副摘要。
-func (msgs Messages) AgentTreeLoading() string {
-	return Catalog.Format(msgs.locale, "agentTreeLoading", nil)
-}
-
 // AgentTreeStatusRunning says "运行中"
 // in the language the app shows.
 //
@@ -3609,22 +3561,6 @@ func AgentTreeStatusRunning() string {
 // 执行树节点状态：运行中。
 func (msgs Messages) AgentTreeStatusRunning() string {
 	return Catalog.Format(msgs.locale, "agentTreeStatusRunning", nil)
-}
-
-// AgentTreeStatusWaiting says "等待中"
-// in the language the app shows.
-//
-// 执行树节点状态：等待子节点或消息回报。
-func AgentTreeStatusWaiting() string {
-	return Catalog.Say("agentTreeStatusWaiting", nil)
-}
-
-// AgentTreeStatusWaiting says "等待中"
-// in the language of msgs.
-//
-// 执行树节点状态：等待子节点或消息回报。
-func (msgs Messages) AgentTreeStatusWaiting() string {
-	return Catalog.Format(msgs.locale, "agentTreeStatusWaiting", nil)
 }
 
 // AgentTreeStatusCompleted says "已完成"
@@ -3689,22 +3625,6 @@ func AgentTreeStatusStopped() string {
 // 执行树节点状态：被中断或全量停止，仍可唤醒。
 func (msgs Messages) AgentTreeStatusStopped() string {
 	return Catalog.Format(msgs.locale, "agentTreeStatusStopped", nil)
-}
-
-// AgentTreeStatusKilled says "已终止"
-// in the language the app shows.
-//
-// 执行树节点状态：不可唤醒终止。
-func AgentTreeStatusKilled() string {
-	return Catalog.Say("agentTreeStatusKilled", nil)
-}
-
-// AgentTreeStatusKilled says "已终止"
-// in the language of msgs.
-//
-// 执行树节点状态：不可唤醒终止。
-func (msgs Messages) AgentTreeStatusKilled() string {
-	return Catalog.Format(msgs.locale, "agentTreeStatusKilled", nil)
 }
 
 // AgentTreeRoundLabel says "第 {round} 轮"
@@ -4041,92 +3961,6 @@ func AgentTreeNodeTools(count int) string {
 // 执行树节点行无模型/步数/耗时元信息时兜底显示的工具调用次数。
 func (msgs Messages) AgentTreeNodeTools(count int) string {
 	return Catalog.Format(msgs.locale, "agentTreeNodeTools", map[string]any{"count": count})
-}
-
-// AgentTreeWorktreeDirty says "有未提交改动"
-// in the language the app shows.
-//
-// 可写委派节点关联的 worktree
-// 存在未提交改动但无具体文件数时的摘要标签。
-func AgentTreeWorktreeDirty() string {
-	return Catalog.Say("agentTreeWorktreeDirty", nil)
-}
-
-// AgentTreeWorktreeDirty says "有未提交改动"
-// in the language of msgs.
-//
-// 可写委派节点关联的 worktree
-// 存在未提交改动但无具体文件数时的摘要标签。
-func (msgs Messages) AgentTreeWorktreeDirty() string {
-	return Catalog.Format(msgs.locale, "agentTreeWorktreeDirty", nil)
-}
-
-// AgentTreeWorktreeChangedFiles says "{count} 个改动文件"
-// in the language the app shows.
-//
-// 可写委派节点关联的 worktree 改动文件数量。
-func AgentTreeWorktreeChangedFiles(count int) string {
-	return Catalog.Say("agentTreeWorktreeChangedFiles", map[string]any{"count": count})
-}
-
-// AgentTreeWorktreeChangedFiles says "{count} 个改动文件"
-// in the language of msgs.
-//
-// 可写委派节点关联的 worktree 改动文件数量。
-func (msgs Messages) AgentTreeWorktreeChangedFiles(count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeWorktreeChangedFiles", map[string]any{"count": count})
-}
-
-// AgentTreeWorktreeAheadCommits says "领先 {count} 个提交"
-// in the language the app shows.
-//
-// 可写委派节点关联的 worktree
-// 相对基准提交领先的提交数。
-func AgentTreeWorktreeAheadCommits(count int) string {
-	return Catalog.Say("agentTreeWorktreeAheadCommits", map[string]any{"count": count})
-}
-
-// AgentTreeWorktreeAheadCommits says "领先 {count} 个提交"
-// in the language of msgs.
-//
-// 可写委派节点关联的 worktree
-// 相对基准提交领先的提交数。
-func (msgs Messages) AgentTreeWorktreeAheadCommits(count int) string {
-	return Catalog.Format(msgs.locale, "agentTreeWorktreeAheadCommits", map[string]any{"count": count})
-}
-
-// AgentTreeWorktreePreserved says "已保留"
-// in the language the app shows.
-//
-// 可写委派节点结束后保留 worktree
-// 现场供审阅的状态标签。
-func AgentTreeWorktreePreserved() string {
-	return Catalog.Say("agentTreeWorktreePreserved", nil)
-}
-
-// AgentTreeWorktreePreserved says "已保留"
-// in the language of msgs.
-//
-// 可写委派节点结束后保留 worktree
-// 现场供审阅的状态标签。
-func (msgs Messages) AgentTreeWorktreePreserved() string {
-	return Catalog.Format(msgs.locale, "agentTreeWorktreePreserved", nil)
-}
-
-// AgentTreeWorktreeCleaned says "worktree 已清理"
-// in the language the app shows.
-//
-// 可写委派节点关联的 worktree 已被清理的状态标签。
-func AgentTreeWorktreeCleaned() string {
-	return Catalog.Say("agentTreeWorktreeCleaned", nil)
-}
-
-// AgentTreeWorktreeCleaned says "worktree 已清理"
-// in the language of msgs.
-//
-// 可写委派节点关联的 worktree 已被清理的状态标签。
-func (msgs Messages) AgentTreeWorktreeCleaned() string {
-	return Catalog.Format(msgs.locale, "agentTreeWorktreeCleaned", nil)
 }
 
 // RecordOngoing says "进行中"

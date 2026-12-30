@@ -9111,84 +9111,84 @@ func (msgs Messages) SearchContentFailed() string {
 	return Catalog.Format(msgs.locale, "searchContentFailed", nil)
 }
 
-// SearchStatusWaiting says "等你确认"
+// SessionStatusWaiting says "等你确认"
 // in the language the app shows.
 //
 // 会话行尾的状态：在等用户确认。
-func SearchStatusWaiting() string {
-	return Catalog.Say("searchStatusWaiting", nil)
+func SessionStatusWaiting() string {
+	return Catalog.Say("sessionStatusWaiting", nil)
 }
 
-// SearchStatusWaiting says "等你确认"
+// SessionStatusWaiting says "等你确认"
 // in the language of msgs.
 //
 // 会话行尾的状态：在等用户确认。
-func (msgs Messages) SearchStatusWaiting() string {
-	return Catalog.Format(msgs.locale, "searchStatusWaiting", nil)
+func (msgs Messages) SessionStatusWaiting() string {
+	return Catalog.Format(msgs.locale, "sessionStatusWaiting", nil)
 }
 
-// SearchStatusAnswering says "回答中"
+// SessionStatusAnswering says "回答中"
 // in the language the app shows.
 //
 // 会话行尾的状态：助手正在回答。
-func SearchStatusAnswering() string {
-	return Catalog.Say("searchStatusAnswering", nil)
+func SessionStatusAnswering() string {
+	return Catalog.Say("sessionStatusAnswering", nil)
 }
 
-// SearchStatusAnswering says "回答中"
+// SessionStatusAnswering says "回答中"
 // in the language of msgs.
 //
 // 会话行尾的状态：助手正在回答。
-func (msgs Messages) SearchStatusAnswering() string {
-	return Catalog.Format(msgs.locale, "searchStatusAnswering", nil)
+func (msgs Messages) SessionStatusAnswering() string {
+	return Catalog.Format(msgs.locale, "sessionStatusAnswering", nil)
 }
 
-// SearchStatusBackground says "后台 {count}"
+// SessionStatusBackground says "后台 {count}"
 // in the language the app shows.
 //
 // 会话行尾的状态：有几个后台任务在跑。
-func SearchStatusBackground(count int) string {
-	return Catalog.Say("searchStatusBackground", map[string]any{"count": count})
+func SessionStatusBackground(count int) string {
+	return Catalog.Say("sessionStatusBackground", map[string]any{"count": count})
 }
 
-// SearchStatusBackground says "后台 {count}"
+// SessionStatusBackground says "后台 {count}"
 // in the language of msgs.
 //
 // 会话行尾的状态：有几个后台任务在跑。
-func (msgs Messages) SearchStatusBackground(count int) string {
-	return Catalog.Format(msgs.locale, "searchStatusBackground", map[string]any{"count": count})
+func (msgs Messages) SessionStatusBackground(count int) string {
+	return Catalog.Format(msgs.locale, "sessionStatusBackground", map[string]any{"count": count})
 }
 
-// SearchStatusUnread says "新回答"
+// SessionStatusUnread says "新回答"
 // in the language the app shows.
 //
 // 会话行尾的状态：有还没看的新回答。
-func SearchStatusUnread() string {
-	return Catalog.Say("searchStatusUnread", nil)
+func SessionStatusUnread() string {
+	return Catalog.Say("sessionStatusUnread", nil)
 }
 
-// SearchStatusUnread says "新回答"
+// SessionStatusUnread says "新回答"
 // in the language of msgs.
 //
 // 会话行尾的状态：有还没看的新回答。
-func (msgs Messages) SearchStatusUnread() string {
-	return Catalog.Format(msgs.locale, "searchStatusUnread", nil)
+func (msgs Messages) SessionStatusUnread() string {
+	return Catalog.Format(msgs.locale, "sessionStatusUnread", nil)
 }
 
-// SearchStatusIdle says "闲置"
+// SessionStatusIdle says "闲置"
 // in the language the app shows.
 //
 // 会话行尾的状态：进程闲着。
-func SearchStatusIdle() string {
-	return Catalog.Say("searchStatusIdle", nil)
+func SessionStatusIdle() string {
+	return Catalog.Say("sessionStatusIdle", nil)
 }
 
-// SearchStatusIdle says "闲置"
+// SessionStatusIdle says "闲置"
 // in the language of msgs.
 //
 // 会话行尾的状态：进程闲着。
-func (msgs Messages) SearchStatusIdle() string {
-	return Catalog.Format(msgs.locale, "searchStatusIdle", nil)
+func (msgs Messages) SessionStatusIdle() string {
+	return Catalog.Format(msgs.locale, "sessionStatusIdle", nil)
 }
 
 // TasksTitle says "后台任务"
@@ -9271,7 +9271,7 @@ func (msgs Messages) ActiveChatsNone() string {
 	return Catalog.Format(msgs.locale, "activeChatsNone", nil)
 }
 
-// ActiveChatsSummaryWaiting says "{count, plural, other {# 个待确认}}"
+// ActiveChatsSummaryWaiting says "{count} 个待确认"
 // in the language the app shows.
 //
 // 侧栏进行中入口的悬停说明里的一段：几个对话在等确认。
@@ -9279,7 +9279,7 @@ func ActiveChatsSummaryWaiting(count int) string {
 	return Catalog.Say("activeChatsSummaryWaiting", map[string]any{"count": count})
 }
 
-// ActiveChatsSummaryWaiting says "{count, plural, other {# 个待确认}}"
+// ActiveChatsSummaryWaiting says "{count} 个待确认"
 // in the language of msgs.
 //
 // 侧栏进行中入口的悬停说明里的一段：几个对话在等确认。
@@ -9287,7 +9287,7 @@ func (msgs Messages) ActiveChatsSummaryWaiting(count int) string {
 	return Catalog.Format(msgs.locale, "activeChatsSummaryWaiting", map[string]any{"count": count})
 }
 
-// ActiveChatsSummaryAnswering says "{count, plural, other {# 个正在回答}}"
+// ActiveChatsSummaryAnswering says "{count} 个正在回答"
 // in the language the app shows.
 //
 // 侧栏进行中入口的悬停说明里的一段：几个对话正在回答。
@@ -9295,7 +9295,7 @@ func ActiveChatsSummaryAnswering(count int) string {
 	return Catalog.Say("activeChatsSummaryAnswering", map[string]any{"count": count})
 }
 
-// ActiveChatsSummaryAnswering says "{count, plural, other {# 个正在回答}}"
+// ActiveChatsSummaryAnswering says "{count} 个正在回答"
 // in the language of msgs.
 //
 // 侧栏进行中入口的悬停说明里的一段：几个对话正在回答。
@@ -9303,7 +9303,7 @@ func (msgs Messages) ActiveChatsSummaryAnswering(count int) string {
 	return Catalog.Format(msgs.locale, "activeChatsSummaryAnswering", map[string]any{"count": count})
 }
 
-// ActiveChatsSummaryBackground says "{count, plural, other {# 个运行后台任务}}"
+// ActiveChatsSummaryBackground says "{count} 个运行后台任务"
 // in the language the app shows.
 //
 // 侧栏进行中入口的悬停说明里的一段：几个对话正在运行后台任务。
@@ -9311,7 +9311,7 @@ func ActiveChatsSummaryBackground(count int) string {
 	return Catalog.Say("activeChatsSummaryBackground", map[string]any{"count": count})
 }
 
-// ActiveChatsSummaryBackground says "{count, plural, other {# 个运行后台任务}}"
+// ActiveChatsSummaryBackground says "{count} 个运行后台任务"
 // in the language of msgs.
 //
 // 侧栏进行中入口的悬停说明里的一段：几个对话正在运行后台任务。
@@ -9991,86 +9991,6 @@ func (msgs Messages) TasksOutputTail(size string) string {
 	return Catalog.Format(msgs.locale, "tasksOutputTail", map[string]any{"size": size})
 }
 
-// TasksKindCommand says "后台命令"
-// in the language the app shows.
-//
-// 任务的种类：后台跑的命令。
-func TasksKindCommand() string {
-	return Catalog.Say("tasksKindCommand", nil)
-}
-
-// TasksKindCommand says "后台命令"
-// in the language of msgs.
-//
-// 任务的种类：后台跑的命令。
-func (msgs Messages) TasksKindCommand() string {
-	return Catalog.Format(msgs.locale, "tasksKindCommand", nil)
-}
-
-// TasksKindMonitor says "监视器"
-// in the language the app shows.
-//
-// 任务的种类：Monitor 工具起的监视器。
-func TasksKindMonitor() string {
-	return Catalog.Say("tasksKindMonitor", nil)
-}
-
-// TasksKindMonitor says "监视器"
-// in the language of msgs.
-//
-// 任务的种类：Monitor 工具起的监视器。
-func (msgs Messages) TasksKindMonitor() string {
-	return Catalog.Format(msgs.locale, "tasksKindMonitor", nil)
-}
-
-// TasksKindAgent says "子代理"
-// in the language the app shows.
-//
-// 任务的种类：后台子代理，也是子代理详情页的标题。
-func TasksKindAgent() string {
-	return Catalog.Say("tasksKindAgent", nil)
-}
-
-// TasksKindAgent says "子代理"
-// in the language of msgs.
-//
-// 任务的种类：后台子代理，也是子代理详情页的标题。
-func (msgs Messages) TasksKindAgent() string {
-	return Catalog.Format(msgs.locale, "tasksKindAgent", nil)
-}
-
-// TasksKindAgentType says "子代理 · {type}"
-// in the language the app shows.
-//
-// 任务的种类：带类型的子代理。
-func TasksKindAgentType(type_ string) string {
-	return Catalog.Say("tasksKindAgentType", map[string]any{"type": type_})
-}
-
-// TasksKindAgentType says "子代理 · {type}"
-// in the language of msgs.
-//
-// 任务的种类：带类型的子代理。
-func (msgs Messages) TasksKindAgentType(type_ string) string {
-	return Catalog.Format(msgs.locale, "tasksKindAgentType", map[string]any{"type": type_})
-}
-
-// TasksKindOther says "后台任务"
-// in the language the app shows.
-//
-// 任务的种类：认不出种类、也没报类型的任务。
-func TasksKindOther() string {
-	return Catalog.Say("tasksKindOther", nil)
-}
-
-// TasksKindOther says "后台任务"
-// in the language of msgs.
-//
-// 任务的种类：认不出种类、也没报类型的任务。
-func (msgs Messages) TasksKindOther() string {
-	return Catalog.Format(msgs.locale, "tasksKindOther", nil)
-}
-
 // TasksStateStopping says "正在停止"
 // in the language the app shows.
 //
@@ -10295,7 +10215,7 @@ func (msgs Messages) TasksSummaryFinishedTasks(count int) string {
 	return Catalog.Format(msgs.locale, "tasksSummaryFinishedTasks", map[string]any{"count": count})
 }
 
-// TasksFailedCount says "{count, plural, other {# 个失败}}"
+// TasksFailedCount says "{count} 个失败"
 // in the language the app shows.
 //
 // 详情轨「后台运行」折叠卡副标题里拼在已结束任务数后面的失败数。
@@ -10303,7 +10223,7 @@ func TasksFailedCount(count int) string {
 	return Catalog.Say("tasksFailedCount", map[string]any{"count": count})
 }
 
-// TasksFailedCount says "{count, plural, other {# 个失败}}"
+// TasksFailedCount says "{count} 个失败"
 // in the language of msgs.
 //
 // 详情轨「后台运行」折叠卡副标题里拼在已结束任务数后面的失败数。
@@ -12315,22 +12235,6 @@ func PromptFromSubagent(name string) string {
 // 工具确认卡的说明里一行：这次操作是哪个子代理要做的。
 func (msgs Messages) PromptFromSubagent(name string) string {
 	return Catalog.Format(msgs.locale, "promptFromSubagent", map[string]any{"name": name})
-}
-
-// PromptBackgroundSubagent says "后台子代理"
-// in the language the app shows.
-//
-// 工具确认卡：说不出子代理名字时的叫法。
-func PromptBackgroundSubagent() string {
-	return Catalog.Say("promptBackgroundSubagent", nil)
-}
-
-// PromptBackgroundSubagent says "后台子代理"
-// in the language of msgs.
-//
-// 工具确认卡：说不出子代理名字时的叫法。
-func (msgs Messages) PromptBackgroundSubagent() string {
-	return Catalog.Format(msgs.locale, "promptBackgroundSubagent", nil)
 }
 
 // PromptDelegatedWrite says "可写委派"

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/mobile"
@@ -145,11 +146,11 @@ func (s *server) importedSigner(keyID string) (ssh.Signer, error) {
 	s.mu.Unlock()
 	a, err := s.call(context.Background(), callMsg{Method: callImportedKey, Key: keyID})
 	if err != nil || len(a.data) == 0 {
-		return nil, locales.Err(locales.SshImportedKeyInvalid)
+		return nil, locales.Err(corelocales.SshImportedKeyInvalid)
 	}
 	signer, _, err := sshlink.ParseKey(string(a.data), "")
 	if err != nil {
-		return nil, locales.Err(locales.SshImportedKeyInvalid)
+		return nil, locales.Err(corelocales.SshImportedKeyInvalid)
 	}
 	s.mu.Lock()
 	s.imported[keyID] = signer

@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -307,7 +308,7 @@ func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
 	}
 	key := strings.TrimSpace(p.Key)
 	if !c.hasDirectKey(key) {
-		return nil, locales.Err(locales.SshImportedKeyInvalid)
+		return nil, locales.Err(corelocales.SshImportedKeyInvalid)
 	}
 	if cur.Key == key {
 		return ok, nil

@@ -200,15 +200,15 @@ func matches(text, needle string) []textPart {
 func statusText(st hub.Status) string {
 	switch st.Activity {
 	case hub.Waiting:
-		return locales.SearchStatusWaiting()
+		return locales.SessionStatusWaiting()
 	case hub.Answering:
-		return locales.SearchStatusAnswering()
+		return locales.SessionStatusAnswering()
 	case hub.Background:
-		return locales.SearchStatusBackground(st.Tasks)
+		return locales.SessionStatusBackground(st.Tasks)
 	case hub.Unread:
-		return locales.SearchStatusUnread()
+		return locales.SessionStatusUnread()
 	case hub.Idle:
-		return locales.SearchStatusIdle()
+		return locales.SessionStatusIdle()
 	}
 	return ""
 }

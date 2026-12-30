@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -465,7 +466,7 @@ func (a *Page) locationList(p *chatPane, listKey, itemKeyPrefix string, locs []l
 }
 
 func delegatedSourceLine(pr prompt.Prompt, locale string) string {
-	return locales.PromptFromSubagent(cmp.Or(pr.DelegatedTitle, pr.AgentLabelIn(locale), locales.PromptBackgroundSubagent()))
+	return locales.PromptFromSubagent(cmp.Or(pr.DelegatedTitle, pr.AgentLabelIn(locale), corelocales.In(locale).PromptBackgroundSubagent()))
 }
 
 func delegatedScopeInfo(pr prompt.Prompt) (mode, target string, tone widget.StatusTone) {

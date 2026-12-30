@@ -929,10 +929,6 @@
       }
     }
   },
-  "sshImportedKeyInvalid": "导入的密钥已失效，请重新导入",
-  "@sshImportedKeyInvalid": {
-    "description": "Android 端导入的私钥文件缺失或无法解密时的提示。"
-  },
   "sshKeyUnreadable": "无法读取私钥（格式不对或密码有误）",
   "@sshKeyUnreadable": {
     "description": "Android 端导入私钥解析失败（格式不对或密码错误）时的提示。"
@@ -1425,10 +1421,6 @@
   "@sessionEndBusyManySummary": {
     "description": "批量结束或归档含正在进行或在别处运行的对话前确认框的完整说明。"
   },
-  "swarmLoading": "正在读取…",
-  "@swarmLoading": {
-    "description": "协同工作板首次快照尚未到达时的副摘要占位文案。"
-  },
   "swarmMemberErrored": "出错",
   "@swarmMemberErrored": {
     "description": "协同工作板成员存在错误告警时的展示状态词。"
@@ -1513,17 +1505,9 @@
   "@agentTreeBoostInvestigateTitle": {
     "description": "/boost DeepInvestigator 流水线看板标题。"
   },
-  "agentTreeLoading": "正在读取执行树…",
-  "@agentTreeLoading": {
-    "description": "执行树看板首次加载时的副摘要。"
-  },
   "agentTreeStatusRunning": "运行中",
   "@agentTreeStatusRunning": {
     "description": "执行树节点状态：运行中。"
-  },
-  "agentTreeStatusWaiting": "等待中",
-  "@agentTreeStatusWaiting": {
-    "description": "执行树节点状态：等待子节点或消息回报。"
   },
   "agentTreeStatusCompleted": "已完成",
   "@agentTreeStatusCompleted": {
@@ -1540,10 +1524,6 @@
   "agentTreeStatusStopped": "已停止",
   "@agentTreeStatusStopped": {
     "description": "执行树节点状态：被中断或全量停止，仍可唤醒。"
-  },
-  "agentTreeStatusKilled": "已终止",
-  "@agentTreeStatusKilled": {
-    "description": "执行树节点状态：不可唤醒终止。"
   },
   "agentTreeRoundLabel": "第 {round} 轮",
   "@agentTreeRoundLabel": {
@@ -1694,38 +1674,6 @@
         "example": "6"
       }
     }
-  },
-  "agentTreeWorktreeDirty": "有未提交改动",
-  "@agentTreeWorktreeDirty": {
-    "description": "可写委派节点关联的 worktree 存在未提交改动但无具体文件数时的摘要标签。"
-  },
-  "agentTreeWorktreeChangedFiles": "{count} 个改动文件",
-  "@agentTreeWorktreeChangedFiles": {
-    "description": "可写委派节点关联的 worktree 改动文件数量。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "3"
-      }
-    }
-  },
-  "agentTreeWorktreeAheadCommits": "领先 {count} 个提交",
-  "@agentTreeWorktreeAheadCommits": {
-    "description": "可写委派节点关联的 worktree 相对基准提交领先的提交数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "agentTreeWorktreePreserved": "已保留",
-  "@agentTreeWorktreePreserved": {
-    "description": "可写委派节点结束后保留 worktree 现场供审阅的状态标签。"
-  },
-  "agentTreeWorktreeCleaned": "worktree 已清理",
-  "@agentTreeWorktreeCleaned": {
-    "description": "可写委派节点关联的 worktree 已被清理的状态标签。"
   },
   "recordOngoing": "进行中",
   "@recordOngoing": {

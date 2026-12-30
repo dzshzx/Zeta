@@ -9391,3 +9391,169 @@ func FastGuiOutcomeTurns(count string) string {
 func (msgs Messages) FastGuiOutcomeTurns(count string) string {
 	return Catalog.Format(msgs.locale, "fastGuiOutcomeTurns", map[string]any{"count": count})
 }
+
+// SshImportedKeyInvalid says "导入的密钥已失效，请重新导入"
+// in the language the app shows.
+//
+// Android 端导入的私钥文件缺失或无法解密时的提示。
+func SshImportedKeyInvalid() string {
+	return Catalog.Say("sshImportedKeyInvalid", nil)
+}
+
+// SshImportedKeyInvalid says "导入的密钥已失效，请重新导入"
+// in the language of msgs.
+//
+// Android 端导入的私钥文件缺失或无法解密时的提示。
+func (msgs Messages) SshImportedKeyInvalid() string {
+	return Catalog.Format(msgs.locale, "sshImportedKeyInvalid", nil)
+}
+
+// SwarmLoading says "正在读取协同工作板…"
+// in the language the app shows.
+//
+// 协同工作板首次快照尚未到达时的占位与副摘要提示。
+func SwarmLoading() string {
+	return Catalog.Say("swarmLoading", nil)
+}
+
+// SwarmLoading says "正在读取协同工作板…"
+// in the language of msgs.
+//
+// 协同工作板首次快照尚未到达时的占位与副摘要提示。
+func (msgs Messages) SwarmLoading() string {
+	return Catalog.Format(msgs.locale, "swarmLoading", nil)
+}
+
+// AgentTreeLoading says "正在读取执行树…"
+// in the language the app shows.
+//
+// 执行树看板首次加载时的副摘要与占位提示。
+func AgentTreeLoading() string {
+	return Catalog.Say("agentTreeLoading", nil)
+}
+
+// AgentTreeLoading says "正在读取执行树…"
+// in the language of msgs.
+//
+// 执行树看板首次加载时的副摘要与占位提示。
+func (msgs Messages) AgentTreeLoading() string {
+	return Catalog.Format(msgs.locale, "agentTreeLoading", nil)
+}
+
+// AgentTreeStatusWaiting says "等待中"
+// in the language the app shows.
+//
+// 执行树节点与子代理状态：等待子节点或消息回报。
+func AgentTreeStatusWaiting() string {
+	return Catalog.Say("agentTreeStatusWaiting", nil)
+}
+
+// AgentTreeStatusWaiting says "等待中"
+// in the language of msgs.
+//
+// 执行树节点与子代理状态：等待子节点或消息回报。
+func (msgs Messages) AgentTreeStatusWaiting() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusWaiting", nil)
+}
+
+// AgentTreeStatusKilled says "已终止"
+// in the language the app shows.
+//
+// 执行树节点与子代理状态：不可唤醒终止。
+func AgentTreeStatusKilled() string {
+	return Catalog.Say("agentTreeStatusKilled", nil)
+}
+
+// AgentTreeStatusKilled says "已终止"
+// in the language of msgs.
+//
+// 执行树节点与子代理状态：不可唤醒终止。
+func (msgs Messages) AgentTreeStatusKilled() string {
+	return Catalog.Format(msgs.locale, "agentTreeStatusKilled", nil)
+}
+
+// AgentTreeWorktreeDirty says "有未提交改动"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree
+// 存在未提交改动但无具体文件数时的摘要标签。
+func AgentTreeWorktreeDirty() string {
+	return Catalog.Say("agentTreeWorktreeDirty", nil)
+}
+
+// AgentTreeWorktreeDirty says "有未提交改动"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree
+// 存在未提交改动但无具体文件数时的摘要标签。
+func (msgs Messages) AgentTreeWorktreeDirty() string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeDirty", nil)
+}
+
+// AgentTreeWorktreeChangedFiles says "{count} 个改动文件"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree 改动文件数量。
+func AgentTreeWorktreeChangedFiles(count int) string {
+	return Catalog.Say("agentTreeWorktreeChangedFiles", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreeChangedFiles says "{count} 个改动文件"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree 改动文件数量。
+func (msgs Messages) AgentTreeWorktreeChangedFiles(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeChangedFiles", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreeAheadCommits says "领先 {count} 个提交"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree
+// 相对基准提交领先的提交数。
+func AgentTreeWorktreeAheadCommits(count int) string {
+	return Catalog.Say("agentTreeWorktreeAheadCommits", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreeAheadCommits says "领先 {count} 个提交"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree
+// 相对基准提交领先的提交数。
+func (msgs Messages) AgentTreeWorktreeAheadCommits(count int) string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeAheadCommits", map[string]any{"count": count})
+}
+
+// AgentTreeWorktreePreserved says "已保留"
+// in the language the app shows.
+//
+// 可写委派节点结束后保留 worktree
+// 现场供审阅的状态标签。
+func AgentTreeWorktreePreserved() string {
+	return Catalog.Say("agentTreeWorktreePreserved", nil)
+}
+
+// AgentTreeWorktreePreserved says "已保留"
+// in the language of msgs.
+//
+// 可写委派节点结束后保留 worktree
+// 现场供审阅的状态标签。
+func (msgs Messages) AgentTreeWorktreePreserved() string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreePreserved", nil)
+}
+
+// AgentTreeWorktreeCleaned says "worktree 已清理"
+// in the language the app shows.
+//
+// 可写委派节点关联的 worktree 已被清理的状态标签。
+func AgentTreeWorktreeCleaned() string {
+	return Catalog.Say("agentTreeWorktreeCleaned", nil)
+}
+
+// AgentTreeWorktreeCleaned says "worktree 已清理"
+// in the language of msgs.
+//
+// 可写委派节点关联的 worktree 已被清理的状态标签。
+func (msgs Messages) AgentTreeWorktreeCleaned() string {
+	return Catalog.Format(msgs.locale, "agentTreeWorktreeCleaned", nil)
+}

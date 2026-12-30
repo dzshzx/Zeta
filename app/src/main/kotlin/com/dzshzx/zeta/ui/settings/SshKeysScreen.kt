@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalSsh
@@ -377,7 +378,7 @@ private fun ImportedKeysGroup(
                         NoticeRow(
                             title = entry.name,
                             tone = StatusTone.Error,
-                            summary = Strings.sshImportedKeyInvalid(),
+                            summary = CoreStrings.sshImportedKeyInvalid(),
                             onClick = { onSelect(entry) },
                         )
                     }
@@ -442,7 +443,7 @@ private fun ImportedKeyDialog(
             )
         },
     ) {
-        if (!readable) SmallNote(Strings.sshImportedKeyInvalid(), error = true)
+        if (!readable) SmallNote(CoreStrings.sshImportedKeyInvalid(), error = true)
         SheetSectionCard(insideMargin = PaddingValues(ZetaSpacing.Md)) {
             MonoBlock(item?.publicKey.orEmpty())
         }

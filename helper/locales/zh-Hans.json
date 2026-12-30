@@ -2443,5 +2443,57 @@
   "fastGuiOutcomeTurns": "{count} 轮",
   "@fastGuiOutcomeTurns": {
     "description": "run_gui_task 折叠摘要轮次计数，count 是轮数。"
+  },
+  "sshImportedKeyInvalid": "导入的密钥已失效，请重新导入",
+  "@sshImportedKeyInvalid": {
+    "description": "Android 端导入的私钥文件缺失或无法解密时的提示。"
+  },
+  "swarmLoading": "正在读取协同工作板…",
+  "@swarmLoading": {
+    "description": "协同工作板首次快照尚未到达时的占位与副摘要提示。"
+  },
+  "agentTreeLoading": "正在读取执行树…",
+  "@agentTreeLoading": {
+    "description": "执行树看板首次加载时的副摘要与占位提示。"
+  },
+  "agentTreeStatusWaiting": "等待中",
+  "@agentTreeStatusWaiting": {
+    "description": "执行树节点与子代理状态：等待子节点或消息回报。"
+  },
+  "agentTreeStatusKilled": "已终止",
+  "@agentTreeStatusKilled": {
+    "description": "执行树节点与子代理状态：不可唤醒终止。"
+  },
+  "agentTreeWorktreeDirty": "有未提交改动",
+  "@agentTreeWorktreeDirty": {
+    "description": "可写委派节点关联的 worktree 存在未提交改动但无具体文件数时的摘要标签。"
+  },
+  "agentTreeWorktreeChangedFiles": "{count} 个改动文件",
+  "@agentTreeWorktreeChangedFiles": {
+    "description": "可写委派节点关联的 worktree 改动文件数量。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "agentTreeWorktreeAheadCommits": "领先 {count} 个提交",
+  "@agentTreeWorktreeAheadCommits": {
+    "description": "可写委派节点关联的 worktree 相对基准提交领先的提交数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "agentTreeWorktreePreserved": "已保留",
+  "@agentTreeWorktreePreserved": {
+    "description": "可写委派节点结束后保留 worktree 现场供审阅的状态标签。"
+  },
+  "agentTreeWorktreeCleaned": "worktree 已清理",
+  "@agentTreeWorktreeCleaned": {
+    "description": "可写委派节点关联的 worktree 已被清理的状态标签。"
   }
 }

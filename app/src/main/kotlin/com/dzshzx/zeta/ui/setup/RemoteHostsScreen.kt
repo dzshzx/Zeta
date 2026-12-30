@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
@@ -608,7 +609,7 @@ private fun LoginKeyChoice(
     }
     DropdownPreference(
         title = Strings.sshKeyLoginKey(),
-        summary = if (selectedInvalid) Strings.sshImportedKeyInvalid() else null,
+        summary = if (selectedInvalid) CoreStrings.sshImportedKeyInvalid() else null,
         items = labels,
         selectedIndex = values.indexOf(current),
         enabled = enabled,

@@ -226,7 +226,7 @@ private fun SessionRow(
         listOfNotNull(
                 status?.let(::statusText),
                 Strings.sidebarPinnedMark().takeIf { showPin },
-                Strings.sidebarEnded().takeIf { !session.live },
+                Strings.tasksStateEnded().takeIf { !session.live },
             )
             .joinToString(" · ")
             .ifEmpty { null }

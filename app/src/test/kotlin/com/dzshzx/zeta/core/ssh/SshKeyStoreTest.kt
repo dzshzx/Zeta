@@ -5,7 +5,7 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.encodeKey
 import com.dzshzx.zeta.core.updateRemoteHosts
-import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.CoreStrings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,6 +68,6 @@ class SshKeyStoreTest {
         store.corrupt(saved.id)
         assertFalse(store.isReadable(saved.id))
         val err = assertThrows(InvalidImportedKeyException::class.java) { store.readPem(saved.id) }
-        assertEquals(Strings.sshImportedKeyInvalid(), err.message)
+        assertEquals(CoreStrings.sshImportedKeyInvalid(), err.message)
     }
 }

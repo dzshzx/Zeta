@@ -4,6 +4,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
@@ -17,24 +18,24 @@ import (
 func taskKind(t tasks.Task) string {
 	switch t.Kind {
 	case tasks.KindCommand:
-		return locales.TasksKindCommand()
+		return corelocales.TasksKindCommand()
 	case tasks.KindMonitor:
-		return locales.TasksKindMonitor()
+		return corelocales.TasksKindMonitor()
 	case tasks.KindAgent:
 		if t.AgentType != "" {
-			return locales.TasksKindAgentType(t.AgentType)
+			return corelocales.TasksKindAgentType(t.AgentType)
 		}
-		return locales.TasksKindAgent()
+		return corelocales.TasksKindAgent()
 	}
 	if t.Type != "" {
 		return t.Type
 	}
-	return locales.TasksKindOther()
+	return corelocales.TasksKindOther()
 }
 
 func taskPageTitle(t tasks.Task) string {
 	if t.Kind == tasks.KindAgent {
-		return locales.TasksKindAgent()
+		return corelocales.TasksKindAgent()
 	}
 	return tasks.SingleLine(taskKind(t))
 }

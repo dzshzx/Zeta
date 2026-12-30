@@ -1387,31 +1387,6 @@
   "@composerPathNotAbsolute": {
     "description": "引用路径：输入的不是绝对路径。"
   },
-  "tasksKindCommand": "后台命令",
-  "@tasksKindCommand": {
-    "description": "后台任务的种类：代理放到后台跑的命令。"
-  },
-  "tasksKindMonitor": "监视器",
-  "@tasksKindMonitor": {
-    "description": "后台任务的种类：CLI 的 Monitor。"
-  },
-  "tasksKindAgent": "子代理",
-  "@tasksKindAgent": {
-    "description": "后台任务的种类：后台子代理；也是子代理详情页的标题。"
-  },
-  "tasksKindAgentType": "子代理 · {type}",
-  "@tasksKindAgentType": {
-    "description": "后台任务的种类：带类型的子代理，type 是 CLI 给的子代理类型名。",
-    "placeholders": {
-      "type": {
-        "type": "String"
-      }
-    }
-  },
-  "tasksKindOther": "后台任务",
-  "@tasksKindOther": {
-    "description": "后台任务的种类：认不出种类、CLI 也没给类型名时。"
-  },
   "tasksStopping": "正在停止",
   "@tasksStopping": {
     "description": "后台任务的状态：已经叫停，还没停下。"
@@ -1434,7 +1409,7 @@
   },
   "tasksStateEnded": "已结束",
   "@tasksStateEnded": {
-    "description": "后台任务的状态：结束了，不知道结局。"
+    "description": "后台任务与侧栏已结束会话的状态标签。"
   },
   "tasksSummaryTook": "用时 {time}",
   "@tasksSummaryTook": {
@@ -1444,10 +1419,6 @@
         "type": "String"
       }
     }
-  },
-  "tasksConvWaiting": "等待确认",
-  "@tasksConvWaiting": {
-    "description": "后台对话一行、侧栏后台入口的状态：在等用户确认。"
   },
   "tasksConvAnswering": "正在回答",
   "@tasksConvAnswering": {
@@ -1507,10 +1478,6 @@
   "tasksConversationsFooter": "切换后仍在回答、等待确认或有后台任务的对话，以及由定时任务在后台启动的对话。点击即可切换。",
   "@tasksConversationsFooter": {
     "description": "后台任务页「后台对话」一组下面的说明。"
-  },
-  "tasksUntitled": "新对话",
-  "@tasksUntitled": {
-    "description": "还没有标题的对话在后台任务页上的叫法。"
   },
   "tasksTitle": "后台任务",
   "@tasksTitle": {
@@ -1806,7 +1773,7 @@
   },
   "sidebarStatusWaiting": "等待确认",
   "@sidebarStatusWaiting": {
-    "description": "侧栏会话一行行尾的状态（两三个字）：在等用户确认。"
+    "description": "侧栏会话一行行尾与后台对话一行的状态（两三个字）：在等用户确认。"
   },
   "sidebarStatusAnswering": "回答中",
   "@sidebarStatusAnswering": {
@@ -2026,7 +1993,7 @@
   },
   "sidebarNewConversation": "新对话",
   "@sidebarNewConversation": {
-    "description": "侧栏顶部新建对话按钮的无障碍说明。"
+    "description": "侧栏顶部新建对话按钮的无障碍说明，以及后台任务页里还没有标题的对话的默认叫法。"
   },
   "sidebarSettings": "设置",
   "@sidebarSettings": {
@@ -2119,10 +2086,6 @@
   "sidebarShare": "分享",
   "@sidebarShare": {
     "description": "会话长按菜单的一项。"
-  },
-  "sidebarEnded": "已结束",
-  "@sidebarEnded": {
-    "description": "侧栏一行的无障碍状态：会话没有活着的 CLI 进程（灰着显示）。"
   },
   "sidebarDraft": "[草稿]",
   "@sidebarDraft": {
@@ -9442,10 +9405,6 @@
   "@chatMcpRefresh": {
     "description": "MCP 服务器面板右上的刷新键（读屏念的名字），以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。"
   },
-  "sshImportedKeyInvalid": "导入的密钥已失效，请重新导入",
-  "@sshImportedKeyInvalid": {
-    "description": "导入密钥密文解不开或文件不存在时的统一提示与连接错误。"
-  },
   "sshKeyTitle": "SSH 密钥",
   "@sshKeyTitle": {
     "description": "独立 SSH 密钥管理页的标题与设置入口名。"
@@ -9623,10 +9582,6 @@
         "type": "int"
       }
     }
-  },
-  "swarmLoading": "正在读取协同工作板…",
-  "@swarmLoading": {
-    "description": "首次进入协同工作板、等待首份快照时的提示。"
   },
   "swarmMembersEmpty": "暂无成员",
   "@swarmMembersEmpty": {
@@ -10094,10 +10049,6 @@
       }
     }
   },
-  "agentTreeLoading": "正在读取执行树…",
-  "@agentTreeLoading": {
-    "description": "首次进入多代理执行树看板、等待首份快照时的提示。"
-  },
   "agentTreeCoordinatorSection": "协调调度",
   "@agentTreeCoordinatorSection": {
     "description": "/boost 执行树看板里协调者分组卡片的标题。"
@@ -10151,14 +10102,6 @@
   "@agentTreeMessageTruncatedNote": {
     "description": "按需拉取的消息全文仍被服务端截断时的说明。"
   },
-  "agentTreeStatusWaiting": "等待中",
-  "@agentTreeStatusWaiting": {
-    "description": "子代理通用状态：等待中。"
-  },
-  "agentTreeStatusKilled": "已终止",
-  "@agentTreeStatusKilled": {
-    "description": "子代理通用状态：已终止。"
-  },
   "promptDelegatedWriteBadge": "可写委派",
   "@promptDelegatedWriteBadge": {
     "description": "跨工具可写委派审批弹窗与看板审批卡片的范围标签。"
@@ -10179,36 +10122,6 @@
   "agentTreeWorktreeLabel": "Worktree",
   "@agentTreeWorktreeLabel": {
     "description": "子代理详情页属性卡片里的 worktree 字段标题。"
-  },
-  "agentTreeWorktreeDirty": "有未提交改动",
-  "@agentTreeWorktreeDirty": {
-    "description": "执行树节点关联的 worktree 存在未提交改动时的回退摘要文案。"
-  },
-  "agentTreeWorktreeChangedFiles": "{count} 个改动文件",
-  "@agentTreeWorktreeChangedFiles": {
-    "description": "执行树节点关联的 worktree 改动文件数量回退摘要。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "agentTreeWorktreeAheadCommits": "领先 {count} 个提交",
-  "@agentTreeWorktreeAheadCommits": {
-    "description": "执行树节点关联的 worktree 领先提交数回退摘要。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "agentTreeWorktreePreserved": "已保留",
-  "@agentTreeWorktreePreserved": {
-    "description": "执行树节点关联的 worktree 已保留状态回退摘要。"
-  },
-  "agentTreeWorktreeCleaned": "worktree 已清理",
-  "@agentTreeWorktreeCleaned": {
-    "description": "执行树节点关联的 worktree 已清理状态回退摘要。"
   },
   "subagentsNoActive": "暂无活跃的子代理",
   "@subagentsNoActive": {
