@@ -2,6 +2,7 @@ package core
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -156,7 +157,7 @@ func TestDialAndHandshakeBeforeHonorsShortDeadline(t *testing.T) {
 			return
 		}
 		defer c.Close()
-		_, _ = c.Write([]byte(`{"type":"core_hello","protocol":11}` + "\n"))
+		_, _ = fmt.Fprintf(c, `{"type":"core_hello","protocol":%d}`+"\n", Protocol)
 		time.Sleep(time.Second)
 	}()
 

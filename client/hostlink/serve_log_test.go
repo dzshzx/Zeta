@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"strings"
@@ -98,7 +99,7 @@ func TestServeLogsLifecycleAsInfoAndSuppressesRepeatedOfflineSpam(t *testing.T) 
 				_, _ = io.Copy(io.Discard, inR)
 			}()
 			go func() {
-				_, _ = outW.Write([]byte(`{"type":"zeta_hello","protocol":11,"hostname":"box"}` + "\n"))
+				_, _ = fmt.Fprintf(outW, `{"type":"zeta_hello","protocol":%d,"hostname":"box"}`+"\n", Protocol)
 				<-dropRemote
 				_ = outW.Close()
 				_ = errW.Close()

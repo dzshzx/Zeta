@@ -39,6 +39,13 @@ object TestHelper {
         }
     }
 
+    /** 与 helper/core/server.go 中的 const Protocol 保持一致，避免协议升级时同步改测试字面量。 */
+    internal val protocol: Int by lazy {
+        val source = File("../helper/core/server.go").readText()
+        Regex("""(?m)^const\s+Protocol\s*=\s*(\d+)\b""").find(source)?.groupValues?.get(1)?.toInt()
+            ?: error("helper/core/server.go 中找不到整数常量 Protocol")
+    }
+
     /** 在临时 [home] 上起一个测试用 `zeta-helper serve` 子进程，直接走 JSON-RPC。 */
     fun serve(
         home: File,
@@ -108,7 +115,7 @@ class TestHelperServe(
             runCatching { process.errorStream.bufferedReader().readText() }
         }
         ready.get(15, TimeUnit.SECONDS)
-        call("core.client", buildJsonObject { put("protocol", 11) })
+        call("core.client", buildJsonObject { put("protocol", TestHelper.protocol) })
     }
 
     fun call(

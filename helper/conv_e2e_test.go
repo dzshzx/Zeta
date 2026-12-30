@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/tests/contract/fakeagy"
 )
@@ -33,7 +34,7 @@ func TestConversationThroughCore(t *testing.T) {
 	t.Setenv("SSH_CONNECTION", "192.0.2.7 51234 192.0.2.1 22")
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":0,"method":"core.client","protocol":11,"device":"Xiaomi 17"}`)
+	c.send(fmt.Sprintf(`{"id":0,"method":"core.client","protocol":%d,"device":"Xiaomi 17"}`, core.Protocol))
 	c.send(`{"id":1,"method":"conv.open","conv":"a","harness":"agy","cwd":` + quote(e.Home) + `,"options":{"auto_title":true}}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["ok"] == true })
 	c.send(`{"id":2,"method":"conv.send","conv":"a","text":"你好，介绍一下自己"}`)

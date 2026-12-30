@@ -3,6 +3,7 @@ package hostlink
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"sync/atomic"
 	"testing"
@@ -64,7 +65,7 @@ func TestServeRecoversFromCallbackPanics(t *testing.T) {
 		}
 	}()
 
-	_, _ = outW.Write([]byte(`{"type":"zeta_hello","protocol":11,"hostname":"box"}` + "\n"))
+	_, _ = fmt.Fprintf(outW, `{"type":"zeta_hello","protocol":%d,"hostname":"box"}`+"\n", Protocol)
 	_, _ = outW.Write([]byte(`{"type":"boom_event"}` + "\n"))
 	_, _ = outW.Write([]byte(`{"type":"second_event"}` + "\n"))
 

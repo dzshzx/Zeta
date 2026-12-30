@@ -3,6 +3,7 @@ package hostlink
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -92,7 +93,7 @@ func (nopWriteCloser) Close() error { return nil }
 
 func fakeHelloThenEOF(t *testing.T) *sshlink.Process {
 	t.Helper()
-	outR := strings.NewReader(`{"type":"zeta_hello","protocol":11,"hostname":"box"}` + "\n")
+	outR := strings.NewReader(fmt.Sprintf(`{"type":"zeta_hello","protocol":%d,"hostname":"box"}`+"\n", Protocol))
 	errR := strings.NewReader("")
 	return sshlink.NewProcess(nopWriteCloser{io.Discard}, outR, errR, func() int { return 0 }, func() {})
 }

@@ -509,6 +509,10 @@ tasks.withType<Test>().configureEach {
         .withPathSensitivity(PathSensitivity.NONE)
     inputs.file("../go.mod").withPropertyName("rootGoMod").withPathSensitivity(PathSensitivity.NONE)
     inputs
+        .file("../helper/core/server.go")
+        .withPropertyName("coreProtocolSource")
+        .withPathSensitivity(PathSensitivity.NONE)
+    inputs
         .file("../helper/go-deps-allowlist.txt")
         .withPropertyName("helperGoDepsAllowlist")
         .withPathSensitivity(PathSensitivity.NONE)
