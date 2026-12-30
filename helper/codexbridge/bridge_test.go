@@ -1600,12 +1600,18 @@ func TestElicitationPrompts(t *testing.T) {
 }
 
 func TestDeniedToolsRulesAndAutoDecline(t *testing.T) {
-	denied := []string{"exec_command(rm *)", "file_change"}
-	if !isToolDenied("exec_command", denied) || !isToolDenied("file_change", denied) {
-		t.Fatal("isToolDenied should match exact and prefix(rule)")
+	denied := bridgekit.ParsePermRules([]string{"exec_command(rm *)", "file_change"})
+	if bridgekit.MatchToolRule("exec_command", nil, denied) {
+		t.Fatal("带参数规则 exec_command(rm *) 不应误匹配无参数的 exec_command")
 	}
-	if isToolDenied("exec_command_extra", denied) || isToolDenied("web_search", denied) {
-		t.Fatal("isToolDenied matched unrelated tool")
+	if !bridgekit.MatchToolRule("exec_command", map[string]any{"command": "rm -rf /tmp/x"}, denied) {
+		t.Fatal("exec_command(rm *) 应命中 rm 命令")
+	}
+	if !bridgekit.MatchToolRule("file_change", nil, denied) {
+		t.Fatal("file_change 应精确命中")
+	}
+	if bridgekit.MatchToolRule("exec_command_extra", nil, denied) || bridgekit.MatchToolRule("web_search", nil, denied) {
+		t.Fatal("MatchToolRule matched unrelated tool")
 	}
 
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})

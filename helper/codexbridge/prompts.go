@@ -142,13 +142,13 @@ func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMess
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if isToolDenied("exec_command", b.deniedTools) {
-		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
-		return
-	}
 	input := map[string]any{"command": codexitem.Unwrap(p.Command)}
 	if p.Cwd != "" {
 		input["cwd"] = p.Cwd
+	}
+	if bridgekit.MatchToolRule("exec_command", input, b.deniedTools) {
+		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
+		return
 	}
 	b.registerPermissionPrompt(rpcID, rawParams, "command", "exec_command", p.ItemID, p.Reason, input, true, nil)
 }
@@ -159,13 +159,18 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if b.readOnly.Load() || isToolDenied("file_change", b.deniedTools) {
-		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
-		return
-	}
 	input := map[string]any{}
 	if p.GrantRoot != "" {
 		input["path"] = p.GrantRoot
+	}
+	if b.readOnly.Load() || bridgekit.MatchToolRule("file_change", input, b.deniedTools) {
+		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
+		return
+	}
+	if b.opts.WorktreeRoot != "" && strings.TrimSpace(p.GrantRoot) != "" &&
+		!bridgekit.ResolveWithinRoot(b.opts.WorktreeRoot, b.opts.Cwd, p.GrantRoot) {
+		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
+		return
 	}
 	b.registerPermissionPrompt(rpcID, rawParams, "fileChange", "file_change", p.ItemID, p.Reason, input, true, nil)
 }
@@ -176,13 +181,19 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if b.readOnly.Load() || isToolDenied("permissions", b.deniedTools) || isToolDenied("exec_command", b.deniedTools) {
-		_ = b.rpc.Reply(rpcID, map[string]any{"permissions": map[string]any{}})
-		return
-	}
 	input := map[string]any{"cwd": p.Cwd}
 	if len(p.Permissions) > 0 {
 		input["permissions"] = p.Permissions
+	}
+	if b.readOnly.Load() ||
+		bridgekit.MatchToolRule("permissions", input, b.deniedTools) ||
+		bridgekit.MatchToolRule("exec_command", input, b.deniedTools) {
+		_ = b.rpc.Reply(rpcID, map[string]any{"permissions": map[string]any{}})
+		return
+	}
+	if b.opts.WorktreeRoot != "" && permissionsExceedWorktreeRoot(p.Permissions, b.opts.WorktreeRoot, cmp.Or(p.Cwd, b.opts.Cwd)) {
+		_ = b.rpc.Reply(rpcID, map[string]any{"permissions": map[string]any{}})
+		return
 	}
 	b.registerPermissionPrompt(rpcID, rawParams, "permissions", "exec_command", p.ItemID, p.Reason, input, false, p.Permissions)
 }
@@ -239,7 +250,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	if isElicitationDenied(p, b.deniedTools) {
+	if bridgekit.MatchElicitationRule(p.ServerName, p.Meta.ToolName, p.Mode, p.URL, b.deniedTools) {
 		_ = b.rpc.Reply(rpcID, map[string]any{"action": "decline"})
 		return
 	}
@@ -418,40 +429,57 @@ func (b *bridge) cancelPrompts(list []bridgekit.PromptEntry[pendingPrompt]) {
 	}
 }
 
-func isElicitationDenied(p mcpElicitationParams, denied []string) bool {
-	if len(denied) == 0 {
+// permissionsExceedWorktreeRoot 判断权限申请载荷中是否包含越出 root 的文件系统写路径。
+func permissionsExceedWorktreeRoot(raw json.RawMessage, root, cwd string) bool {
+	if len(raw) == 0 {
 		return false
 	}
-	if isToolDenied("elicitation", denied) {
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
 		return true
 	}
-	srv := strings.TrimSpace(p.ServerName)
-	tool := strings.TrimSpace(p.Meta.ToolName)
-	if srv != "" {
-		mcpPrefix := "mcp__" + srv
-		if isToolDenied(mcpPrefix, denied) {
-			return true
-		}
-		if tool != "" && isToolDenied(mcpPrefix+"__"+tool, denied) {
+	checkWriteVal := func(v any) bool {
+		switch x := v.(type) {
+		case nil:
+			return false
+		case bool:
+			return x
+		case string:
+			return !bridgekit.ResolveWithinRoot(root, cwd, x)
+		case []any:
+			for _, elem := range x {
+				s, ok := elem.(string)
+				if !ok || !bridgekit.ResolveWithinRoot(root, cwd, s) {
+					return true
+				}
+			}
+			return false
+		default:
 			return true
 		}
 	}
-	return tool != "" && isToolDenied(tool, denied)
-}
-
-func isToolDenied(toolName string, denied []string) bool {
-	for _, rule := range denied {
-		rule = strings.TrimSpace(rule)
-		if rule == "" {
+	for _, key := range []string{"writableRoots", "writable_roots", "writePaths", "write_paths"} {
+		if v, ok := obj[key]; ok && checkWriteVal(v) {
+			return true
+		}
+	}
+	for _, fsKey := range []string{"fileSystem", "file_system"} {
+		rawFS, ok := obj[fsKey]
+		if !ok || rawFS == nil {
 			continue
 		}
-		if rule == toolName || strings.HasPrefix(rule, toolName+"(") {
-			return true
-		}
-		if prefix, ok := strings.CutSuffix(rule, "*"); ok && strings.HasPrefix(toolName, prefix) {
-			return true
-		}
-		if strings.HasPrefix(rule, "mcp__") && strings.HasPrefix(toolName, rule+"__") {
+		switch fsVal := rawFS.(type) {
+		case bool:
+			if fsVal {
+				return true
+			}
+		case map[string]any:
+			for _, wk := range []string{"write", "writePaths", "write_paths", "writableRoots", "writable_roots"} {
+				if v, exists := fsVal[wk]; exists && checkWriteVal(v) {
+					return true
+				}
+			}
+		default:
 			return true
 		}
 	}

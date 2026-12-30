@@ -80,6 +80,14 @@ func TestLaunchArgs(t *testing.T) {
 	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") {
 		t.Errorf("Codex 分支的参数：%q", got)
 	}
+
+	wt := Launch{Cwd: "/wt", WorktreeRoot: "/wt"}
+	if got := Agy.LaunchArgs(wt); !slices.Contains(got, "--worktree-root") || !slices.Contains(got, "/wt") {
+		t.Errorf("Antigravity LaunchArgs 应包含 --worktree-root /wt：%q", got)
+	}
+	if got := Codex.LaunchArgs(wt); !slices.Contains(got, "--worktree-root") || !slices.Contains(got, "/wt") {
+		t.Errorf("Codex LaunchArgs 应包含 --worktree-root /wt：%q", got)
+	}
 	if !Codex.Caps().Fork {
 		t.Errorf("Codex 能力应为 Fork=true：%+v", Codex.Caps())
 	}

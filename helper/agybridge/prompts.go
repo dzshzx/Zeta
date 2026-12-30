@@ -12,7 +12,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
-	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -39,6 +38,10 @@ type acpElicitParams struct {
 	URL             string          `json:"url"`
 	RequestedSchema json.RawMessage `json:"requestedSchema"`
 	Meta            map[string]any  `json:"_meta"`
+}
+
+func (p acpElicitParams) toolName() string {
+	return firstMetaString(p.Meta, "toolName", "tool_name")
 }
 
 type pendingPrompt struct {
@@ -198,12 +201,16 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	reqID := b.ids.Next("agy-perm-")
 
 	if denied {
-		if rejID := pickPermOption(p.Options, "reject_once", "reject_always"); rejID != "" {
-			_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": rejID}})
-		} else {
-			_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
-		}
+		b.replyPermissionReject(rpcID, p.Options)
 		return
+	}
+
+	if b.opts.WorktreeRoot != "" && (bridgekit.IsWriteFileTool(toolName) || p.ToolCall.Kind == "edit") {
+		paths := collectWriteTargetPaths(inCache.get(), p.ToolCall.Locations)
+		if len(paths) == 0 || !allWithinWorktreeRoot(b.opts.WorktreeRoot, b.opts.Cwd, paths) {
+			b.replyPermissionReject(rpcID, p.Options)
+			return
+		}
 	}
 
 	if !asked && ((allowAll && !isUserDecisionTool(toolName)) || matchesParsedPermRules(toolName, &inCache, b.allowedTools) || b.isUploadedFilesCacheRead(toolName, &inCache)) {
@@ -317,12 +324,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	inCache := lazyPermInput{}
-	if matchesParsedPermRules("elicitation", &inCache, b.deniedTools) {
-		_ = b.acp.Reply(rpcID, map[string]any{"action": "decline"})
-		return
-	}
-	if srv := strings.TrimSpace(p.ServerName); srv != "" && matchesParsedPermRules("mcp__"+srv, &inCache, b.deniedTools) {
+	if bridgekit.MatchElicitationRule(p.ServerName, p.toolName(), p.Mode, p.URL, b.deniedTools) {
 		_ = b.acp.Reply(rpcID, map[string]any{"action": "decline"})
 		return
 	}
@@ -572,13 +574,6 @@ func isUserDecisionTool(toolName string) bool {
 	return false
 }
 
-type permRule struct {
-	name       string
-	pattern    string
-	hasPattern bool
-	isAction   bool
-}
-
 type lazyPermInput struct {
 	raw    json.RawMessage
 	parsed bool
@@ -595,24 +590,8 @@ func (l *lazyPermInput) get() map[string]any {
 	return l.m
 }
 
-func parsePermRules(rules []string) []permRule {
-	if len(rules) == 0 {
-		return nil
-	}
-	out := make([]permRule, 0, len(rules))
-	for _, r := range rules {
-		name, pattern, hasPattern, ok := parsePermRule(r)
-		if !ok {
-			continue
-		}
-		out = append(out, permRule{
-			name:       name,
-			pattern:    pattern,
-			hasPattern: hasPattern,
-			isAction:   hasPattern && isAgyPermAction(name),
-		})
-	}
-	return out
+func parsePermRules(rules []string) []bridgekit.PermRule {
+	return bridgekit.ParsePermRules(rules)
 }
 
 func matchesPermRules(toolName string, rawInput json.RawMessage, rules []string) bool {
@@ -623,136 +602,73 @@ func matchesPermRules(toolName string, rawInput json.RawMessage, rules []string)
 	return matchesParsedPermRules(toolName, &inCache, parsePermRules(rules))
 }
 
-func matchesParsedPermRules(toolName string, inCache *lazyPermInput, rules []permRule) bool {
-	for _, rule := range rules {
-		if matchParsedPermRule(rule, toolName, inCache) {
-			return true
+func matchesParsedPermRules(toolName string, inCache *lazyPermInput, rules []bridgekit.PermRule) bool {
+	if len(rules) == 0 {
+		return false
+	}
+	return bridgekit.MatchToolRule(toolName, inCache.get(), rules)
+}
+
+func (b *bridge) replyPermissionReject(rpcID json.RawMessage, opts []acpPermOpt) {
+	if rejID := pickPermOption(opts, "reject_once", "reject_always"); rejID != "" {
+		_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": rejID}})
+		return
+	}
+	_ = b.acp.Reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+}
+
+var writeTargetPathKeys = []string{
+	"Path", "TargetFile", "AbsolutePath", "File", "file_path", "path",
+	"DirectoryPath", "SearchPath", "SearchDirectory",
+	"target", "TargetPath", "filePath", "FilePath",
+	"destination", "Destination", "dest", "Dest",
+	"OldPath", "NewPath", "old_path", "new_path",
+}
+
+func collectWriteTargetPaths(input map[string]any, locs []acpToolLocation) []string {
+	var paths []string
+	for _, k := range writeTargetPathKeys {
+		if s, ok := input[k].(string); ok {
+			if trimmed := strings.TrimSpace(s); trimmed != "" {
+				paths = append(paths, trimmed)
+			}
 		}
 	}
-	return false
-}
-
-func matchParsedPermRule(rule permRule, toolName string, inCache *lazyPermInput) bool {
-	if !rule.hasPattern {
-		if toolName == rule.name {
-			return true
+	for _, k := range []string{"paths", "Paths", "files", "Files"} {
+		if arr, ok := input[k].([]any); ok {
+			for _, elem := range arr {
+				if s, ok := elem.(string); ok {
+					if trimmed := strings.TrimSpace(s); trimmed != "" {
+						paths = append(paths, trimmed)
+					}
+				}
+			}
 		}
-		if strings.HasPrefix(rule.name, "mcp__") && strings.Count(rule.name, "__") == 1 && strings.HasPrefix(toolName, rule.name+"__") {
-			return true
+	}
+	for _, l := range locs {
+		if trimmed := strings.TrimSpace(l.Path); trimmed != "" {
+			paths = append(paths, trimmed)
 		}
-		return false
 	}
-	if rule.isAction {
-		return matchAgyActionRule(rule.name, rule.pattern, toolName, inCache)
-	}
-	if toolName != rule.name {
-		return false
-	}
-	if rule.pattern == "" || rule.pattern == "*" {
-		return true
-	}
-	return matchToolInputPattern(toolName, rule.pattern, inCache.get())
+	return paths
 }
 
-func isAgyPermAction(name string) bool {
-	return slices.Contains(harnesscfg.AgyPermActions, name)
-}
-
-func matchAgyActionRule(action, target, toolName string, inCache *lazyPermInput) bool {
-	target = strings.TrimSpace(target)
-	if target == "" {
-		return false
+func allWithinWorktreeRoot(root, cwd string, paths []string) bool {
+	for _, p := range paths {
+		if !bridgekit.ResolveWithinRoot(root, cwd, p) {
+			return false
+		}
 	}
-	if action == "mcp" {
-		return matchMCPActionTarget(target, toolName, inCache.get())
-	}
-	if !toolMatchesAgyAction(action, toolName, inCache) {
-		return false
-	}
-	if target == "*" {
-		return true
-	}
-	if action == "command" || action == "unsandboxed" {
-		return matchCommandPattern(target, extractCommandInput(inCache.get()))
-	}
-	return matchToolInputPattern(toolName, target, inCache.get())
-}
-
-func toolMatchesAgyAction(action, toolName string, inCache *lazyPermInput) bool {
-	switch action {
-	case "command":
-		return isCommandTool(toolName)
-	case "read_file":
-		return isReadFileTool(toolName)
-	case "write_file":
-		return isWriteFileTool(toolName)
-	case "read_url":
-		return isReadURLTool(toolName)
-	case "execute_url", "download_url":
-		return toolName == action
-	case "unsandboxed":
-		return toolName == "unsandboxed" || (isCommandTool(toolName) && isUnsandboxedInput(inCache.get()))
-	default:
-		return false
-	}
-}
-
-func matchToolInputPattern(toolName, pattern string, input map[string]any) bool {
-	switch {
-	case isCommandTool(toolName):
-		return matchCommandPattern(pattern, extractCommandInput(input))
-	case isReadFileTool(toolName) || isWriteFileTool(toolName):
-		return matchGlobInput(pattern, extractPathInput(input))
-	case isReadURLTool(toolName) || toolName == "execute_url" || toolName == "download_url":
-		return matchGlobInput(pattern, extractURLInput(input))
-	default:
-		return false
-	}
-}
-
-func isCommandTool(name string) bool {
-	return name == "run_command" || name == "Bash"
-}
-
-func isReadFileTool(name string) bool {
-	switch name {
-	case "read_file", "view_file", "view_file_outline", "view_code_item", "list_dir", "find_by_name", "grep_search", "Read", "Glob", "Grep":
-		return true
-	}
-	return false
-}
-
-func isWriteFileTool(name string) bool {
-	switch name {
-	case "write_file", "write_to_file", "edit_file", "multi_edit_file", "replace_file_content", "multi_replace_file_content", "Write", "Edit", "MultiEdit":
-		return true
-	}
-	return false
-}
-
-func isReadURLTool(name string) bool {
-	switch name {
-	case "read_url_content", "read_url", "search_web", "WebFetch", "WebSearch":
-		return true
-	}
-	return false
-}
-
-func extractCommandInput(input map[string]any) string {
-	return firstMetaString(input, "CommandLine", "command", "cmd")
-}
-
-func extractPathInput(input map[string]any) string {
-	return firstMetaString(input, "Path", "TargetFile", "AbsolutePath", "File", "file_path", "path", "DirectoryPath", "SearchPath", "SearchDirectory")
+	return true
 }
 
 // isUploadedFilesCacheRead 判断是否为针对 ~/.cache/<ZETA_NAME>/files/ 下已上传附件的只读读取，
 // 同时校验真实路径防止通过目录内软链逃逸读取外部敏感文件。
 func (b *bridge) isUploadedFilesCacheRead(toolName string, inCache *lazyPermInput) bool {
-	if !isReadFileTool(toolName) || isWriteFileTool(toolName) || b.home == "" {
+	if !bridgekit.IsReadFileTool(toolName) || bridgekit.IsWriteFileTool(toolName) || b.home == "" {
 		return false
 	}
-	target := strings.TrimSpace(extractPathInput(inCache.get()))
+	target := strings.TrimSpace(bridgekit.ExtractPathInput(inCache.get()))
 	if target == "" {
 		return false
 	}
@@ -779,134 +695,6 @@ func (b *bridge) isUploadedFilesCacheRead(toolName string, inCache *lazyPermInpu
 		return false
 	}
 	return withinRoot(realRoot, filepath.Clean(realTarget))
-}
-
-func extractURLInput(input map[string]any) string {
-	return firstMetaString(input, "Url", "url", "URL", "query", "Query", "domain")
-}
-
-func isUnsandboxedInput(input map[string]any) bool {
-	if v, ok := input["unsandboxed"].(bool); ok && v {
-		return true
-	}
-	if v, ok := input["dangerouslyDisableSandbox"].(bool); ok && v {
-		return true
-	}
-	if v, ok := input["sandbox"].(bool); ok && !v {
-		return true
-	}
-	return false
-}
-
-func matchMCPActionTarget(target, toolName string, input map[string]any) bool {
-	srv, tool, isMCP := extractMCPIdentity(toolName, input)
-	if !isMCP {
-		return false
-	}
-	if target == "*" {
-		return true
-	}
-	wantSrv, wantTool, hasSlash := strings.Cut(target, "/")
-	if !hasSlash {
-		wantTool = "*"
-	}
-	if srv != "" {
-		if !wildcardMatch(wantSrv, srv) {
-			return false
-		}
-		if tool == "" {
-			return wantTool == "*"
-		}
-		return wildcardMatch(wantTool, tool)
-	}
-	rest, ok := strings.CutPrefix(toolName, "mcp_")
-	if !ok {
-		return false
-	}
-	return wildcardMatch(wantSrv+"_"+wantTool, rest)
-}
-
-func extractMCPIdentity(toolName string, input map[string]any) (server, tool string, isMCP bool) {
-	if rest, ok := strings.CutPrefix(toolName, "mcp__"); ok {
-		if srv, tl, hasSep := strings.Cut(rest, "__"); hasSep {
-			if srv != "" && tl != "" {
-				return srv, tl, true
-			}
-			if srv != "" {
-				return srv, "", true
-			}
-		} else if rest != "" {
-			return rest, "", true
-		}
-	}
-	if srv := firstMetaString(input, "ServerName", "server_name"); srv != "" {
-		if tl := firstMetaString(input, "ToolName", "tool_name"); tl != "" {
-			return srv, tl, true
-		}
-		if toolName == "list_resources" || toolName == "read_resource" {
-			return srv, toolName, true
-		}
-	}
-	if strings.HasPrefix(toolName, "mcp_") {
-		return "", "", true
-	}
-	return "", "", false
-}
-
-func matchCommandPattern(pattern, cmd string) bool {
-	pattern = strings.TrimSpace(pattern)
-	cmd = strings.TrimSpace(cmd)
-	if cmd == "" {
-		return false
-	}
-	if pattern == "" || pattern == "*" {
-		return true
-	}
-	if prefix, ok := strings.CutSuffix(pattern, ":*"); ok {
-		prefix = strings.TrimSpace(prefix)
-		if prefix == "" {
-			return true
-		}
-		return cmd == prefix || strings.HasPrefix(cmd, prefix+" ") || strings.HasPrefix(cmd, prefix+"\t")
-	}
-	return wildcardMatch(pattern, cmd)
-}
-
-func matchGlobInput(pattern, val string) bool {
-	if val == "" {
-		return false
-	}
-	return wildcardMatch(pattern, val)
-}
-
-func parsePermRule(rule string) (name, pattern string, hasPattern, ok bool) {
-	return harnesscfg.SplitRulePattern(strings.TrimSpace(rule))
-}
-
-func wildcardMatch(pattern, s string) bool {
-	pi, si := 0, 0
-	starIdx, matchIdx := -1, 0
-	for si < len(s) {
-		switch {
-		case pi < len(pattern) && pattern[pi] == '*':
-			starIdx = pi
-			matchIdx = si
-			pi++
-		case pi < len(pattern) && pattern[pi] == s[si]:
-			pi++
-			si++
-		case starIdx != -1:
-			pi = starIdx + 1
-			matchIdx++
-			si = matchIdx
-		default:
-			return false
-		}
-	}
-	for pi < len(pattern) && pattern[pi] == '*' {
-		pi++
-	}
-	return pi == len(pattern)
 }
 
 const cancelReasonNewMessage = bridgeproto.CancelReasonNewMessage

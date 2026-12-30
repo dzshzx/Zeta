@@ -206,9 +206,9 @@ type bridge struct {
 	subagentLabels      map[string]string
 	asyncWatchRunning   bool
 	asyncPollInterval   time.Duration
-	deniedTools         []permRule
-	askTools            []permRule
-	allowedTools        []permRule
+	deniedTools         []bridgekit.PermRule
+	askTools            []bridgekit.PermRule
+	allowedTools        []bridgekit.PermRule
 
 	prompts bridgekit.PromptStore[pendingPrompt]
 	ids     bridgekit.IDSource
@@ -673,6 +673,26 @@ func (b *bridge) readAgySettings() agySettings {
 	out.mode = harnesscfg.AgyDefaultModeFromSettings(data)
 	out.toolPermission = harnesscfg.AgyToolPermissionFromSettings(data)
 	return out
+}
+
+// readLocalDenyRules 在复用本机默认 settings.json（CliDirName 为空）时读取用户配置的 permissions.deny。
+func (b *bridge) readLocalDenyRules() []bridgekit.PermRule {
+	if bridgekit.CleanCliDirName(b.opts.CliDirName) != "" || b.agyDir == "" {
+		return nil
+	}
+	data, err := os.ReadFile(agystore.SettingsPath(b.agyDir))
+	if err != nil {
+		return nil
+	}
+	var s struct {
+		Permissions struct {
+			Deny []string `json:"deny"`
+		} `json:"permissions"`
+	}
+	if json.Unmarshal(data, &s) != nil || len(s.Permissions.Deny) == 0 {
+		return nil
+	}
+	return bridgekit.ParsePermRules(s.Permissions.Deny)
 }
 
 func (b *bridge) hasConfigOptionLocked(id string) bool {

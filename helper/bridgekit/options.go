@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -26,6 +27,7 @@ type Options struct {
 	Sandbox        bool
 	AllowAll       bool
 	CliDirName     string
+	WorktreeRoot   string
 	HelperBin      string
 	Home           string
 	ClientVersion  string
@@ -75,6 +77,8 @@ func ParseFlags(args []string) Options {
 			o.AllowAll = true
 		case "--cli-dir-name":
 			o.CliDirName = CleanCliDirName(next())
+		case "--worktree-root":
+			o.WorktreeRoot = CleanWorktreeRoot(next())
 		case "--settings", "--name":
 			_ = next()
 		}
@@ -91,10 +95,25 @@ func CleanCliDirName(name string) string {
 	return s
 }
 
+// CleanWorktreeRoot 将 worktree 边界目录归一化为绝对且已 Clean 的路径，空串或含空字节时返回空串。
+func CleanWorktreeRoot(dir string) string {
+	s := strings.TrimSpace(dir)
+	if s == "" || strings.ContainsRune(s, 0) {
+		return ""
+	}
+	if abs, err := filepath.Abs(s); err == nil {
+		return filepath.Clean(abs)
+	}
+	return filepath.Clean(s)
+}
+
 // WithDefaults 为未显式指定的 Cwd、Home、HelperBin 与 ClientVersion 填充默认值。
 func (o Options) WithDefaults() Options {
 	if o.Cwd == "" {
 		o.Cwd, _ = os.Getwd()
+	}
+	if o.WorktreeRoot != "" {
+		o.WorktreeRoot = CleanWorktreeRoot(o.WorktreeRoot)
 	}
 	o.Home = ResolveHome(o.Home)
 	o.HelperBin = ResolveHelperBin(o.HelperBin)

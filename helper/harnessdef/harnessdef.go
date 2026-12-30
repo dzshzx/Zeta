@@ -66,6 +66,7 @@ type Launch struct {
 	Sandbox      bool
 	AllowAll     bool
 	CliDirName   string
+	WorktreeRoot string
 }
 
 // Agy、Codex 是当前支持的两种工具。
@@ -116,6 +117,9 @@ func choices(args []string, l Launch) []string {
 	}
 	for _, d := range l.ExtraDirs {
 		args = append(args, "--add-dir", d)
+	}
+	if l.WorktreeRoot != "" {
+		args = append(args, "--worktree-root", l.WorktreeRoot)
 	}
 	return args
 }

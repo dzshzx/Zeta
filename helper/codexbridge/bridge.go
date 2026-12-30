@@ -117,7 +117,7 @@ type bridge struct {
 	contextTokens             int64
 	lastTotalOut              int64
 	lastTurnID                string
-	deniedTools               []string
+	deniedTools               []bridgekit.PermRule
 
 	ids         bridgekit.IDSource
 	prompts     bridgekit.PromptStore[pendingPrompt]
@@ -602,7 +602,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 		tier = strings.TrimSpace(*req.ServiceTier)
 	}
 	if req.DenyRules != nil {
-		b.deniedTools = normalizeDeniedTools(req.DenyRules)
+		b.deniedTools = bridgekit.ParsePermRules(req.DenyRules)
 	}
 	if len(req.RawSettings) > 0 {
 		var fields map[string]json.RawMessage
@@ -623,7 +623,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 					Deny []string `json:"deny"`
 				}
 				if json.Unmarshal(rawPerms, &p) == nil {
-					b.deniedTools = normalizeDeniedTools(p.Deny)
+					b.deniedTools = bridgekit.ParsePermRules(p.Deny)
 				}
 			}
 		}
@@ -1453,17 +1453,6 @@ func (b *bridge) buildUserInputs(blocks []bridgeproto.ContentBlock, notes []stri
 		})
 	}
 	return out
-}
-
-func normalizeDeniedTools(rules []string) []string {
-	var denied []string
-	for _, r := range rules {
-		r = strings.TrimSpace(r)
-		if r != "" {
-			denied = append(denied, r)
-		}
-	}
-	return denied
 }
 
 func (b *bridge) currentModeState() bridgeproto.ModeState {

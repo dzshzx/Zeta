@@ -1,6 +1,7 @@
 package agybridge
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -410,11 +412,13 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 		hasEffort = true
 		rawEffort = strings.TrimSpace(*req.EffortLevel)
 	}
-	if req.AllowRules != nil || req.DenyRules != nil {
-		b.deniedTools = parsePermRules(req.DenyRules)
-		b.askTools = nil
-		b.allowedTools = parsePermRules(req.AllowRules)
+	var rawPermsObj struct {
+		Allow []string `json:"allow"`
+		Ask   []string `json:"ask"`
+		Deny  []string `json:"deny"`
 	}
+	hasRawPerms := false
+	rawPermsNull := false
 	if len(req.RawSettings) > 0 {
 		var fields map[string]json.RawMessage
 		if json.Unmarshal(req.RawSettings, &fields) == nil {
@@ -425,20 +429,34 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 				rawEffort = strings.TrimSpace(lv)
 			}
 			if rawPerms, ok := fields["permissions"]; ok {
-				var p struct {
-					Allow []string `json:"allow"`
-					Ask   []string `json:"ask"`
-					Deny  []string `json:"deny"`
-				}
-				if json.Unmarshal(rawPerms, &p) == nil {
-					if req.AllowRules == nil && req.DenyRules == nil {
-						b.deniedTools = parsePermRules(p.Deny)
-						b.allowedTools = parsePermRules(p.Allow)
-					}
-					b.askTools = parsePermRules(p.Ask)
+				rawPermsNull = bytes.Equal(bytes.TrimSpace(rawPerms), []byte("null"))
+				if json.Unmarshal(rawPerms, &rawPermsObj) == nil {
+					hasRawPerms = true
 				}
 			}
 		}
+	}
+
+	reuseDefaultSettings := bridgekit.CleanCliDirName(b.opts.CliDirName) == ""
+	if req.AllowRules != nil || req.DenyRules != nil {
+		deny := bridgekit.ParsePermRules(req.DenyRules)
+		if req.DenyRules != nil && req.AllowRules == nil && !hasRawPerms && reuseDefaultSettings {
+			deny = bridgekit.MergePermRules(b.readLocalDenyRules(), deny)
+		}
+		b.deniedTools = deny
+		b.askTools = nil
+		b.allowedTools = bridgekit.ParsePermRules(req.AllowRules)
+	}
+	if hasRawPerms {
+		if req.AllowRules == nil && req.DenyRules == nil {
+			deny := bridgekit.ParsePermRules(rawPermsObj.Deny)
+			if !rawPermsNull && rawPermsObj.Deny != nil && rawPermsObj.Allow == nil && rawPermsObj.Ask == nil && reuseDefaultSettings {
+				deny = bridgekit.MergePermRules(b.readLocalDenyRules(), deny)
+			}
+			b.deniedTools = deny
+			b.allowedTools = bridgekit.ParsePermRules(rawPermsObj.Allow)
+		}
+		b.askTools = bridgekit.ParsePermRules(rawPermsObj.Ask)
 	}
 
 	if hasEffort {

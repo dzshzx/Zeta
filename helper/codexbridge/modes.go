@@ -25,6 +25,7 @@ type permissions struct {
 	sandbox            string
 	profile            string // 用户自己定义的权限档，有它时不看 sandbox
 	workspace          workspaceWrite
+	worktreeRoot       string // 非空时 workspaceWrite 的 writableRoots 严格收敛为该目录
 }
 
 type workspaceWrite struct {
@@ -52,6 +53,7 @@ func (b *bridge) readPermissions(mode string) permissions {
 	}
 	b.readOnly.Store(p.sandbox == harnessdef.CodexSandboxReadOnly)
 	b.autoAccept.Store(!b.readOnly.Load() && (p.approval == harnessdef.CodexApprovalNever || p.sandbox == harnessdef.CodexSandboxOff))
+	p.worktreeRoot = b.opts.WorktreeRoot
 	return p
 }
 
@@ -145,6 +147,7 @@ func (b *bridge) configPermissions() permissions {
 			reviewer:         harnessdef.CodexReviewerUser,
 			reviewerExplicit: true,
 			sandbox:          harnessdef.CodexSandboxWorkspace,
+			worktreeRoot:     b.opts.WorktreeRoot,
 		}
 	}
 	c := res.Config
@@ -157,6 +160,7 @@ func (b *bridge) configPermissions() permissions {
 		autoReviewEligible: eligible,
 		sandbox:            fields[harnessdef.CodexKeySandbox],
 		workspace:          c.Workspace,
+		worktreeRoot:       b.opts.WorktreeRoot,
 	}
 	if p.approval == harnessdef.CodexApprovalCustom {
 		p.approval = c.Approval
@@ -204,9 +208,14 @@ func (p permissions) sandboxPolicy(roots []string) map[string]any {
 		w := p.workspace
 		// codex app-server 要求 writableRoots 为数组（slices.Concat 空结果返回 nil 会序列化成 null 报错；
 		// 显式传空数组 [] 可同时满足 turn/start 与 thread/settings/update 清零旧目录）
-		writableRoots := slices.Concat(w.WritableRoots, roots)
-		if writableRoots == nil {
-			writableRoots = []string{}
+		var writableRoots []string
+		if p.worktreeRoot != "" {
+			writableRoots = []string{p.worktreeRoot}
+		} else {
+			writableRoots = slices.Concat(w.WritableRoots, roots)
+			if writableRoots == nil {
+				writableRoots = []string{}
+			}
 		}
 		return map[string]any{
 			"type":                "workspaceWrite",
