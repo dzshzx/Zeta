@@ -26,8 +26,9 @@ import (
 //  9. 滚动视图和滑块样式由 widget 统一提供；
 //
 // 10. 交互光标与禁用态退回：禁止业务层直接设置 style.Cursor(CursorPointer / CursorText)，且声明交互光标时同组样式须带 Disabled(Cursor(CursorDefault))；
-// 11. 字号阶梯：除 widget/ 外禁止裸数字字面量 .FontSize(数字)，须使用 widget.Size* 常量。
-// （注：NestedBlock 无描边与 buttonFeedback 封装已下沉为 Go 编译期保证，不再需要 AST 规则。）
+// 11. 字号阶梯：除 widget/ 外禁止裸数字字面量 .FontSize(数字)，须使用 widget.Size* 常量；
+// 12. NestedBlock 禁描边：禁止 Surface{Fill: k.nestedBlock, Edge: ...}、Background(k.nestedBlock) 配非仅底边 BorderWidth（放行 TableHeaderAttrs 的底边分隔线），以及 NestedBlockSurface(...).Paint(...).Style(...) 追加非零 BorderWidth。
+// （注：buttonFeedback 封装已下沉为 Go 编译期保证，不再需要 AST 规则。）
 func TestDesignLint(t *testing.T) {
 	uiRoot := filepath.Clean("..")
 	fset := token.NewFileSet()
@@ -146,6 +147,8 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		}
 	}
 
+	var seenStyle map[*ast.CallExpr]bool
+	var nestedBlockVars map[*ast.Object]bool
 	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 		if !inWidget && uiPkg != "" {
 			// 只检查 mygo/ui 的构造器与样式类型，不依赖其他对象的方法名。
@@ -159,10 +162,21 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		switch node := n.(type) {
 		case *ast.CompositeLit:
 			checkWeightCompositeLit(node, add)
+			checkNestedBlockSurface(node, stylePkg, add)
 			return true
 		case *ast.AssignStmt:
 			if len(node.Lhs) == len(node.Rhs) {
 				for i, lhs := range node.Lhs {
+					if id, ok := lhs.(*ast.Ident); ok && id.Obj != nil {
+						if isNestedBlockSurfaceCall(node.Rhs[i]) {
+							if nestedBlockVars == nil {
+								nestedBlockVars = make(map[*ast.Object]bool)
+							}
+							nestedBlockVars[id.Obj] = true
+						} else if nestedBlockVars != nil {
+							delete(nestedBlockVars, id.Obj)
+						}
+					}
 					sel, ok := lhs.(*ast.SelectorExpr)
 					if !ok || !isFontWeightField(sel.Sel.Name) {
 						continue
@@ -234,6 +248,14 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 						add(call.Pos(), fmt.Sprintf("禁止业务层使用裸数字 .FontSize(%g)，请使用 widget.Size* 字号常量", v))
 					}
 				}
+			}
+
+		case "Style", "Of":
+			if (method == "Style" || (stylePkg != "" && uiReference(call, stylePkg) == "Of")) && !seenStyle[call] {
+				if seenStyle == nil {
+					seenStyle = make(map[*ast.CallExpr]bool)
+				}
+				checkNestedBlockStyle(call, stylePkg, nestedBlockVars, seenStyle, add)
 			}
 
 		case "Shadow":
@@ -599,6 +621,166 @@ func eachStyleCall(call *ast.CallExpr, fn func(name string, attr *ast.CallExpr))
 	}
 }
 
+func isStylePkgRef(expr ast.Expr, stylePkg, name string) bool {
+	if stylePkg == "" {
+		return false
+	}
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != name {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Obj == nil && pkg.Name == stylePkg
+}
+
+func isZeroColorExpr(expr ast.Expr, stylePkg string) bool {
+	if isStylePkgRef(expr, stylePkg, "Transparent") {
+		return true
+	}
+	cl, ok := expr.(*ast.CompositeLit)
+	if !ok || !isStylePkgRef(cl.Type, stylePkg, "Color") {
+		return false
+	}
+	if len(cl.Elts) == 0 {
+		return true
+	}
+	allZero := true
+	for _, elt := range cl.Elts {
+		switch e := elt.(type) {
+		case *ast.KeyValueExpr:
+			k, ok := e.Key.(*ast.Ident)
+			v, vok := numericLiteral(e.Value)
+			if ok && vok && k.Name == "A" && v == 0 {
+				return true
+			}
+			if !ok || !vok || v != 0 {
+				allZero = false
+			}
+		default:
+			if v, vok := numericLiteral(e); !vok || v != 0 {
+				allZero = false
+			}
+		}
+	}
+	return allZero
+}
+
+func checkNestedBlockSurface(cl *ast.CompositeLit, stylePkg string, add func(token.Pos, string)) {
+	if exprIdentName(cl.Type) != "Surface" {
+		return
+	}
+	hasNestedFill, hasEdge := false, false
+	for _, elt := range cl.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		k, ok := kv.Key.(*ast.Ident)
+		if !ok {
+			continue
+		}
+		switch k.Name {
+		case "Fill":
+			if exprIdentName(kv.Value) == "nestedBlock" {
+				hasNestedFill = true
+			}
+		case "Edge":
+			if !isZeroColorExpr(kv.Value, stylePkg) {
+				hasEdge = true
+			}
+		}
+	}
+	if hasNestedFill && hasEdge {
+		add(cl.Pos(), "禁止 Surface{Fill: k.nestedBlock} 叠加 Edge 描边，请改用 NestedBlockSurface")
+	}
+}
+
+func isZeroBorderWidth(call *ast.CallExpr) bool {
+	if len(call.Args) == 0 {
+		return false
+	}
+	for _, arg := range call.Args {
+		v, ok := numericLiteral(arg)
+		if !ok || v != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func isBottomOnlyBorderWidth(call *ast.CallExpr) bool {
+	if len(call.Args) != 4 {
+		return false
+	}
+	top, ok0 := numericLiteral(call.Args[0])
+	right, ok1 := numericLiteral(call.Args[1])
+	bottom, ok2 := numericLiteral(call.Args[2])
+	left, ok3 := numericLiteral(call.Args[3])
+	return ok0 && ok1 && ok2 && ok3 && top == 0 && right == 0 && left == 0 && bottom > 0
+}
+
+func isNestedBlockSurfaceCall(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	return ok && exprIdentName(call.Fun) == "NestedBlockSurface"
+}
+
+func isNestedBlockSurfaceReceiver(expr ast.Expr, nestedVars map[*ast.Object]bool) bool {
+	if isNestedBlockSurfaceCall(expr) {
+		return true
+	}
+	id, ok := expr.(*ast.Ident)
+	return ok && id.Obj != nil && nestedVars[id.Obj]
+}
+
+// checkNestedBlockStyle 从链尾 .Style(...) 或 style.Of(...) 一次走完整条调用链并标记已扫节点，
+// 封堵同包 Background(k.nestedBlock) 配非底边边框与 NestedBlockSurface 链式追加非零边框。
+func checkNestedBlockStyle(call *ast.CallExpr, stylePkg string, nestedVars map[*ast.Object]bool, seen map[*ast.CallExpr]bool, add func(token.Pos, string)) {
+	hasNestedBG, hasNestedSurface := false, false
+	var badBorderPos, nonZeroBorderPos token.Pos
+	for cur := call; cur != nil; {
+		sel, ok := cur.Fun.(*ast.SelectorExpr)
+		if !ok {
+			break
+		}
+		method := sel.Sel.Name
+		if method == "Style" || (stylePkg != "" && uiReference(cur, stylePkg) == "Of") {
+			seen[cur] = true
+			eachStyleCall(cur, func(name string, attr *ast.CallExpr) {
+				if stylePkg == "" || uiReference(attr, stylePkg) != name {
+					return
+				}
+				switch name {
+				case "Background":
+					if len(attr.Args) == 1 && exprIdentName(attr.Args[0]) == "nestedBlock" {
+						hasNestedBG = true
+					}
+				case "BorderWidth":
+					if !isZeroBorderWidth(attr) {
+						if !nonZeroBorderPos.IsValid() {
+							nonZeroBorderPos = attr.Pos()
+						}
+						if !isBottomOnlyBorderWidth(attr) && !badBorderPos.IsValid() {
+							badBorderPos = attr.Pos()
+						}
+					}
+				}
+			})
+		} else if method == "Paint" && isNestedBlockSurfaceReceiver(sel.X, nestedVars) {
+			hasNestedSurface = true
+		}
+		next, ok := sel.X.(*ast.CallExpr)
+		if !ok {
+			break
+		}
+		cur = next
+	}
+	if hasNestedSurface && nonZeroBorderPos.IsValid() {
+		add(nonZeroBorderPos, "禁止对 NestedBlockSurface 追加非零 BorderWidth 描边")
+	} else if hasNestedBG && badBorderPos.IsValid() {
+		add(badBorderPos, "禁止 Background(k.nestedBlock) 叠加非底边 BorderWidth，仅放行表头底边 BorderWidth(0, 0, n, 0)")
+	}
+}
+
 func TestDesignLintNewRules(t *testing.T) {
 	const src = `package p
 import s "github.com/egoist/mygo/style"
@@ -617,5 +799,57 @@ func f() {
 	}
 	if wgot := lintFile(fset, file, "widget/sample.go"); len(wgot) != 0 {
 		t.Fatalf("widget 层应放行 FontSize(17)，实际 %d 处: %v", len(wgot), wgot)
+	}
+}
+
+func TestDesignLintRejectsNestedBlockBorders(t *testing.T) {
+	fset := token.NewFileSet()
+	parse := func(name, src string) *ast.File {
+		t.Helper()
+		file, err := parser.ParseFile(fset, name, src, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		return file
+	}
+
+	const widgetSrc = `package widget
+import s "github.com/egoist/mygo/style"
+func f() {
+	_ = Surface{Fill: k.nestedBlock, Edge: k.Border}
+	_ = s.Of(s.Background(k.nestedBlock), s.BorderWidth(1))
+	el.Style(s.Background(k.nestedBlock), s.BorderWidth(1, 0, 1, 0))
+	_ = s.Of(s.Background(k.nestedBlock), s.BorderWidth(0, 0, 1, 0), s.BorderColor(k.Divider))
+	_ = BorderlessSurface{Shape: shape, Fill: k.nestedBlock}
+	_ = Surface{Fill: k.Card, Edge: k.Border}
+}`
+	wgot := lintFile(fset, parse("widget/sample.go", widgetSrc), "widget/sample.go")
+	if len(wgot) != 3 {
+		t.Fatalf("widget 层应拦截 3 处 nestedBlock 描边绕过，实际 %d 处: %v", len(wgot), wgot)
+	}
+	for i, wantLine := range []string{":4:", ":5:", ":6:"} {
+		if !strings.Contains(wgot[i], wantLine) {
+			t.Fatalf("widget 层第 %d 条违规应定位在 %s，实际: %s", i+1, wantLine, wgot[i])
+		}
+	}
+
+	const pageSrc = `package chatpage
+import s "github.com/egoist/mygo/style"
+func f() {
+	widget.NestedBlockSurface(k, widget.ShapeCard).Paint(el).Style(s.BorderWidth(1))
+	widget.NestedBlockSurface(k, widget.ShapeCard).Paint(el).Style(s.Padding(8)).Style(s.BorderWidth(1, 1, 1, 1))
+	nb := widget.NestedBlockSurface(k, widget.ShapeCard)
+	nb.Paint(el).Style(s.BorderWidth(2))
+	widget.NestedBlockSurface(k, widget.ShapeCard).Paint(el).Style(s.Padding(8))
+	widget.NestedBlockSurface(k, widget.ShapeCard).Paint(el).Style(s.BorderWidth(0))
+}`
+	pgot := lintFile(fset, parse("chatpage/sample.go", pageSrc), "chatpage/sample.go")
+	if len(pgot) != 3 {
+		t.Fatalf("业务层应拦截 3 处 NestedBlockSurface 描边绕过，实际 %d 处: %v", len(pgot), pgot)
+	}
+	for i, wantLine := range []string{":4:", ":5:", ":7:"} {
+		if !strings.Contains(pgot[i], wantLine) {
+			t.Fatalf("业务层第 %d 条违规应定位在 %s，实际: %s", i+1, wantLine, pgot[i])
+		}
 	}
 }
