@@ -5,8 +5,7 @@
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、
 # vet、staticcheck、测试、第三方模块与本仓目录依赖方向只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
-# 默认合入前检查（未设 ZETA_GATE_FULL=1 时）单元测试仅跑纯 JVM 测试，通过 JUnit 4 分类排除 Robolectric 测试（依据见 app/build.gradle.kts 的测试任务），
-# 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt，
+# 快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt，
 # 改动仅含 Kotlin 文件时 ktfmt 只校验改动文件；纯 Android/Gradle/文档改动（不含 *.go）时跳过纯 Go 静态检查，保留全部 Go 测试与跨语言门禁。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）；其余静态检查、依赖与 Go 测试照跑。
 # 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
@@ -434,11 +433,10 @@ elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   rm -f "$results"/TEST-*.xml
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest
 else
-  echo "check: 合入前检查仅跑纯 JVM 单元测试，Robolectric 测试在 ZETA_GATE_FULL=1 时全跑"
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
 fi
 if [[ -z $skip_gradle ]]; then
-  awk -v dir="$results" -v full="${ZETA_GATE_FULL:-}" '
+  awk -v dir="$results" '
     FNR == 1 {
       kind = ""
       if (FILENAME ~ /TEST-com\.dzshzx\.zeta\.ui\.AppPagesTest\.xml$/) kind = "app_pages"
@@ -463,8 +461,8 @@ if [[ -z $skip_gradle ]]; then
         printf "check: 这些单元测试用例超过 60 秒（先查是不是在白等，见 app/build.gradle.kts 的测试任务）：\n%s", slow > "/dev/stderr"
         exit 1
       }
-      if (full == "1" && (app_pages_ran == 0 || conv_bridge_ran == 0 || guard_skipped > 0)) {
-        printf "check: 全量检查里的目标守门套件没有完整跑到：AppPagesTest=%d，HubConversationBridgeTest=%d，跳过=%d\n", app_pages_ran + 0, conv_bridge_ran + 0, guard_skipped + 0 > "/dev/stderr"
+      if (app_pages_ran == 0 || conv_bridge_ran == 0 || guard_skipped > 0) {
+        printf "check: 单元测试里的目标守门套件没有完整跑到：AppPagesTest=%d，HubConversationBridgeTest=%d，跳过=%d\n", app_pages_ran + 0, conv_bridge_ran + 0, guard_skipped + 0 > "/dev/stderr"
         exit 1
       }
     }' "$results"/TEST-*.xml

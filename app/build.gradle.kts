@@ -571,15 +571,6 @@ tasks.withType<Test>().configureEach {
     environment("MALLOC_ARENA_MAX", "2")
     // 内存耗尽时测试进程直接退出、测试算失败；不加时 OutOfMemoryError 可能只打死某个后台协程（比如 Compose 的重组），测试照样通过
     jvmArgs("-XX:+ExitOnOutOfMemoryError")
-    // 合入前检查（scripts/check.sh，没设 ZETA_GATE_FULL=1 时）传 -Pzeta.gate=fast：通过 JUnit 4 分类排除
-    // RobolectricTests（含 ComposeUiTest 子类与全部 Robolectric 测试），仅跑纯 JVM 单元测试。
-    // 全部 Robolectric 测试改由全量检查（每晚 CI、打开 --gate 的发版）覆盖。不传时全跑。
-    // 声明 zeta.gate 输入属性，确保在 fast 与 full 间切换时自动失效重跑并清空旧 TEST-*.xml，同时保留连续 fast 的增量跳过。
-    val fastGate: Boolean by rootProject.extra
-    inputs.property("zeta.gate", if (fastGate) "fast" else "full")
-    if (fastGate) {
-        useJUnit { excludeCategories("com.dzshzx.zeta.RobolectricTests") }
-    }
     environment("PATH", noRootPath)
     outputs.cacheIf("版本号随提交变，换个提交就不命中；本机的 jq、ssh 等命令行都没声明") { false }
     testLogging {
