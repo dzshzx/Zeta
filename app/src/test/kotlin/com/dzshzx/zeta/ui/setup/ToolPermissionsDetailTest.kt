@@ -10,7 +10,6 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +30,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.LocalSettings
+import com.dzshzx.zeta.ui.guardedAndroidComposeRule
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertFalse
@@ -56,7 +56,7 @@ class ToolPermissionsDetailTest {
                     .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
             }
         }
-    private val compose = createAndroidComposeRule<ComponentActivity>()
+    private val compose = guardedAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(register).around(compose)
 

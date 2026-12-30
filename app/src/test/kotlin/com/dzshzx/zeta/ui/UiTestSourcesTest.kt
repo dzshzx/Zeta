@@ -16,6 +16,18 @@ import org.junit.Test
  */
 class UiTestSourcesTest {
     @Test
+    fun noRawComposeRule() =
+        assertEquals(
+            "改继承 ComposeUiTest 或改用 guardedComposeRule() / guardedAndroidComposeRule()",
+            emptyList<String>(),
+            sourcesMatching(
+                "src/test/kotlin",
+                Regex("""\bcreate(?:Android)?ComposeRule\s*[<(]"""),
+                except = setOf("ComposeUiTest.kt", "UiTestSourcesTest.kt"),
+            ),
+        )
+
+    @Test
     fun noComposeWaitUntil() =
         assertEquals(
             "改用 awaitMain() 或 ComposeUiTest.awaitUi()",

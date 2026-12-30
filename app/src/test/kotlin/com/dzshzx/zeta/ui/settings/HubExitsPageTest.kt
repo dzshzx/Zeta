@@ -10,13 +10,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.guardedComposeRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -37,7 +37,7 @@ class HubExitsPageTest {
                     .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
             }
         }
-    private val compose = createComposeRule()
+    private val compose = guardedComposeRule()
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(register).around(compose)
 

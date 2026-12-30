@@ -13,10 +13,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.guardedAndroidComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -38,7 +38,7 @@ class SettingsSubPageStackTest {
                     .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
             }
         }
-    private val compose = createAndroidComposeRule<ComponentActivity>()
+    private val compose = guardedAndroidComposeRule<ComponentActivity>()
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(register).around(compose)
 

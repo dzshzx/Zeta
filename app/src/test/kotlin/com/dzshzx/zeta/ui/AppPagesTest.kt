@@ -10,7 +10,6 @@ import androidx.compose.ui.test.hasAnySibling
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -90,7 +89,7 @@ class AppPagesTest {
             }
         }
 
-    private val compose = createAndroidComposeRule<MainActivity>(effectContext = FixedMotion(0f))
+    private val compose = guardedAndroidComposeRule<MainActivity>(effectContext = FixedMotion(0f))
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(readyRuntimeRule).around(compose)
 
