@@ -554,9 +554,14 @@ func deleteName(s hostlink.Session) string {
 }
 
 func (a *App) togglePin(s hostlink.Session) {
+	pinned := a.hub.Pinned(s)
 	failed := locales.SessionPinFailed()
-	if a.hub.Pinned(s) {
+	if pinned {
 		failed = locales.SessionUnpinFailed()
+		delete(a.layout.folded, hub.GroupChats)
+		a.revealProject(s)
+	} else {
+		delete(a.layout.folded, hub.GroupPinned)
 	}
 	a.hub.TogglePin(s, a.failed(failed))
 }

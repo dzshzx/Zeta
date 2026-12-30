@@ -119,7 +119,7 @@ func (a *App) sessionsList() {
 				}
 			}
 			return nil
-		}).KeepOffset(viewstate.Bind(a.sort.dragging)).
+		}).KeepOffset(viewstate.Bind(func() bool { return a.sort.dragging() || a.sort.scroll.Y() == 0 })).
 			Key("sessions").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, 0, 12, 0)).
 			TrackScroll(a.sort.scroll).OnShortcut(ui.Cmd, ui.KeyA, viewstate.Action(a.selectAll))
 		ui.Show(viewstate.Bind(a.sort.dragging), func() {
