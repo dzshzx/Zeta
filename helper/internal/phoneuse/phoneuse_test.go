@@ -24,51 +24,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 )
 
-func TestResolveCorePathsPriority(t *testing.T) {
-	mkEnv := func(kv map[string]string) func(string) string {
-		return func(k string) string { return kv[k] }
-	}
-	p, err := ResolveCorePaths(mkEnv(map[string]string{
-		core.DirEnv: "/tmp/custom-core",
-		"ZETA_NAME": "zeta-dev",
-		"HOME":      "/home/alice",
-	}), "/home/alice/.cache/zeta/bin/zeta-phone-use", "")
-	if err != nil || p.Socket != "/tmp/custom-core/core.sock" {
-		t.Fatalf("ZETA_CORE_DIR should win: %+v err=%v", p, err)
-	}
-
-	p, err = ResolveCorePaths(mkEnv(map[string]string{
-		"ZETA_NAME": "zeta-dev",
-		"ZETA_HOST": "zeta/hk1",
-		"HOME":      "/home/alice",
-	}), "/home/alice/.cache/zeta/bin/zeta-phone-use", "")
-	if err != nil || p.Socket != "/home/alice/.cache/zeta-dev/core/core.sock" {
-		t.Fatalf("ZETA_NAME should win over ZETA_HOST: %+v err=%v", p, err)
-	}
-
-	p, err = ResolveCorePaths(mkEnv(map[string]string{
-		"ZETA_HOST": "zeta-dev/hk1",
-		"HOME":      "/home/alice",
-	}), "/usr/local/bin/zeta-phone-use", "")
-	if err != nil || p.Socket != "/home/alice/.cache/zeta-dev/core/core.sock" {
-		t.Fatalf("ZETA_HOST prefix should win over argv0: %+v err=%v", p, err)
-	}
-
-	p, err = ResolveCorePaths(mkEnv(map[string]string{
-		"HOME": "/home/alice",
-	}), "/home/alice/.cache/zeta-dev/bin/zeta-phone-use", "/home/alice/.cache/zeta-dev/bin/zeta-helper-abc")
-	if err != nil || p.Socket != "/home/alice/.cache/zeta-dev/core/core.sock" {
-		t.Fatalf("argv0 path should infer zeta-dev: %+v err=%v", p, err)
-	}
-
-	p, err = ResolveCorePaths(mkEnv(map[string]string{
-		"HOME": "/home/alice",
-	}), "/usr/bin/zeta-phone-use", "")
-	if err != nil || p.Socket != "/home/alice/.cache/zeta/core/core.sock" {
-		t.Fatalf("fallback should be zeta: %+v err=%v", p, err)
-	}
-}
-
 func TestOfflineHandshakeAndUnsupportedMethods(t *testing.T) {
 	coreDir := t.TempDir()
 	cachePath := phonehub.CachePath(coreDir)

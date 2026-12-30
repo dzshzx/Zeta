@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -52,6 +53,79 @@ func LocateIn(getenv func(string) string, home, name string) (Paths, error) {
 			p.Socket, n, maxSocketPath, DirEnv)
 	}
 	return p, nil
+}
+
+// ResolvePaths 按优先级解析核心套接字与目录：
+// ZETA_CORE_DIR -> ZETA_NAME -> ZETA_HOST 前缀 -> 自身软链接/可执行文件路径 -> "zeta"。
+func ResolvePaths(getenv func(string) string, argv0, exe string) (Paths, error) {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	home := strings.TrimSpace(getenv("HOME"))
+	if home == "" {
+		if h, err := os.UserHomeDir(); err == nil {
+			home = h
+		}
+	}
+	name := ResolveZetaName(getenv, argv0, exe)
+	return LocateIn(getenv, home, name)
+}
+
+// ResolveZetaName 按优先级推导 Zeta 目录名：
+// ZETA_NAME -> ZETA_HOST 前缀 -> 自身软链接/可执行文件路径 -> "zeta"。
+func ResolveZetaName(getenv func(string) string, argv0, exe string) string {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	if n := strings.TrimSpace(getenv("ZETA_NAME")); n != "" {
+		return n
+	}
+	if h := strings.TrimSpace(getenv("ZETA_HOST")); h != "" {
+		if prefix, _, ok := strings.Cut(h, "/"); ok && prefix != "" {
+			return prefix
+		}
+	}
+	for _, candidate := range expandPathCandidates(argv0, exe) {
+		if name, ok := inferZetaNameFromPath(candidate); ok {
+			return name
+		}
+	}
+	return "zeta"
+}
+
+func expandPathCandidates(argv0, exe string) []string {
+	var out []string
+	if argv0 != "" {
+		if filepath.IsAbs(argv0) {
+			out = append(out, filepath.Clean(argv0))
+		} else if strings.ContainsRune(argv0, filepath.Separator) {
+			if abs, err := filepath.Abs(argv0); err == nil {
+				out = append(out, abs)
+			}
+		} else if found, err := exec.LookPath(argv0); err == nil {
+			if abs, err := filepath.Abs(found); err == nil {
+				out = append(out, abs)
+			}
+		}
+	}
+	if exe != "" {
+		out = append(out, filepath.Clean(exe))
+	}
+	return out
+}
+
+func inferZetaNameFromPath(p string) (string, bool) {
+	binDir := filepath.Dir(filepath.Clean(p))
+	if filepath.Base(binDir) != "bin" {
+		return "", false
+	}
+	nameDir := filepath.Dir(binDir)
+	name := filepath.Base(nameDir)
+	cacheDir := filepath.Dir(nameDir)
+	if filepath.Base(cacheDir) != ".cache" || name == "" || name == "." || name == "/" {
+		return "", false
+	}
+	return name, true
 }
 
 func (p Paths) dir() string { return filepath.Dir(p.Socket) }

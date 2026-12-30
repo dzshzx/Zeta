@@ -16,7 +16,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -91,7 +90,7 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		opts.ClientKey = newClientKey()
 	}
 
-	paths, err := ResolveCorePaths(opts.Getenv, opts.Argv0, opts.Executable)
+	paths, err := core.ResolvePaths(opts.Getenv, opts.Argv0, opts.Executable)
 	if err != nil {
 		if stderr != nil {
 			fmt.Fprintln(stderr, "zeta-phone-use:", err)
@@ -108,7 +107,7 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if deviceID != "" {
 		deviceCachePath = phonehub.DeviceCachePath(coreDir, deviceID)
 	}
-	zetaName := resolveZetaName(opts.Getenv, opts.Argv0, opts.Executable)
+	zetaName := core.ResolveZetaName(opts.Getenv, opts.Argv0, opts.Executable)
 	watchCtx, watchCancel := context.WithCancel(context.Background())
 	s := &server{
 		opts:            opts,
@@ -130,22 +129,6 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	return s.serve(ctx, stdin)
 }
 
-// ResolveCorePaths 按优先级解析核心套接字与目录：
-// ZETA_CORE_DIR -> ZETA_NAME -> ZETA_HOST 前缀 -> 自身软链接/可执行文件路径 -> "zeta"。
-func ResolveCorePaths(getenv func(string) string, argv0, exe string) (core.Paths, error) {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	home := strings.TrimSpace(getenv("HOME"))
-	if home == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			home = h
-		}
-	}
-	name := resolveZetaName(getenv, argv0, exe)
-	return core.LocateIn(getenv, home, name)
-}
-
 func resolveSettingsPath(opts Options, zetaName string) string {
 	if p := strings.TrimSpace(opts.SettingsPath); p != "" {
 		return p
@@ -161,58 +144,6 @@ func resolveSettingsPath(opts Options, zetaName string) string {
 		return filepath.Join(home, ".config", zetaName, "settings.json")
 	}
 	return ""
-}
-
-func resolveZetaName(getenv func(string) string, argv0, exe string) string {
-	if n := strings.TrimSpace(getenv("ZETA_NAME")); n != "" {
-		return n
-	}
-	if h := strings.TrimSpace(getenv("ZETA_HOST")); h != "" {
-		if prefix, _, ok := strings.Cut(h, "/"); ok && prefix != "" {
-			return prefix
-		}
-	}
-	for _, candidate := range expandCandidates(argv0, exe) {
-		if name, ok := inferZetaNameFromPath(candidate); ok {
-			return name
-		}
-	}
-	return "zeta"
-}
-
-func expandCandidates(argv0, exe string) []string {
-	var out []string
-	if argv0 != "" {
-		if filepath.IsAbs(argv0) {
-			out = append(out, filepath.Clean(argv0))
-		} else if strings.ContainsRune(argv0, filepath.Separator) {
-			if abs, err := filepath.Abs(argv0); err == nil {
-				out = append(out, abs)
-			}
-		} else if found, err := exec.LookPath(argv0); err == nil {
-			if abs, err := filepath.Abs(found); err == nil {
-				out = append(out, abs)
-			}
-		}
-	}
-	if exe != "" {
-		out = append(out, filepath.Clean(exe))
-	}
-	return out
-}
-
-func inferZetaNameFromPath(p string) (string, bool) {
-	binDir := filepath.Dir(filepath.Clean(p))
-	if filepath.Base(binDir) != "bin" {
-		return "", false
-	}
-	nameDir := filepath.Dir(binDir)
-	name := filepath.Base(nameDir)
-	cacheDir := filepath.Dir(nameDir)
-	if filepath.Base(cacheDir) != ".cache" || name == "" || name == "." || name == "/" {
-		return "", false
-	}
-	return name, true
 }
 
 type activeCall struct {

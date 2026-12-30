@@ -20,7 +20,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/peerhub"
-	"github.com/dzshzx/Zeta/helper/internal/phoneuse"
 )
 
 const (
@@ -60,7 +59,7 @@ func Run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if opts.CallTimeout <= 0 {
 		opts.CallTimeout = defaultCallTimeout
 	}
-	paths, err := phoneuse.ResolveCorePaths(opts.Getenv, opts.Argv0, opts.Executable)
+	paths, err := core.ResolvePaths(opts.Getenv, opts.Argv0, opts.Executable)
 	if err != nil {
 		if stderr != nil {
 			fmt.Fprintln(stderr, "zeta-peers:", err)

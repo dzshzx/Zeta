@@ -36,13 +36,13 @@ type harnessDefaults struct {
 }
 
 type harnessMCP struct {
-	scan         func(s *Store, cwd string) ([]mcpEntry, error)
-	status       func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
-	addJSON      func(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error
-	upsertUser   func(s *Store, ctx context.Context, name string, cfg *object) error
-	remove       func(s *Store, ctx context.Context, scope, name, cwd string) error
-	setToken     func(s *Store, ctx context.Context, scope, name, cwd, token string) error
-	phoneEnvVars []string
+	scan        func(s *Store, cwd string) ([]mcpEntry, error)
+	status      func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
+	addJSON     func(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error
+	upsertUser  func(s *Store, ctx context.Context, name string, cfg *object) error
+	remove      func(s *Store, ctx context.Context, scope, name, cwd string) error
+	setToken    func(s *Store, ctx context.Context, scope, name, cwd, token string) error
+	hostEnvVars []string
 }
 
 type harnessMemorySkills struct {
@@ -191,7 +191,7 @@ var (
 			setToken: func(s *Store, _ context.Context, scope, name, cwd, token string) error {
 				return s.setCodexMcpToken(scope, name, cwd, token)
 			},
-			phoneEnvVars: PhoneMcpEnvVars,
+			hostEnvVars: HostMcpEnvVars,
 		},
 		memorySkills: harnessMemorySkills{
 			memory:        (*Store).codexMemory,

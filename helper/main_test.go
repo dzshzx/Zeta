@@ -93,7 +93,7 @@ func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	}
 	for _, args := range bad {
 		var stdout, stderr bytes.Buffer
-		if code := run(args, &stdout, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "usage: session-start |") || stdout.Len() != 0 {
+		if code := run(args, &stdout, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "usage: session-start |") || !strings.Contains(stderr.String(), "phone-use") || !strings.Contains(stderr.String(), "peers-mcp") || stdout.Len() != 0 {
 			t.Errorf("%q: exit %d, stderr %q, stdout %q", args, code, stderr.String(), stdout.String())
 		}
 	}

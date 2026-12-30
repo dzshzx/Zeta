@@ -99,10 +99,10 @@ func (s *Store) addCodexMcpJSON(scope, name string, cfg *object) error {
 	})
 }
 
-// upsertCodexPhoneMcp 在 ~/.codex/config.toml 中基于既有条目合并写入 zeta-phone-use：
+// upsertCodexHostMcp 在 ~/.codex/config.toml 中基于既有条目合并写入主机托管 MCP（如 zeta-phone-use）：
 // 保留用户自定义字段（如 env、自定义 env_vars 与已配置且 >= minToolTimeoutSec 的 tool_timeout_sec），
 // 更新 command/args、补齐必需 env_vars，并在缺失、非法或低于下限时补齐 tool_timeout_sec。
-func (s *Store) upsertCodexPhoneMcp(name, cmdPath string, requiredEnvVars []string, minToolTimeoutSec int64) error {
+func (s *Store) upsertCodexHostMcp(name, cmdPath string, requiredEnvVars []string, minToolTimeoutSec int64) error {
 	return s.updateCodexMcpFile(func(servers *object) error {
 		var entry *object
 		if existing := servers.obj(name); existing != nil {
