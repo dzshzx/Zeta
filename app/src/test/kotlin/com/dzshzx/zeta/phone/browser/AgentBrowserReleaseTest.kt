@@ -95,7 +95,11 @@ class AgentBrowserReleaseTest : ComposeUiTest() {
 
     private fun moveTo(state: Lifecycle.State) {
         compose.activityRule.scenario.moveToState(state)
-        advanceUi(400)
+        if (state.isAtLeast(Lifecycle.State.RESUMED)) {
+            advanceUi(400)
+        } else {
+            idle(Duration.ofMillis(400))
+        }
     }
 
     @Test
@@ -205,7 +209,7 @@ class AgentBrowserReleaseTest : ComposeUiTest() {
         killRenderer(shown)
         assertEquals("页面停着时渲染进程退出，不该在后台重建", 0, frame.childCount)
         AgentBrowser.clearDataByUser(app) {}
-        advanceUi(400)
+        idle(Duration.ofMillis(400))
         assertEquals("页面停着时清完数据，不该在后台重建", 0, frame.childCount)
 
         moveTo(Lifecycle.State.RESUMED)

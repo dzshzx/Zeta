@@ -56,6 +56,13 @@ class LiveCommandOutputTest : ComposeUiTest() {
                 )
             }
 
+    private fun flushBridge(runtime: ZetaRuntime) {
+        runtime.bridge.flush()
+        shadowOf(app.mainLooper).idle()
+        runtime.bridge.flush()
+        shadowOf(app.mainLooper).idle()
+    }
+
     private fun settle(runtime: ZetaRuntime) {
         runtime.bridge.flush()
         shadowOf(app.mainLooper).idle()
@@ -85,7 +92,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val conv = runtime.conversations.current
         conv.ensureOpened()
-        settle(runtime)
+        flushBridge(runtime)
         awaitMain { runtime.bridge.convIdOf(conv) != null }
         conv.core { it.copy(process = true) }
 
@@ -212,7 +219,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val conv = runtime.conversations.current
         conv.ensureOpened()
-        settle(runtime)
+        flushBridge(runtime)
         awaitMain { runtime.bridge.convIdOf(conv) != null }
         conv.core { it.copy(process = true) }
 
@@ -295,7 +302,7 @@ class LiveCommandOutputTest : ComposeUiTest() {
         val runtime = Fixtures.readyRuntime(app, transport = transport)
         val conv = runtime.conversations.current
         conv.ensureOpened()
-        settle(runtime)
+        flushBridge(runtime)
         awaitMain { runtime.bridge.convIdOf(conv) != null }
 
         conv.core { it.copy(process = true) }

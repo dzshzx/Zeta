@@ -1340,7 +1340,8 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
             callKind = PhoneCallKind.NON_GUI,
         )
         idle()
-        animate()
+        compose.mainClock.advanceTimeBy(600)
+        idle()
         assertFalse("非 GUI 调用绝不点亮 BridgeFocus", client.shown)
         assertEquals("非 GUI 调用绝不刷新 usedAt", 0L, client.usedAt)
         assertNull("非 GUI 调用绝不抢占 overlayFocus", runtime.platform.alerts.overlayFocus)
