@@ -9,8 +9,6 @@
 # 且快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt，
 # 改动仅含 Kotlin 文件时 ktfmt 只校验改动文件；纯 Android/Gradle/文档改动（不含 *.go）时跳过纯 Go 静态检查，保留全部 Go 测试与跨语言门禁。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）；其余静态检查、依赖与 Go 测试照跑。
-# ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试带 -count=1 且全部模块开 -race，不跳过端到端与契约测试。每晚的 CI 和发版前跑的是它。
-# 默认合入前检查对 Go 测试带 -short 且不开 -race，保留持久化测试缓存，跳过起真实 SSH、假 CLI/安装脚本、编译真实 zeta-helper、嵌套整包重跑与上游 CLI 端到端测试（长会话分页测试亦缩减轮数）。
 # 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
 set -euo pipefail
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
@@ -262,12 +260,9 @@ if [[ -z $skip_go_static ]]; then
 fi
 
 go_test_flags=(-short)
-go_race_flags=()
-go_test_timeout=3m
+go_test_timeout=5m
 if [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   go_test_flags=(-count=1)
-  go_race_flags=(-race)
-  go_test_timeout=5m
 fi
 
 check_version_script() {
@@ -411,8 +406,8 @@ check_desktop_no_cli_protocol() {
 }
 
 # 重任务先入队以尽快占满并发槽，其余依赖资产与生成文件的检查合并到同一批并行完成。
-par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout="$go_test_timeout" -vet=off ./helper/... ./client/... ./hub/...
-par_start run_go_test_tmpdir "$go_root/bin/go" test "${go_race_flags[@]}" "${go_test_flags[@]}" -timeout="$go_test_timeout" -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test -race "${go_test_flags[@]}" -timeout="$go_test_timeout" -vet=off ./helper/... ./client/... ./hub/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test -race "${go_test_flags[@]}" -timeout="$go_test_timeout" -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start scripts/harness-count.sh --check
 if [[ -z $skip_go_static ]]; then
   par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
