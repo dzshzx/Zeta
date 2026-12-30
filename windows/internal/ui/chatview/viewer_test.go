@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -594,15 +595,15 @@ func TestViewerZoomShortcutsAndClamp(t *testing.T) {
 func TestUserFileImagesThumbnailAndArrowKeyGallerySwitching(t *testing.T) {
 	shot := testPNG(t, 240, 180)
 	ch := New()
-	var thumbLoads, fullLoads int
+	var thumbLoads, fullLoads atomic.Int32
 	ch.LoadFileImage = func(path string, maxEdge, minEdge int) ([]byte, error) {
 		if maxEdge > 0 || minEdge > 0 {
-			thumbLoads++
+			thumbLoads.Add(1)
 		}
 		return shot, nil
 	}
 	ch.LoadMarkdownImage = func(url string) ([]byte, error) {
-		fullLoads++
+		fullLoads.Add(1)
 		return shot, nil
 	}
 	var openedFile string
@@ -622,8 +623,8 @@ func TestUserFileImagesThumbnailAndArrowKeyGallerySwitching(t *testing.T) {
 	tt, w := viewerTester(t, ch, false, newFakeFiles(t))
 	settleImages(ch, tt)
 
-	if thumbLoads != 4 {
-		t.Fatalf("前 4 张气泡图应走带尺寸的 LoadFileImage 缩略图，实际调用 %d 次", thumbLoads)
+	if got := thumbLoads.Load(); got != 4 {
+		t.Fatalf("前 4 张气泡图应走带尺寸的 LoadFileImage 缩略图，实际调用 %d 次", got)
 	}
 	images := uitest.ImageBounds(tt)
 	if len(images) != 4 {
@@ -642,6 +643,9 @@ func TestUserFileImagesThumbnailAndArrowKeyGallerySwitching(t *testing.T) {
 	}
 	if !tt.HasText("6 / 6") {
 		t.Fatalf("按右方向键未翻到 6 / 6：%q", tt.Texts())
+	}
+	if got := fullLoads.Load(); got != 6 {
+		t.Fatalf("看大图翻完 6 张应走 LoadMarkdownImage 加载原图 6 次，实际调用 %d 次", got)
 	}
 	tt.Key(0, ui.KeyLeft)
 	if !tt.HasText("5 / 6") {
