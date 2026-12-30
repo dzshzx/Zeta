@@ -825,15 +825,19 @@ func TestThinkingTranslateStoreReattachSameOwnerReplacesCanceledWaiter(t *testin
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	defer cancel2()
 	newDone := make(chan struct{}, 1)
+	normCfg := cfg.normalized()
+	_, attemptKey := makeThinkingTranslateKeys(normCfg, "zh-Hans", "reattach-text")
+	store.mu.Lock()
 	cancel1()
-	// 立即用同一 owner 和新 waitCtx 重挂。
-	if !store.Start(ctx2, owner, cfg, "zh-Hans", "reattach-text", false, call, func() {
+	flight, startedNew := store.startLocked(ctx2, owner, normCfg, attemptKey, false, func() {
 		select {
 		case newDone <- struct{}{}:
 		default:
 		}
-	}) {
-		t.Fatal("取消后立即重调 Start 应复用现有在途请求")
+	})
+	store.mu.Unlock()
+	if !startedNew || flight != nil {
+		t.Fatalf("取消后重挂应复用现有在途请求：started=%v newFlight=%v", startedNew, flight != nil)
 	}
 
 	time.Sleep(40 * time.Millisecond)
