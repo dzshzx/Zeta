@@ -109,7 +109,7 @@ func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.
 		text = k.Error
 		edge = k.Error.Alpha(0.36)
 	}
-	b.Style(ButtonFeedback(fill, fill.Mix(mixTarget, 0.08), fill.Mix(mixTarget, 0.14)), s.TextColor(text),
+	b.Style(buttonFeedback(fill, fill.Mix(mixTarget, 0.08), fill.Mix(mixTarget, 0.14)), s.TextColor(text),
 		s.Disabled(s.Background(k.DisabledFill), s.TextColor(k.DisabledText)))
 	if edge.A > 0 {
 		b.Style(s.BorderWidth(1), s.BorderColor(edge), s.Disabled(s.BorderColor(k.Divider)))
@@ -161,7 +161,7 @@ func CopyButton(copiedAt *time.Time, label, text string) ui.Element {
 	shown := copyLabel(label, copied)
 	b.Label(shown).DimDisabled(false).Style(s.Radius(RadiusPill), s.MinWidth(48), s.MinHeight(ControlSM), s.Padding(0, 12),
 		s.Gap(6), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), s.BorderWidth(1), s.BorderColor(k.Divider),
-		ButtonFeedback(k.Button, k.Button.Mix(k.Text, 0.08), k.Button.Mix(k.Text, 0.14)), s.TextColor(k.Text),
+		buttonFeedback(k.Button, k.Button.Mix(k.Text, 0.08), k.Button.Mix(k.Text, 0.14)), s.TextColor(k.Text),
 		s.Disabled(s.Background(k.DisabledFill), s.BorderColor(k.Divider), s.TextColor(k.DisabledText)))
 	b.Children(func() {
 		ui.Show(copied, func() {
@@ -268,10 +268,15 @@ func tintedIconButton(b ui.Element, icon *ui.SVG, label string, size, radius, ic
 	return b
 }
 
-// ButtonFeedback 返回带手型光标及悬停/按下/禁用反馈底色的样式；禁用时退回默认光标并固定底色 fill。
-func ButtonFeedback(fill, hover, press s.Color) s.Attr {
+// buttonFeedback 返回带手型光标及悬停/按下/禁用反馈底色的样式；禁用时退回默认光标并固定底色 fill。
+func buttonFeedback(fill, hover, press s.Color) s.Attr {
 	return s.Of(s.Cursor(s.CursorPointer), s.Background(fill), s.Hover(s.Background(hover)), s.Pressed(s.Background(press)),
 		s.Disabled(s.Cursor(s.CursorDefault), s.Background(fill)))
+}
+
+// RowFeedback 返回透明底列表行的悬停/按下/禁用反馈样式。
+func RowFeedback(k *Colors) s.Attr {
+	return buttonFeedback(s.Transparent, k.Hover, k.Press)
 }
 
 func iconBox(size float32) s.Attr {
@@ -288,7 +293,7 @@ func iconSurface(b ui.Element, size, radius float32, fill s.Color) {
 		Surface{Shape: Rounded(radius), Fill: fill}.paintInteractive(b, hover)
 		return
 	}
-	b.Style(s.Radius(size/2), ButtonFeedback(fill, hover, k.Press))
+	b.Style(s.Radius(size/2), buttonFeedback(fill, hover, k.Press))
 }
 
 func chipTint(k *Colors) float32 {
@@ -355,7 +360,7 @@ func composerButton(icon *ui.SVG, iconSize float32, label string, disabledFill s
 	k := Of()
 	b := ui.ButtonBase().Label(label).Tooltip(label)
 	b.Style(iconBox(BarButtonSize), s.Radius(RadiusPill),
-		ButtonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.12), k.Primary.Mix(k.OnPrimary, 0.18)),
+		buttonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.12), k.Primary.Mix(k.OnPrimary, 0.18)),
 		s.Disabled(s.Background(disabledFill)))
 	b.Children(func() {
 		ui.Icon(icon).Style(s.Width(iconSize), s.Height(iconSize), s.TextColor(k.OnPrimary))
@@ -397,12 +402,12 @@ func switchControl(value *ui.Signal[bool]) ui.Element {
 	sw := ui.SwitchBase(value)
 	sw.Style(s.Width(40), s.Height(20), s.Radius(10), s.NoShrink(true), s.Dynamic(func() s.Attr {
 		if value.Get() {
-			return s.Of(ButtonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.10), k.Primary.Mix(k.OnPrimary, 0.18)), s.BorderWidth(0))
+			return s.Of(buttonFeedback(k.Primary, k.Primary.Mix(k.OnPrimary, 0.10), k.Primary.Mix(k.OnPrimary, 0.18)), s.BorderWidth(0))
 		}
 		if k.Dark {
-			return s.Of(ButtonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14)), s.BorderWidth(1), s.BorderColor(k.Edge))
+			return s.Of(buttonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14)), s.BorderWidth(1), s.BorderColor(k.Edge))
 		}
-		return s.Of(ButtonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14)), s.BorderWidth(0))
+		return s.Of(buttonFeedback(k.Track, k.Track.Mix(k.Text, 0.08), k.Track.Mix(k.Text, 0.14)), s.BorderWidth(0))
 	}))
 	sw.Children(func() {
 		x := ui.NewAnimated(0, ui.Smooth)

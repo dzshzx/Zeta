@@ -191,21 +191,45 @@ func addContinuousCorner(p *ui.Path, vx, vy float32, m cornerMetrics, inX, inY, 
 	)
 }
 
-// Surface 是一块连续圆角的面：底色/渐变、可选细边和毛玻璃。它是 mygo 的 Material，经 Paint 挂到元素上。
+// Surface 是一块连续圆角的面：底色/渐变与可选细边。它是 mygo 的 Material，经 Paint 挂到元素上。
 type Surface struct {
 	Shape Shape
-	// Fill 是底色；有毛玻璃时是叠在模糊背景上的那层（半透明）。
+	// Fill 是底色。
 	Fill style.Color
 	// Gradient 非零时替代 Fill 沿连续圆角轮廓填充线性渐变。
 	Gradient ui.LinearGradient
 	// Edge 不是零值时沿轮廓描一圈细边（Width 宽，默认 1）。
 	Edge  style.Color
 	Width float32
-	// Blur 不是 0 时是毛玻璃（Frost）：元素下方内容按这么多 DIP 模糊后再叠 Fill。
-	Blur float32
 	// OpenTop/OpenBottom 仅用于分段卡片的首、中、尾段，跳过与相邻段衔接那一侧的描边。
 	OpenTop    bool
 	OpenBottom bool
+}
+
+// BorderlessSurface 是不含描边与毛玻璃的连续圆角面，在编译期保证内嵌块等场景不会叠加外框。
+type BorderlessSurface struct {
+	Shape    Shape
+	Fill     style.Color
+	Gradient ui.LinearGradient
+}
+
+func (b BorderlessSurface) hasFill() bool {
+	return hasGradient(b.Gradient) || b.Fill.A > 0
+}
+
+// Paint 给元素 e 挂上无描边连续圆角面，并同步圆角半径供裁切、阴影和焦点框使用。
+func (b BorderlessSurface) Paint(e ui.Element) ui.Element {
+	r := b.Shape.Radii
+	e.Style(style.Radius(r[0], r[1], r[2], r[3]))
+	if b.hasFill() {
+		e = e.Material(b)
+	}
+	return e
+}
+
+// PaintMaterial 绘制无描边连续圆角面的底色或渐变。
+func (b BorderlessSurface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
+	paintShapeFill(p, box, b.Shape, b.Fill, b.Gradient, false, false)
 }
 
 // Segment 返回适用于纵向分段卡片某一段的 Surface：仅首段保留顶角与顶边、仅末段保留底角与底边。
@@ -231,7 +255,7 @@ func hasGradient(g ui.LinearGradient) bool {
 }
 
 func (s Surface) hasFill() bool {
-	return s.Blur > 0 || hasGradient(s.Gradient) || s.Fill.A > 0
+	return hasGradient(s.Gradient) || s.Fill.A > 0
 }
 
 type surfaceEdge struct {
@@ -281,40 +305,34 @@ func (s Surface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
 	surfaceEdge{s.Shape, s.Edge, s.Width, s.OpenTop, s.OpenBottom}.paint(p, box)
 }
 
-// AttachMaterial 让使用毛玻璃的面随半透明设置重画。
-func (s Surface) AttachMaterial(el ui.Element) ui.Material {
-	if s.Blur > 0 {
-		watchTranslucent(el)
-	}
-	return s
+func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
+	paintShapeFill(p, box, s.Shape, s.Fill, s.Gradient, s.OpenTop, s.OpenBottom)
 }
 
-func (s Surface) paintFill(p *ui.Painter, box ui.Rect) {
-	if !s.hasFill() {
+func paintShapeFill(p *ui.Painter, box ui.Rect, shape Shape, fill style.Color, grad ui.LinearGradient, openTop, openBottom bool) {
+	if !hasGradient(grad) && fill.A == 0 {
 		return
 	}
-	box = snapSegmentBox(box, p.Scale(), s.OpenTop, s.OpenBottom)
+	box = snapSegmentBox(box, p.Scale(), openTop, openBottom)
 	path := shapePaths.Get().(*ui.Path)
 	defer shapePaths.Put(path)
 	fy, fh := box.Y, box.H
 	// 分段卡片衔接边向整像素取齐，避免小数 Y 坐标在抗锯齿路径光栅化时于相邻段之间产生 1px 透底暗缝。
-	if s.OpenTop {
+	if openTop {
 		top := float32(math.Floor(float64(fy)))
 		fh += fy - top
 		fy = top
 	}
-	if s.OpenBottom {
+	if openBottom {
 		bottom := float32(math.Ceil(float64(fy + fh)))
 		fh = bottom - fy
 	}
-	s.Shape.fillPathAt(path, box.X, fy, box.W, fh)
+	shape.fillPathAt(path, box.X, fy, box.W, fh)
 	switch {
-	case s.Blur > 0:
-		p.ClipPath(path, func() { Frost{Blur: s.Blur, Tint: s.Fill}.PaintMaterial(p, box, [4]float32{}) })
-	case hasGradient(s.Gradient):
-		p.FillPathGradient(path, s.Gradient)
-	case s.Fill.A > 0:
-		p.FillPath(path, s.Fill)
+	case hasGradient(grad):
+		p.FillPathGradient(path, grad)
+	case fill.A > 0:
+		p.FillPath(path, fill)
 	}
 }
 
@@ -498,6 +516,16 @@ func DrawImage(p *ui.Painter, box ui.Rect, shape Shape, src ui.ImageSource, fit 
 // CardSurface 返回标准卡片的表面样式（ShapeCard、Card 底色、Divider 细边）。
 func CardSurface(k *Colors) Surface {
 	return Surface{Shape: ShapeCard, Fill: k.Card, Edge: k.Divider}
+}
+
+// NestedBlockSurface 返回卡片内无描边内嵌块表面（使用 nestedBlock 底色），编译期保证不会叠加 Edge。
+func NestedBlockSurface(k *Colors, shape Shape) BorderlessSurface {
+	return BorderlessSurface{Shape: shape, Fill: k.nestedBlock}
+}
+
+// TableHeaderAttrs 返回表格吸顶表头的统一样式：nestedBlock 底色与 1 DIP 底部分隔线。
+func TableHeaderAttrs(k *Colors) style.Attr {
+	return style.Of(style.Background(k.nestedBlock), style.BorderWidth(0, 0, 1, 0), style.BorderColor(k.Divider))
 }
 
 // CardSegment 给单段或多段连成的卡片元素挂上统一的外边距、连续圆角、细边与裁切，消除相邻段之间的双横线。

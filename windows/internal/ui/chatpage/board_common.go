@@ -67,7 +67,7 @@ func boardFollowLatestSwitch(follow *bool, onChange func(bool)) {
 }
 
 func paintRowState(k *widget.Colors, b ui.Element) {
-	b.Style(widget.ButtonFeedback(s.Transparent, k.Hover, k.Press))
+	b.Style(widget.RowFeedback(k))
 }
 
 // boardPhaseHeaderInset 让看板阶段/分组标题的左侧内容与下方 Card 行（16+16=32）对齐。

@@ -14,7 +14,7 @@ func FilterChip(label string, selected bool) ui.Element {
 	if selected {
 		fill, ink, mixTarget = k.Primary, k.OnPrimary, k.OnPrimary
 	}
-	b.Style(ButtonFeedback(fill, fill.Mix(mixTarget, 0.08), fill.Mix(mixTarget, 0.14)), s.TextColor(ink))
+	b.Style(buttonFeedback(fill, fill.Mix(mixTarget, 0.08), fill.Mix(mixTarget, 0.14)), s.TextColor(ink))
 	if !selected {
 		b.Style(s.Hover(s.TextColor(k.Text)), s.Disabled(s.TextColor(ink)))
 	}
@@ -60,7 +60,7 @@ func TagWithIcon(icon *ui.SVG, text string, tone StatusTone) ui.Element {
 func ActionPillButton(icon *ui.SVG, label string) ui.Element {
 	k := Of()
 	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Padding(4, 10), s.Gap(4), s.Align(s.Center), s.NoShrink(true),
-		ButtonFeedback(s.Transparent, k.Halftone, k.Halftone))
+		buttonFeedback(s.Transparent, k.Halftone, k.Halftone))
 	b.Children(func() {
 		pillIconText(icon, 14, k.PrimaryText, label, SizeBodyS, k.PrimaryText, false)
 	})
@@ -72,7 +72,7 @@ func StatusPillButton(label string, tone StatusTone, trailing *ui.SVG) ui.Elemen
 	k := Of()
 	ink := StatusTextColor(k, tone)
 	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Padding(3, 8), s.Gap(4), s.Align(s.Center), s.NoShrink(true),
-		ButtonFeedback(s.Transparent, k.Hover, k.Press))
+		buttonFeedback(s.Transparent, k.Hover, k.Press))
 	b.Children(func() {
 		ui.Text(label).Style(s.FontSize(SizeBodyXS), s.TextColor(ink), s.SingleLine(true))
 		pillIcon(trailing, 12, ink)
@@ -91,7 +91,7 @@ func SubtlePill(icon *ui.SVG, label string, trailing *ui.SVG) ui.Element {
 // SubtlePillButton 是淡灰底细边可点击胶囊按钮（如可展开摘要的上下文压缩胶囊）。
 func SubtlePillButton(icon *ui.SVG, label string, trailing *ui.SVG) ui.Element {
 	k := Of()
-	b := subtlePillBase(ui.ButtonBase().Label(label), k).Style(ButtonFeedback(k.Tint, k.Hover, k.Press))
+	b := subtlePillBase(ui.ButtonBase().Label(label), k).Style(buttonFeedback(k.Tint, k.Hover, k.Press))
 	b.Children(func() { subtlePillBody(k, icon, label, 13, SizeBodyXS, k.Secondary, trailing) })
 	return b
 }
@@ -100,7 +100,7 @@ func SubtlePillButton(icon *ui.SVG, label string, trailing *ui.SVG) ui.Element {
 func TonalPillButton(icon *ui.SVG, label string) ui.Element {
 	k := Of()
 	b := ui.ButtonBase().Label(label).Style(s.Radius(RadiusPill), s.Padding(7, 11), s.Gap(6), s.Align(s.Center),
-		ButtonFeedback(k.Tint, k.Hover, k.Press))
+		buttonFeedback(k.Tint, k.Hover, k.Press))
 	b.Children(func() { subtlePillBody(k, icon, label, 15, SizeBodyS, k.PrimaryText, nil) })
 	return b
 }
@@ -154,7 +154,7 @@ func FloatingButton(icon *ui.SVG, label string) ui.Element {
 	} else {
 		b.Style(s.Height(32), s.Padding(0, 12), s.Gap(6)).Label(label)
 	}
-	b.Style(ButtonFeedback(k.Field, k.Field.Mix(k.Text, 0.06), k.Field.Mix(k.Text, 0.12)), s.BorderWidth(1), s.BorderColor(k.Edge))
+	b.Style(buttonFeedback(k.Field, k.Field.Mix(k.Text, 0.06), k.Field.Mix(k.Text, 0.12)), s.BorderWidth(1), s.BorderColor(k.Edge))
 	b.Children(func() {
 		floatingButtonContent(k, icon, label)
 	})

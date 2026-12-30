@@ -18,8 +18,8 @@ type Colors struct {
 
 	// Window 是聊天区底色，Page 是放卡片的页面底色，Sidebar 是侧栏底色，Card 是卡片底色。
 	Window, Page, Sidebar, Card s.Color
-	// NestedBlock 是卡片里的内嵌块底色（文件改动卡、命令块等，不再叠一层外框描边）。
-	NestedBlock s.Color
+	// nestedBlock 是卡片里的内嵌块底色（经 NestedBlockSurface / TableHeaderAttrs 使用，编译期杜绝叠加外框描边）。
+	nestedBlock s.Color
 	// Selected 是侧栏里选中的那一行（配合 Divider 描边微浮起）；SidebarHover 是侧栏专用悬停底色。
 	Selected, SidebarHover s.Color
 	// Dialog 是对话框底色，PopupEdge 是浮层与弹窗的细边。
@@ -72,7 +72,7 @@ var (
 		Page:         s.Hex("#FCFCFC"),
 		Sidebar:      s.Hex("#FAFAFA"),
 		Card:         s.Hex("#FFFFFF"),
-		NestedBlock:  s.Hex("#F5F5F5"),
+		nestedBlock:  s.Hex("#F5F5F5"),
 		Selected:     s.Hex("#EDEDED"),
 		SidebarHover: argb(0x06000000),
 		Dialog:       s.Hex("#FFFFFF"),
@@ -143,7 +143,7 @@ var (
 		Page:         s.Hex("#111111"),
 		Sidebar:      s.Hex("#171717"),
 		Card:         s.Hex("#1A1A1A"),
-		NestedBlock:  s.Hex("#222222"),
+		nestedBlock:  s.Hex("#222222"),
 		Selected:     s.Hex("#303030"),
 		SidebarHover: argb(0x0CFFFFFF),
 		Dialog:       s.Hex("#1E1E1E"),

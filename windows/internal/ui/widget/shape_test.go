@@ -31,7 +31,7 @@ func TestSurfaceNoTileSeamOnFractionalOffset(t *testing.T) {
 	}
 }
 
-func TestSurfaceBlurPosition(t *testing.T) {
+func TestFrostPosition(t *testing.T) {
 	widget.SetTranslucent(true)
 	t.Cleanup(func() { widget.SetTranslucent(true) })
 	tt := tester.NewWith(t, func() {
@@ -41,8 +41,8 @@ func TestSurfaceBlurPosition(t *testing.T) {
 		ui.Box().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(k.Window)).Children(func() {
 			// 在右侧放一块红色色块，并在其上方叠一块带毛玻璃的面板
 			ui.Box().Style(s.Position(s.Absolute), s.Left(200), s.Top(160), s.Width(120), s.Height(120), s.Background(s.RGB(240, 40, 40)))
-			widget.Surface{Shape: widget.ShapeCard, Fill: k.Card.Alpha(0.5), Blur: 16}.
-				Paint(ui.Box()).Style(s.Position(s.Absolute), s.Left(180), s.Top(140), s.Width(160), s.Height(160))
+			ui.Box().Style(s.Position(s.Absolute), s.Left(180), s.Top(140), s.Width(160), s.Height(160)).
+				Material(widget.Frost{Blur: 16, Tint: k.Card.Alpha(0.5)})
 		})
 	}, 400, 400, ui.TesterOptions{Dark: true})
 	tt.Frame()

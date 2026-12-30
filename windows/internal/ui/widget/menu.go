@@ -134,13 +134,6 @@ func (g disabledGuardedSurface) PaintMaterial(p *ui.Painter, box ui.Rect, r [4]f
 	}
 }
 
-func (g disabledGuardedSurface) AttachMaterial(el ui.Element) ui.Material {
-	if attached, ok := g.surface.AttachMaterial(el).(Surface); ok {
-		g.surface = attached
-	}
-	return g
-}
-
 func (m *Menu) styleItem(it ui.Element) ui.Element {
 	it.Style(s.MinHeight(30), s.Margin(0, 4), s.Gap(10), s.Align(s.Center), PointerCursor())
 	// 指针和键盘都会把焦点移到当前菜单项；禁用态在绘制材质时拦截悬停/焦点底色，保证构造传参和链式 .Disabled(...) 一致。

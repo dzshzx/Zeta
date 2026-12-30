@@ -136,9 +136,7 @@ func renderCSVTable(t *csvTable, footer string) {
 						style.Width(t.totalWidth),
 						style.Height(csvHeaderHeight),
 						style.NoShrink(true),
-						style.Background(k.NestedBlock),
-						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(k.Divider),
+						widget.TableHeaderAttrs(k),
 					).Children(func() {
 						for i, h := range t.headers {
 							csvCell(h, t.colWidths[i], i > 0, true)
