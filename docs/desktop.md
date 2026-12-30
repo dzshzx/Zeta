@@ -1,6 +1,6 @@
 # Windows 桌面版约定
 
-目录结构与控件规范以 `windows/` 源码及 `widget/design_lint_test.go`、`widget/colors_test.go` 为准；本文只记源码外的设计判断、架构边界与发布约定。
+目录结构与控件规范以 `windows/` 源码及 `widget/design_lint_test.go`、`widget/colors_test.go` 为准；视觉设计系统、代码真源提取（`tools/designsync`）与多项目 Stitch Canvas 同步协议见 [docs/design/windows-design.md](design/windows-design.md)；本文只记源码外的设计判断、架构边界与发布约定。
 
 ## 支持的工具与架构边界
 

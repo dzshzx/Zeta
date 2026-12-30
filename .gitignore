@@ -7,7 +7,7 @@ local.properties
 .kotlin/
 # 维护者本机的环境事实（见 AGENTS.md 开头）
 AGENTS.local.md
-# Stitch Canvas 本地临时工作目录与项目绑定（设计规范真源见 docs/design/android-design.md）
+# Stitch Canvas 本地临时工作目录与项目绑定（双端设计规范真源见 docs/design/）
 /.stitch/
 /.stitch.json
 /.stitch-wiki/

@@ -1,6 +1,6 @@
 # Android 界面约定
 
-组件实现见 `ui/components/` 与 `ui/components/miuix/`；视觉设计系统与 Stitch Canvas 映射协议见 [docs/design/android-design.md](design/android-design.md)；机械守门清单以 `scripts/source-rules.sh`（确定性禁令）与 `tools/uidlint/` + `scripts/uidlint-budget.txt`（跨行语义槽分包棘轮）为唯一真源。
+组件实现见 `ui/components/` 与 `ui/components/miuix/`；视觉设计系统、代码真源提取（`tools/designsync`）与多项目 Stitch Canvas 同步协议见 [docs/design/android-design.md](design/android-design.md)；机械守门清单以 `scripts/source-rules.sh`（确定性禁令）与 `tools/uidlint/` + `scripts/uidlint-budget.txt`（跨行语义槽分包棘轮）为唯一真源。
 
 ## Android 公共控件
 

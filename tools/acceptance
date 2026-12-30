@@ -56,8 +56,11 @@ rules=(
   'hub/hubtest/*|'
   'client/sshtest/*|'
   'client/testinput/*|'
-  # 测量、截图脚本和它们的函数库、剧本影响不到；别的设备工具影响全部
+  # 测量、截图脚本和它们的函数库、剧本以及纯静态检查/设计同步工具影响不到；别的设备工具影响全部
   'tools/phone-probes/*|'
+  'tools/todogate/*|'
+  'tools/uidlint/*|'
+  'tools/designsync/*|'
   'tools/tag-apk|upgrade'
   'tools/*|all'
   # Antigravity：成套验收主走纯 Go fake-agy 驱动对话主干
