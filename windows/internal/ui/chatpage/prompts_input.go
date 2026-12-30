@@ -153,7 +153,12 @@ func (a *Page) questionCard(p *chatPane, pr prompt.Prompt, qsState *questionProm
 		height := c.Size().Peek().Height
 		maxBody = min(maxBody, max(84, height*0.33))
 	}
-	widget.PanelWithAction(locales.PromptQuestionTitle(), "", maxBody, right, func() {
+	summary := ""
+	if pr.IsDelegated() {
+		summary = delegatedSourceLine(pr, c.Locale())
+	}
+	widget.PanelWithAction(locales.PromptQuestionTitle(), summary, maxBody, right, func() {
+		delegatedScopeRow(pr, [4]float32{2, widget.DialogPadding, 2, widget.DialogPadding})
 		if len(qs) > 1 {
 			questionStepBar(qs, qsState)
 		}
@@ -530,7 +535,17 @@ func (a *Page) elicitCard(p *chatPane, pr prompt.Prompt, es *elicitPromptState) 
 	if pr.URL != "" && len(fields) == 0 {
 		title = locales.PromptElicitUrl(pr.Server)
 	}
-	widget.Panel(title, pr.Message, 520, func() {
+	summary := pr.Message
+	if pr.IsDelegated() {
+		from := delegatedSourceLine(pr, c.Locale())
+		if summary != "" {
+			summary = from + "\n" + summary
+		} else {
+			summary = from
+		}
+	}
+	widget.Panel(title, summary, 520, func() {
+		delegatedScopeRow(pr, [4]float32{2, widget.DialogPadding, 2, widget.DialogPadding})
 		if pr.URL != "" {
 			ui.Box().Style(style.Width(style.Fill), style.Padding(0, widget.DialogPadding)).Children(func() {
 				row := ui.Row().Style(style.Width(style.Fill), style.Padding(10, 12), style.Gap(10), style.Align(style.Center))

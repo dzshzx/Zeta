@@ -12333,6 +12333,40 @@ func (msgs Messages) PromptBackgroundSubagent() string {
 	return Catalog.Format(msgs.locale, "promptBackgroundSubagent", nil)
 }
 
+// PromptDelegatedWrite says "可写委派"
+// in the language the app shows.
+//
+// 跨工具委派审批卡片与详情页上的访问模式标签：允许写入独立
+// worktree。
+func PromptDelegatedWrite() string {
+	return Catalog.Say("promptDelegatedWrite", nil)
+}
+
+// PromptDelegatedWrite says "可写委派"
+// in the language of msgs.
+//
+// 跨工具委派审批卡片与详情页上的访问模式标签：允许写入独立
+// worktree。
+func (msgs Messages) PromptDelegatedWrite() string {
+	return Catalog.Format(msgs.locale, "promptDelegatedWrite", nil)
+}
+
+// PromptDelegatedReadOnly says "只读委派"
+// in the language the app shows.
+//
+// 跨工具委派审批卡片与详情页上的访问模式标签：仅允许只读检查。
+func PromptDelegatedReadOnly() string {
+	return Catalog.Say("promptDelegatedReadOnly", nil)
+}
+
+// PromptDelegatedReadOnly says "只读委派"
+// in the language of msgs.
+//
+// 跨工具委派审批卡片与详情页上的访问模式标签：仅允许只读检查。
+func (msgs Messages) PromptDelegatedReadOnly() string {
+	return Catalog.Format(msgs.locale, "promptDelegatedReadOnly", nil)
+}
+
 // PromptToolTitle says "允许这次操作？"
 // in the language the app shows.
 //

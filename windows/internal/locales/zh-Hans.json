@@ -4350,6 +4350,14 @@
   "@promptBackgroundSubagent": {
     "description": "工具确认卡：说不出子代理名字时的叫法。"
   },
+  "promptDelegatedWrite": "可写委派",
+  "@promptDelegatedWrite": {
+    "description": "跨工具委派审批卡片与详情页上的访问模式标签：允许写入独立 worktree。"
+  },
+  "promptDelegatedReadOnly": "只读委派",
+  "@promptDelegatedReadOnly": {
+    "description": "跨工具委派审批卡片与详情页上的访问模式标签：仅允许只读检查。"
+  },
   "promptToolTitle": "允许这次操作？",
   "@promptToolTitle": {
     "description": "工具确认卡的标题。"

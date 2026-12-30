@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -257,6 +258,7 @@ func (a *Page) agentTreeApprovalsCard(p *chatPane, board chat.AgentTreeBoard) {
 			l.CustomRow("approval/"+pr.RequestID, title, 0, nil, func() {
 				ui.Column().Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
 					ui.Text(title).Style(style.FontSize(widget.SizeBodyM), style.FontWeight(style.Weight(widget.WeightItemTitle)), style.TextColor(k.Text))
+					delegatedScopeRow(pr, [4]float32{0, 0, 0, 0})
 					if summary != "" {
 						ui.Text(summary).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary))
 					}
@@ -525,6 +527,32 @@ func agentTreeIndentConnector(leftOffset, indent float32) {
 		})
 }
 
+func worktreeTextColor(k *widget.Colors, wt *sessionproto.AgentTreeWorktree) style.Color {
+	if wt == nil {
+		return k.Secondary
+	}
+	if wt.Status == sessionproto.WorktreeStatusCleaned {
+		return k.Tertiary
+	}
+	if wt.Status == sessionproto.WorktreeStatusPreserved || wt.Dirty || wt.ChangedFiles > 0 {
+		return widget.StatusTextColor(k, widget.StatusWarning)
+	}
+	return k.Secondary
+}
+
+func worktreeSummaryRow(label string, wt *sessionproto.AgentTreeWorktree, fullPath string) {
+	k := widget.Of()
+	color := worktreeTextColor(k, wt)
+	tip := label
+	if fullPath != "" && !strings.Contains(label, fullPath) {
+		tip = label + "\n" + fullPath
+	}
+	ui.Row().Style(style.Gap(4), style.Align(style.Center), style.MinWidth(0)).Tooltip(tip).Children(func() {
+		ui.Icon(widget.IconBranch).Style(style.Width(12), style.Height(12), style.TextColor(color), style.NoShrink(true))
+		ui.Text(label).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+	})
+}
+
 func (a *Page) agentTreeNodeLeft(p *chatPane, n chat.AgentTreeBoardNode, primary, tag, secondary string) {
 	c := ui.Current()
 	k := widget.Of()
@@ -545,6 +573,15 @@ func (a *Page) agentTreeNodeLeft(p *chatPane, n chat.AgentTreeBoardNode, primary
 		})
 		if detail := tasks.SingleLine(n.DetailTextIn(lang)); detail != "" {
 			ui.Text(detail).Style(style.FontSize(widget.SizeBodyS), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))
+		}
+		var wtPath string
+		if n.Worktree != nil {
+			wtPath = strings.TrimSpace(n.Worktree.Path)
+		}
+		if wtLabel := n.WorktreeLabelIn(lang); wtLabel != "" {
+			worktreeSummaryRow(wtLabel, n.Worktree, wtPath)
+		} else if wtPath != "" {
+			worktreeSummaryRow(wtPath, n.Worktree, wtPath)
 		}
 		if meta := n.MetaLine(a.subagentModelText(p, n.Harness, n.Model, n.Effort, lang), lang); meta != "" {
 			ui.Text(meta).Style(style.FontSize(widget.SizeBodyXS), style.FontFeatures("tnum"), style.TextColor(k.Secondary), style.SingleLine(true), style.Ellipsis("…"))

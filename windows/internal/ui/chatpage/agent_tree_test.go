@@ -472,3 +472,28 @@ func TestAgentTreeBoostInlineApprovalsAndRoundTokens(t *testing.T) {
 		t.Fatalf("/boost 看板内联审批未发送允许应答：%v", got)
 	}
 }
+
+func TestAgentTreeNodeAndInlineApprovalRenderWorktreeAndDelegatedMode(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"key":"k-wt","agent_tree":{"totalNodes":2,"activeCount":1,"roots":[{"id":"del-1","typeName":"codex","role":"Codex","label":"可写修复","harness":"codex","delegated":true,"status":"running"}]},"delegated_prompts":[{` +
+		`"kind":"permission","request_id":"del-app-1","tool_name":"run_command","title":"修改文件并跑测","notice":"等待写入确认",` +
+		`"delegated_task_id":"task-1","delegated_session":"sess-del-1","delegated_title":"可写修复",` +
+		`"delegated_access_mode":"write","delegated_worktree_branch":"task/del-fix","delegated_worktree_path":"/tmp/worktrees/del-fix"` +
+		`}]`)
+	f.agentList(t)
+	f.click(t, "查看多代理执行树")
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":2,"activeCount":1,"totalMessages":0,
+		"nodes":[
+			{"id":"del-1","parentId":"s1","depth":1,"typeName":"codex","role":"Codex","label":"可写修复","harness":"codex","sessionId":"sess-del-1","delegated":true,"round":1,"access_mode":"write","worktree":{"path":"/tmp/worktrees/del-fix","branch":"task/del-fix","base_commit":"abc123","dirty":true,"changed_files":3,"ahead_commits":2,"status":"preserved"},"status":"running","spawnStepIndex":2,"startedAt":1000},
+			{"id":"del-2","parentId":"s1","depth":1,"typeName":"codex","role":"Codex","label":"已完成清理","harness":"codex","delegated":true,"access_mode":"write","worktree":{"path":"/tmp/worktrees/del-done","branch":"task/del-done","status":"cleaned"},"status":"completed","spawnStepIndex":1,"startedAt":900,"updatedAt":1200}
+		],"messages":[]}`)
+
+	f.see(t,
+		"待处理审批 · 1",
+		"可写委派",
+		"task/del-fix · /tmp/worktrees/del-fix",
+		"task/del-fix · 3 个改动文件 · 领先 2 个提交 · 已保留",
+		"task/del-done · worktree 已清理",
+	)
+}

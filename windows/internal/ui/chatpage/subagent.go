@@ -261,14 +261,23 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			agentID, kind             string
 			description               string
 			model, state, swarmStatus string
+			accessMode                string
+			worktreeLabel             string
+			worktreePath              string
 			toolUses                  int
 			stopping, watchFailed     bool
 		}
 		ui.DynamicOn(viewstate.Bind(func() headerKey {
 			s := current()
+			var wtPath string
+			if s.Worktree != nil {
+				wtPath = strings.TrimSpace(s.Worktree.Path)
+			}
 			key := headerKey{
 				crews: p.crews.key, controls: p.agentControls(v.toolUseID), stopping: p.agents.control.stopping,
-				state: s.State, swarmStatus: s.SwarmStatus, toolUses: s.ToolUses, watchFailed: v.failed != "",
+				state: s.State, swarmStatus: s.SwarmStatus,
+				accessMode: s.AccessMode, worktreeLabel: s.WorktreeLabelIn(i18n.Locale()), worktreePath: wtPath,
+				toolUses: s.ToolUses, watchFailed: v.failed != "",
 			}
 			model, effort := key.controls.Model, key.controls.Effort
 			if m := s.Meta; m != nil {
@@ -414,6 +423,29 @@ func (a *Page) subagentHeader(p *chatPane, v *subagentView, s chat.Subagent, con
 			}
 		}
 	})
+	wtLabel := s.WorktreeLabelIn(i18n.Locale())
+	var wtPath string
+	if s.Worktree != nil {
+		wtPath = strings.TrimSpace(s.Worktree.Path)
+	}
+	if wtLabel != "" || wtPath != "" {
+		ui.Row().Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(6), style.Padding(0, 16, 6, 24), style.NoShrink(true)).Children(func() {
+			if s.AccessMode == sessionproto.DelegatedAccessWrite {
+				widget.Tag(locales.PromptDelegatedWrite(), widget.StatusWarning)
+			} else if s.AccessMode != "" {
+				widget.Tag(locales.PromptDelegatedReadOnly(), widget.StatusNeutral)
+			}
+			text := cmp.Or(wtLabel, wtPath)
+			if wtLabel != "" && wtPath != "" && !strings.Contains(wtLabel, wtPath) {
+				text = wtLabel + " · " + wtPath
+			}
+			color := worktreeTextColor(k, s.Worktree)
+			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.Align(style.Center)).Tooltip(text).Children(func() {
+				ui.Icon(widget.IconBranch).Style(style.Width(12), style.Height(12), style.TextColor(color), style.NoShrink(true))
+				ui.Text(text).Style(style.Font(widget.Mono), style.FontSize(widget.SizeBodyXS), style.TextColor(color), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle()
+			})
+		})
+	}
 	ui.Divider().Style(style.NoShrink(true))
 }
 

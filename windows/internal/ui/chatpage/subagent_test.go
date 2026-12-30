@@ -550,3 +550,16 @@ func TestAgySubagentShowsFullModelAndEffortWithoutDuplicate(t *testing.T) {
 	f.tt.Frame()
 	f.see(t, "gemini-4-neon · 高")
 }
+
+func TestSubagentHeaderShowsDelegatedAccessModeAndWorktree(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"key":"k-sub-wt","agent_tree":{"totalNodes":1,"activeCount":1,"roots":[{"id":"del-wt","typeName":"codex","role":"Codex","label":"可写委派任务","harness":"codex","delegated":true,"status":"running"}]}`)
+	f.agentList(t)
+	f.click(t, "查看多代理执行树")
+	f.pushEvent(`{"type":"conv.agent_tree","conv":"w1","sessionId":"s1","totalNodes":1,"activeCount":1,"nodes":[` +
+		`{"id":"del-wt","parentId":"s1","depth":1,"typeName":"codex","role":"Codex","label":"可写委派任务","harness":"codex","delegated":true,"access_mode":"write","worktree":{"path":"/tmp/worktrees/del-fix","branch":"task/del-fix","dirty":true,"changed_files":3,"ahead_commits":2,"status":"preserved"},"status":"running","spawnStepIndex":1,"startedAt":1000}` +
+		`],"messages":[]}`)
+	f.click(t, "可写委派任务")
+	f.see(t, "可写委派", "task/del-fix · 3 个改动文件 · 领先 2 个提交 · 已保留 · /tmp/worktrees/del-fix")
+}

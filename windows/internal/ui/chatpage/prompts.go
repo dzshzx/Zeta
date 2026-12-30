@@ -146,7 +146,7 @@ func (f *promptForm) sync(pr prompt.Prompt) {
 
 // blockingPrompt 仅检查主对话自身待确认请求（跨工具委派代理审批走 EffectivePrompts 展示，不锁死主对话输入栏）。
 func (p *chatPane) blockingPrompt() bool {
-	return len(p.state.Prompts) > 0 && !p.state.Prompts[0].AsyncQuestion
+	return p.state.PrimaryBlockingPrompt() != nil
 }
 
 func (p *chatPane) isAnswering(id string) bool {
@@ -197,7 +197,7 @@ func (p *chatPane) formFor(pr prompt.Prompt) *promptForm {
 // 同步审批临时占住输入栏时，不丢异步问题的草稿。另一端答过的题可能从同一组里单独消失。
 func (p *chatPane) syncAsyncForm() {
 	var next prompt.Prompt
-	for _, pr := range p.state.Prompts {
+	for _, pr := range p.state.EffectivePrompts() {
 		if pr.AsyncQuestion {
 			next = pr
 			break
@@ -464,6 +464,59 @@ func (a *Page) locationList(p *chatPane, listKey, itemKeyPrefix string, locs []l
 	})
 }
 
+func delegatedSourceLine(pr prompt.Prompt, locale string) string {
+	return locales.PromptFromSubagent(cmp.Or(pr.DelegatedTitle, pr.AgentLabelIn(locale), locales.PromptBackgroundSubagent()))
+}
+
+func delegatedScopeInfo(pr prompt.Prompt) (mode, target string, tone widget.StatusTone) {
+	if !pr.IsDelegated() {
+		return "", "", widget.StatusNeutral
+	}
+	if pr.DelegatedAccessMode == sessionproto.DelegatedAccessWrite {
+		mode = locales.PromptDelegatedWrite()
+		tone = widget.StatusWarning
+	} else {
+		mode = locales.PromptDelegatedReadOnly()
+		tone = widget.StatusNeutral
+	}
+	var parts []string
+	if b := strings.TrimSpace(pr.DelegatedWorktreeBranch); b != "" {
+		parts = append(parts, b)
+	}
+	if wtPath := strings.TrimSpace(pr.DelegatedWorktreePath); wtPath != "" {
+		parts = append(parts, wtPath)
+	}
+	target = strings.Join(parts, " · ")
+	return mode, target, tone
+}
+
+func delegatedScopeRow(pr prompt.Prompt, pad [4]float32) {
+	mode, target, tone := delegatedScopeInfo(pr)
+	if mode == "" {
+		return
+	}
+	k := widget.Of()
+	ui.Row().Style(
+		mygostyle.Width(mygostyle.Fill),
+		mygostyle.Padding(pad[0], pad[1], pad[2], pad[3]),
+		mygostyle.Gap(6),
+		mygostyle.Align(mygostyle.Center),
+	).Children(func() {
+		widget.Tag(mode, tone)
+		if target != "" {
+			ui.Text(target).Style(
+				mygostyle.Font(widget.Mono),
+				mygostyle.FontSize(widget.SizeBodyXS),
+				mygostyle.TextColor(k.Secondary),
+				mygostyle.SingleLine(true),
+				mygostyle.Ellipsis("…"),
+				mygostyle.Grow(1),
+				mygostyle.MinWidth(0),
+			).TruncateMiddle().Tooltip(target)
+		}
+	})
+}
+
 // toolCard 是工具确认（ToolSheet）：命令或参数、涉及文件位置；支持 ACP 动态多选项权限审批（OptionID），
 // 静态模式下工具给了「以后不再问」建议时可勾「以后不再询问」；拒绝时可写理由让模型调整做法。
 func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
@@ -478,14 +531,15 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 		return ts.cachedDetail(pr.ToolName, pr.Input, c.Locale())
 	}
 	summary := []string{pr.TitleIn(c.Locale())}
-	if pr.AgentID != "" {
-		summary = append(summary, locales.PromptFromSubagent(cmp.Or(pr.AgentLabelIn(c.Locale()), locales.PromptBackgroundSubagent())))
+	if pr.AgentID != "" || pr.IsDelegated() {
+		summary = append(summary, delegatedSourceLine(pr, c.Locale()))
 	}
 	if pr.Reason != "" {
 		summary = append(summary, pr.Reason)
 	}
 	f := &p.form
 	widget.Panel(locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
+		delegatedScopeRow(pr, [4]float32{2, widget.DialogPadding, 2, widget.DialogPadding})
 		ui.DynamicOn(detail, func(text string) { detailBlock(text, a.wrapLines()) })
 		if len(pr.Locations) > 0 {
 			locs := make([]locationEntry, len(pr.Locations))
@@ -581,8 +635,13 @@ func (a *Page) planCard(p *chatPane, pr prompt.Prompt, ps *planPromptState) {
 		planText = input.Plan
 	}
 
+	summary := ""
+	if pr.IsDelegated() {
+		summary = delegatedSourceLine(pr, ui.Current().Locale())
+	}
 	f := &p.form
-	widget.Panel(locales.PromptPlanTitle(), "", 520, func() {
+	widget.Panel(locales.PromptPlanTitle(), summary, 520, func() {
+		delegatedScopeRow(pr, [4]float32{2, widget.DialogPadding, 2, widget.DialogPadding})
 		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(4, widget.DialogPadding)).Children(func() {
 			doc := a.newDocRenderer(p)
 			doc.Compact = true

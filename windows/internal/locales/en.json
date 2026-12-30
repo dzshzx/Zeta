@@ -760,6 +760,8 @@
   "notifyApprove": "Needs your approval: {action}",
   "promptFromSubagent": "From subagent: {name}",
   "promptBackgroundSubagent": "Background subagent",
+  "promptDelegatedWrite": "Writable delegation",
+  "promptDelegatedReadOnly": "Read-only delegation",
   "promptToolTitle": "Allow this action?",
   "promptDontAskAgain": "Don't ask again",
   "promptDenyPlaceholder": "Tell the assistant what to do instead (optional)",

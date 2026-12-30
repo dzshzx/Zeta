@@ -72,10 +72,11 @@ func (a *Page) streamStatus(p *chatPane, header bool) {
 			return activityState{}
 		}
 		act := p.state.TurnActivity(p.list.Items(), ui.Current().Locale())
-		if act.Kind == chat.TurnPrompt && len(p.state.Prompts) > 0 {
+		eff := p.state.EffectivePrompts()
+		if act.Kind == chat.TurnPrompt && len(eff) > 0 {
 			return activityState{}
 		}
-		return activityState{act, p.state.LastActivity, len(p.state.Prompts)}
+		return activityState{act, p.state.LastActivity, len(eff)}
 	}))
 	ui.DynamicOn(func() activityState {
 		s := actMemo.Get()

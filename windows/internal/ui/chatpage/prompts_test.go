@@ -416,3 +416,74 @@ func TestPlanCardRendersMathViaDocument(t *testing.T) {
 		t.Fatalf("计划卡片块公式未渲染为图像节点：ok=%v bounds=%+v texts=%q", ok, img.Bounds, all)
 	}
 }
+
+func TestDelegatedPromptsEffectiveSingleTrackAndScope(t *testing.T) {
+	// 1. 仅 DelegatedPrompts 非空时，blockingPrompt() 为 false（不锁主输入栏），syncAsyncForm() 仍能捕获异步提问并保留草稿。
+	p := chatPane{draft: "主草稿"}
+	dpAsync := prompt.Prompt{
+		Kind:                prompt.KindPermission,
+		AsyncQuestion:       true,
+		RequestID:           "del-aq",
+		DelegatedTaskID:     "task-aq",
+		DelegatedTitle:      "委派异步提问",
+		DelegatedAccessMode: "read-only",
+		Questions:           []prompt.Question{{Question: "选哪项？", AnswerKey: "dk"}},
+	}
+	p.state.DelegatedPrompts = []prompt.Prompt{dpAsync}
+	if p.blockingPrompt() {
+		t.Fatal("仅委派异步提问时 blockingPrompt() 应为 false")
+	}
+	p.syncAsyncForm()
+	if p.asyncForm.id != "del-aq" || p.asyncForm.question == nil {
+		t.Fatalf("syncAsyncForm() 未捕获 DelegatedPrompts 中的异步提问：%+v", p.asyncForm)
+	}
+	p.asyncForm.question.answers[0].other = "委派草稿"
+	p.state.DelegatedPrompts = nil
+	p.syncAsyncForm()
+	if p.draft != "主草稿\n\n> 选哪项？\n\n委派草稿" {
+		t.Fatalf("委派异步提问撤回后未归还草稿：%q", p.draft)
+	}
+
+	// 2. 仅 DelegatedPrompts 为阻塞工具审批时，blockingPrompt() 仍为 false，streamStatus 不重复渲染「等待你确认」，
+	// toolCard 即使 AgentID 为空也展示 DelegatedTitle 来源、「可写委派」以及目标 worktree 分支/路径。
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"busy":true,"prompts":[],"delegated_prompts":[{` +
+		`"kind":"permission","request_id":"del-w1","tool_name":"run_command",` +
+		`"title":"运行单元测试","input":{"command":"go test ./..."},` +
+		`"delegated_task_id":"t-w1","delegated_title":"Codex 可写修复",` +
+		`"delegated_access_mode":"write","delegated_worktree_branch":"task/del-fix","delegated_worktree_path":"/tmp/wt/del-fix"` +
+		`}]`)
+	if f.app.pane.blockingPrompt() {
+		t.Fatal("仅委派审批时 blockingPrompt() 不应锁死主输入栏")
+	}
+	f.see(t, "来自子代理：Codex 可写修复", "可写委派", "task/del-fix · /tmp/wt/del-fix")
+	f.notSee(t, "等待你确认")
+
+	// 3. 只读委派 elicitCard 展示「只读委派」、DelegatedTitle 与目标路径。
+	f.push(`"delegated_prompts":[{` +
+		`"kind":"elicitation","request_id":"del-e1","server":"git-mcp","message":"确认检查范围",` +
+		`"delegated_task_id":"t-e1","delegated_title":"只读审查代理",` +
+		`"delegated_access_mode":"read-only","delegated_worktree_branch":"main","delegated_worktree_path":"/repo/main",` +
+		`"fields":[{"key":"confirm","title":"继续","kind":"toggle"}]` +
+		`}]`)
+	f.see(t, "来自子代理：只读审查代理", "只读委派", "main · /repo/main", "确认检查范围")
+
+	// 4. 可写委派 questionCard 展示「可写委派」、DelegatedTitle 与分支。
+	f.push(`"delegated_prompts":[{` +
+		`"kind":"permission","request_id":"del-q1","tool_name":"AskUserQuestion","asks_input":true,` +
+		`"delegated_task_id":"t-q1","delegated_title":"修复策略确认",` +
+		`"delegated_access_mode":"write","delegated_worktree_branch":"task/del-q",` +
+		`"questions":[{"question":"使用哪种修复方案？","answer_key":"plan","options":[{"label":"最小改动"}]}]` +
+		`}]`)
+	f.see(t, "来自子代理：修复策略确认", "可写委派", "task/del-q", "使用哪种修复方案？")
+
+	// 5. 计划审批 card 同样展示委派来源与模式。
+	f.push(`"delegated_prompts":[{` +
+		`"kind":"permission","request_id":"del-p1","tool_name":"ExitPlanMode","is_plan":true,` +
+		`"input":{"plan":"执行计划正文"},` +
+		`"delegated_task_id":"t-p1","delegated_title":"委派计划代理",` +
+		`"delegated_access_mode":"write","delegated_worktree_branch":"task/del-p","delegated_worktree_path":"/tmp/wt/del-p"` +
+		`}]`)
+	f.see(t, "来自子代理：委派计划代理", "可写委派", "task/del-p · /tmp/wt/del-p", "执行计划正文")
+}
