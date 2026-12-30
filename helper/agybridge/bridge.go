@@ -160,6 +160,7 @@ type bridge struct {
 	resumed          bool
 	prompted         bool
 	title            string
+	userRenamed      bool
 	tierName         string
 	currentModel     string
 	defaultModel     string

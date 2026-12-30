@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -348,6 +349,46 @@ esac
 		if lines[2] != tc.args {
 			t.Fatalf("%s args = %q, want %q", tc.file, lines[2], tc.args)
 		}
+	}
+}
+
+func TestParseAgyUsageMaps166AuthRequiredCaseInsensitively(t *testing.T) {
+	const msg166 = "Error: authentication required. Run 'agy login' or 'agy' to log in, then retry."
+	cases := []struct {
+		name   string
+		raw    []byte
+		runErr error
+	}{
+		{name: "166_stderr", runErr: errors.New(msg166)},
+		{name: "166_stdout", raw: []byte(msg166)},
+		{name: "uppercase_please_sign_in", raw: []byte("Please sign in to continue")},
+		{name: "oauth_url", runErr: errors.New("open https://accounts.google.com/o/oauth2/auth")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := parseAgyUsageWindows(tc.raw, tc.runErr)
+			le, ok := errors.AsType[*locales.Error](err)
+			if !ok || le.Code() != "errNoSubscription" {
+				t.Fatalf("parseAgyUsageWindows err = %v, want *locales.Error{errNoSubscription}", err)
+			}
+		})
+	}
+
+	home, _ := setupAgyHost(t)
+	writeFakeToken(t, home, `{"id_token_email":"unauth@example.com"}`)
+	origUsage, origCredits := UsageCommandFunc, CreditsCommandFunc
+	t.Cleanup(func() {
+		UsageCommandFunc = origUsage
+		CreditsCommandFunc = origCredits
+	})
+	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
+		return nil, errors.New(msg166)
+	}
+	CreditsCommandFunc = nil
+	_, err := QueryUsage(context.Background(), home)
+	le, ok := errors.AsType[*locales.Error](err)
+	if !ok || le.Code() != "errNoSubscription" {
+		t.Fatalf("QueryUsage err = %v, want *locales.Error{errNoSubscription}", err)
 	}
 }
 

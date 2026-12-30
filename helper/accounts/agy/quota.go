@@ -126,11 +126,13 @@ type agyUsageBucket struct {
 }
 
 func isAgyAuthRequired(raw []byte, runErr error) bool {
-	for _, marker := range []string{"Please sign in", "Authentication required", "accounts.google.com/o/oauth2"} {
-		if bytes.Contains(raw, []byte(marker)) {
-			return true
-		}
-		if runErr != nil && strings.Contains(runErr.Error(), marker) {
+	rawLower := strings.ToLower(string(raw))
+	errLower := ""
+	if runErr != nil {
+		errLower = strings.ToLower(runErr.Error())
+	}
+	for _, marker := range []string{"please sign in", "authentication required", "accounts.google.com/o/oauth2"} {
+		if strings.Contains(rawLower, marker) || (errLower != "" && strings.Contains(errLower, marker)) {
 			return true
 		}
 	}

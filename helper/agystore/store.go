@@ -52,19 +52,19 @@ func UpdateZetaMeta(agyDir, id string, update func(*ZetaMeta)) {
 	if !IsSessionID(id) || update == nil {
 		return
 	}
+	zetaMetaMu.Lock()
+	defer zetaMetaMu.Unlock()
 	brain := filepath.Join(agyDir, "brain", id)
 	if st, err := os.Stat(brain); err != nil || !st.IsDir() {
 		return
 	}
-	zetaMetaMu.Lock()
-	defer zetaMetaMu.Unlock()
 	cur := ReadZetaMeta(agyDir, id)
 	update(&cur)
 	b, err := json.Marshal(cur)
 	if err != nil {
 		return
 	}
-	_ = atomicfile.Write(filepath.Join(brain, ".zeta_meta.json"), b, 0o644)
+	_ = atomicfile.WriteDurable(filepath.Join(brain, ".zeta_meta.json"), b, 0o644)
 }
 
 // WriteZetaMeta 在会话的 brain 目录存在时以原子替换方式合并写入非空字段。
@@ -641,13 +641,17 @@ func Delete(agyDir, id string) (hadBrain bool, err error) {
 	}
 	for _, curID := range allIDs {
 		brainDir := filepath.Join(agyDir, "brain", curID)
+		zetaMetaMu.Lock()
 		if st, statErr := os.Lstat(brainDir); statErr == nil && st.IsDir() {
 			if curID == id {
 				hadBrain = true
 			}
 			_ = os.RemoveAll(brainDir)
 		}
+		zetaMetaMu.Unlock()
+		pbtxtMu.Lock()
 		_ = os.Remove(AnnotationPath(agyDir, curID))
+		pbtxtMu.Unlock()
 		_ = os.Remove(filepath.Join(agyDir, "presence", curID+".lock"))
 		convBase := filepath.Join(agyDir, "conversations", curID)
 		for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb", ".lock"} {

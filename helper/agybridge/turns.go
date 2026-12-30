@@ -668,6 +668,7 @@ func (b *bridge) runClear(uuid string) {
 		b.resumed = false
 		b.prompted = false
 		b.title = ""
+		b.userRenamed = false
 		b.emitCommandLifecycle(uuid, bridgeproto.LifecycleStarted)
 	}) {
 		return

@@ -1114,6 +1114,9 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 }
 
 func (b *bridge) onSessionInfoUpdate(raw json.RawMessage) {
+	if b.userRenamed || b.Closing.Load() {
+		return
+	}
 	var u acpInfoUpdate
 	if json.Unmarshal(raw, &u) != nil {
 		return

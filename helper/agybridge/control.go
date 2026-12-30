@@ -533,9 +533,10 @@ func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
 	}()
 }
 
-// controlRename 同步改名到桥接内存态（磁盘持久化已由核心单点写入 agystore.Rename；agy acp 无重命名 RPC）。
+// controlRename 同步改名到桥接内存态（agy acp 无重命名 RPC）。
 func (b *bridge) controlRename(reqID, title string) {
 	b.title = strings.TrimSpace(title)
+	b.userRenamed = b.title != ""
 	b.replyControlSuccess(reqID, nil)
 }
 
