@@ -126,7 +126,7 @@ type Hub struct {
 	readState            map[string]map[string]hostlink.ReadStateEntry
 	pendingRead          map[string]int64
 	readInFlight         map[string]int64
-	readRetry            map[string]bool
+	readNeedsResend      map[string]bool
 	lastAlertedTurnEnd   map[string]int64
 	localFinishedTurnEnd map[string]int64
 	windowFocused        bool
@@ -202,7 +202,7 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		readState:            map[string]map[string]hostlink.ReadStateEntry{},
 		pendingRead:          map[string]int64{},
 		readInFlight:         map[string]int64{},
-		readRetry:            map[string]bool{},
+		readNeedsResend:      map[string]bool{},
 		lastAlertedTurnEnd:   map[string]int64{},
 		localFinishedTurnEnd: map[string]int64{},
 		windowFocused:        true,

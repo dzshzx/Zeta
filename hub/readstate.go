@@ -9,7 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
-// SetWindowFocused 更新桌面窗口焦点状态，与 SetAway/SetPresence 完全独立（失焦绝不退订 WatchSessions）。
+// SetWindowFocused 更新窗口焦点状态，与 SetAway/SetPresence 完全独立（失焦绝不退订 WatchSessions）。
 // 从失焦切回聚焦时尝试自动标记当前前台会话已读。主线程上调用。
 func (h *Hub) SetWindowFocused(focused bool) {
 	was := h.windowFocused
@@ -148,7 +148,6 @@ func (h *Hub) readStateReceived(backend string, u hostlink.ReadStateUpdate) {
 				h.emitSessionRead(backend, sid)
 			}
 		}
-		// 全量快照仅同步未读角标与待办中心，绝不补发历史积压的 AlertFinished 弹窗。
 	} else {
 		bySession := h.readState[backend]
 		if bySession == nil && len(u.Entries) > 0 {
@@ -337,7 +336,7 @@ func (h *Hub) sendPendingRead(backend, sid string) {
 		return
 	}
 	if _, busy := h.readInFlight[key]; busy {
-		h.readRetry[key] = true
+		h.readNeedsResend[key] = true
 		return
 	}
 	r := h.Remote(backend)
@@ -357,14 +356,13 @@ func (h *Hub) sendPendingRead(backend, sid string) {
 
 func (h *Hub) finishMarkRead(backend, sid, key string, want int64, resp sessionproto.ReadStateEntry, err error) {
 	delete(h.readInFlight, key)
-	retry := h.readRetry[key]
-	delete(h.readRetry, key)
+	resend := h.readNeedsResend[key]
+	delete(h.readNeedsResend, key)
 	if h.closed || h.hostIndex(backend) < 0 {
 		return
 	}
 	if err != nil {
-		// 若在途期间发生了重连或全量同步，立即重发；否则保留 pendingRead 待下次冲刷。
-		if retry {
+		if resend {
 			h.sendPendingRead(backend, sid)
 		}
 		return
@@ -421,9 +419,9 @@ func (h *Hub) clearHostReadState(id string) {
 			delete(h.readInFlight, key)
 		}
 	}
-	for key := range h.readRetry {
+	for key := range h.readNeedsResend {
 		if strings.HasPrefix(key, prefix) {
-			delete(h.readRetry, key)
+			delete(h.readNeedsResend, key)
 		}
 	}
 	for key := range h.lastAlertedTurnEnd {

@@ -17,7 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// ReadStateHooks 把归档与删除会话同步到主机权威的 read_state.json 存储，避免 sessions 反向依赖 internal/readstate。
+// ReadStateHooks 把归档与删除会话同步到主机级 read_state.json 存储。
 type ReadStateHooks struct {
 	MarkArchived func(session string)
 	Forget       func(session string)

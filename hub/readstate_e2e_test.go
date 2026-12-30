@@ -167,7 +167,9 @@ func TestReadStateE2EOfflineMarkReadFlush(t *testing.T) {
 	hubA.SetWindowFocused(false)
 	openAndWaitConv(t, e, hubA, sid)
 	runOneTurn(t, e, hubA, sid, "请完成")
-	e.until(t, "hubB 看到未读", func() bool { return hubB.Status(sess, Local{}).Activity == Unread })
+	e.until(t, "hubA 与 hubB 都看到未读", func() bool {
+		return hubA.Status(sess, Local{}).Activity == Unread && hubB.Status(sess, Local{}).Activity == Unread
+	})
 
 	// hubB 离线标已读：本地乐观清未读，hubA 仍未读。
 	hubB.MarkSeen(sess)
@@ -452,7 +454,6 @@ func TestReadStateE2EReconnectSuppressesReadAlertBeforeActivity(t *testing.T) {
 	sess := hostlink.Session{ID: sid, Backend: hostID, Harness: "agy"}
 	e.until(t, "hubB 初始就绪", func() bool { return find(hubB, sid).ID != "" })
 
-	// hubB 先看到会话在 answering 状态以建立 activity 基线（或直接写入真实 turn 并验证重连后无误报）。
 	openAndWaitConv(t, e, hubA, sid)
 	hubA.SetWindowFocused(true)
 	hubB.SetAway(false)

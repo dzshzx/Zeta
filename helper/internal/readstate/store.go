@@ -34,9 +34,6 @@ type filePayload struct {
 }
 
 // Store 管理 read_state.json 并向订阅 readstate.watch 的客户端推送 O(1) 增量/全量状态。
-//
-// 锁顺序固定为 sendMu -> filelock -> mu（极短）-> watchMu（极短），发送消息时不持有 mu 或 watchMu；
-// sendMu 串行化「落盘 + 广播」与「订阅登记 + 首推全量快照」，保证订阅方不会用旧全量覆盖新增量。
 type Store struct {
 	path string
 
@@ -182,7 +179,6 @@ func (s *Store) MarkArchived(session string) {
 }
 
 // Forget 在会话删除时移除其水位记录并推送 remove 增量。
-// 变异始终以文件锁内最新磁盘内容为准，不回填旧内存条目，避免跨实例或重启后复活已删会话。
 func (s *Store) Forget(session string) {
 	if s == nil || !fsutil.IsSessionID(session) {
 		return

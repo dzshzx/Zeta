@@ -98,12 +98,8 @@ type Page struct {
 	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil。
 	viewer *chatview.Viewer
 
-	// waitingNotes / finishedNotes 分别记录正显示着的「等你回应」与「这一轮结束」系统通知编号（notify.go）：
-	// 等的请求处理掉只撤 waitingNotes；会话变为已读（AlertRead）只撤 finishedNotes，绝不误撤待审批通知。
-	waitingNotes  map[string]bool
-	finishedNotes map[string]bool
-	// hidden 由外壳同步：主区域不在聊天首页（如设置、设备、进行中面板）时为 true，不把后台隐藏的聊天窗格误算作正在底部阅读。
-	hidden bool
+	activeNotes  map[string]noteKind
+	chatOccluded bool
 	// toast 是后台异步操作结束后排队待下一帧在窗口底部弹出的一句轻提示。
 	toast           string
 	pendingCopy     string
@@ -215,8 +211,8 @@ func (a *Page) Close() {
 	}
 }
 
-// SetHidden 通知聊天页主区域是否正被其他页面遮挡（如设置、设备或进行中面板）。
-func (a *Page) SetHidden(hidden bool) { a.hidden = hidden }
+// SetHidden 通知聊天页主区域是否正被其他页面遮挡（如设置、设备、窄窗侧栏或进行中面板）。
+func (a *Page) SetHidden(hidden bool) { a.chatOccluded = hidden }
 
 // RowTitle 是一行会话的标题：没有标题时是第一句话，都没有时是「未命名对话」。
 func RowTitle(s hostlink.Session) string {

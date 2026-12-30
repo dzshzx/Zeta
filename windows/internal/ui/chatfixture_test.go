@@ -73,7 +73,9 @@ func newTestApp(t *testing.T, h *hub.Hub, run, post func(func())) *App {
 		widget.SetAnimationsPaused(false)
 		widget.SetAnimationsSlow(false)
 	})
-	return newApp(h, run, post, &uitest.System{}, t.TempDir())
+	a := newApp(h, run, post, &uitest.System{}, t.TempDir())
+	t.Cleanup(a.Close)
+	return a
 }
 
 func testSystem(app *App) *uitest.System { return app.sys.(*uitest.System) }

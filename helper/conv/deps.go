@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// ReadStateHooks 把回合结束水位与历史已读水位接到主机级 read_state.json 存储，避免 conv 反向依赖 internal/readstate。
+// ReadStateHooks 把回合结束水位与历史已读水位接到主机级 read_state.json 存储。
 type ReadStateHooks struct {
 	Get              func(session string) sessionproto.ReadStateEntry
 	RecordTurnFinish func(session string, nowMs int64, outcome, preview string) (sessionproto.ReadStateEntry, bool)

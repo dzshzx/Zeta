@@ -220,36 +220,35 @@ func finishedBody(preview, outcome, fallback string) string {
 	return fallback
 }
 
+type noteKind uint8
+
+const (
+	noteNone noteKind = iota
+	noteWaiting
+	noteFinished
+)
+
 func (a *Page) notify(n Note, waiting bool) {
 	a.shell.Window().Notify(n)
-	if !waiting {
-		delete(a.waitingNotes, n.ID)
-		if a.finishedNotes == nil {
-			a.finishedNotes = map[string]bool{}
-		}
-		a.finishedNotes[n.ID] = true
-		return
+	if a.activeNotes == nil {
+		a.activeNotes = map[string]noteKind{}
 	}
-	delete(a.finishedNotes, n.ID)
-	if a.waitingNotes == nil {
-		a.waitingNotes = map[string]bool{}
+	if waiting {
+		a.activeNotes[n.ID] = noteWaiting
+	} else {
+		a.activeNotes[n.ID] = noteFinished
 	}
-	a.waitingNotes[n.ID] = true
 }
 
-func (a *Page) withdrawWaiting(id string) {
-	if a.waitingNotes[id] {
-		delete(a.waitingNotes, id)
+func (a *Page) withdrawKind(id string, want noteKind) {
+	if a.activeNotes[id] == want {
+		delete(a.activeNotes, id)
 		a.shell.Window().Withdraw(id)
 	}
 }
 
-func (a *Page) withdrawFinished(id string) {
-	if a.finishedNotes[id] {
-		delete(a.finishedNotes, id)
-		a.shell.Window().Withdraw(id)
-	}
-}
+func (a *Page) withdrawWaiting(id string)  { a.withdrawKind(id, noteWaiting) }
+func (a *Page) withdrawFinished(id string) { a.withdrawKind(id, noteFinished) }
 
 func (a *Page) openListed(s hostlink.Session) {
 	for _, x := range a.hub.Sessions() {

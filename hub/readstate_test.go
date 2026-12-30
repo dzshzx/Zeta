@@ -203,7 +203,6 @@ func TestReadStateAutoMarkGates(t *testing.T) {
 		return !ah.hub.Conv(convID).Conv.State().LoadingHistory
 	})
 	ah.do(func() {
-		// F2: 仅收到 conv.state(loading_history=false) 而未收到 conv.items / items_sync=unchanged 前，仍不得 ReadyForRead。
 		if ah.hub.Conv(convID).Conv.ReadyForRead() {
 			t.Fatal("conv.state(loading_history=false) without conv.items or items_sync=unchanged must not be ReadyForRead")
 		}
@@ -588,7 +587,7 @@ func TestReadStateArchiveDeleteExtraAndRemoveHostCleanup(t *testing.T) {
 	keyHost := Key(hostlink.Session{Backend: a.ID, ID: "s-host"})
 	h.pendingRead[keyHost] = 100
 	h.readInFlight[keyHost] = 100
-	h.readRetry[keyHost] = true
+	h.readNeedsResend[keyHost] = true
 	h.lastAlertedTurnEnd[keyHost] = 400
 	h.localFinishedTurnEnd[keyHost] = 400
 	if err := h.RemoveHost(a.ID); err != nil {
@@ -602,9 +601,9 @@ func TestReadStateArchiveDeleteExtraAndRemoveHostCleanup(t *testing.T) {
 	if _, exists := h.readState[a.ID]; exists {
 		t.Fatal("RemoveHost leaked readState map")
 	}
-	if len(h.readInFlight) != 0 || len(h.readRetry) != 0 || len(h.lastAlertedTurnEnd) != 0 || len(h.localFinishedTurnEnd) != 0 {
-		t.Fatalf("RemoveHost leaked maps: inFlight=%v retry=%v alerted=%v localFin=%v",
-			h.readInFlight, h.readRetry, h.lastAlertedTurnEnd, h.localFinishedTurnEnd)
+	if len(h.readInFlight) != 0 || len(h.readNeedsResend) != 0 || len(h.lastAlertedTurnEnd) != 0 || len(h.localFinishedTurnEnd) != 0 {
+		t.Fatalf("RemoveHost leaked maps: inFlight=%v resend=%v alerted=%v localFin=%v",
+			h.readInFlight, h.readNeedsResend, h.lastAlertedTurnEnd, h.localFinishedTurnEnd)
 	}
 }
 
@@ -846,20 +845,19 @@ func TestReadStatePendingReadRetryAcrossInFlightAndChatConnReconnect(t *testing.
 		ah.hub.MarkSeen(hostlink.Session{Backend: hostID, ID: "s1"})
 	})
 	<-firstStarted
-	// 在首个 RPC 仍在途时重连 chatConn（不推送 readstate.update(Full=true)），应登记 readRetry。
 	ah.do(func() {
 		d.Chat(hostID).Drop("lost")
 		d.Chat(hostID).Connect()
 	})
-	ah.waitFor(t, 3*time.Second, "readRetry armed on chatConn reconnect", func() bool {
-		return ah.hub.readRetry[Key(hostlink.Session{Backend: hostID, ID: "s1"})]
+	ah.waitFor(t, 3*time.Second, "readNeedsResend armed on chatConn reconnect", func() bool {
+		return ah.hub.readNeedsResend[Key(hostlink.Session{Backend: hostID, ID: "s1"})]
 	})
 	// 首个陈旧 RPC 失败后应立即重试第二次并成功收敛。
 	close(releaseFirst)
 	ah.waitFor(t, 3*time.Second, "retried mark_read succeeded", func() bool {
 		return d.ReadState(hostID)["s1"].SeenAt == 100 &&
 			len(ah.hub.pendingRead) == 0 &&
-			len(ah.hub.readRetry) == 0 &&
+			len(ah.hub.readNeedsResend) == 0 &&
 			len(ah.hub.readInFlight) == 0
 	})
 	mu.Lock()
