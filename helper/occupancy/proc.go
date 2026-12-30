@@ -35,6 +35,7 @@ type procTable interface {
 	Cmdline(pid int) ([]string, bool)
 	Env(pid int, key string) (string, bool)
 	Envs(pid int, keys ...string) map[string]string
+	Cwd(pid int) string
 	FDTargets(pid int) []string
 	Signal(pid int, sig syscall.Signal) error
 }
@@ -131,6 +132,14 @@ func (osProc) Envs(pid int, keys ...string) map[string]string {
 		}
 	}
 	return out
+}
+
+func (osProc) Cwd(pid int) string {
+	cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd")
+	if err != nil || strings.HasSuffix(cwd, fsutil.DeletedProcSuffix) {
+		return ""
+	}
+	return cwd
 }
 
 func (osProc) FDTargets(pid int) []string { return fsutil.ProcFDTargets(pid) }

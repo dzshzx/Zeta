@@ -5,6 +5,7 @@ package occupancy
 import (
 	"cmp"
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -43,7 +44,9 @@ type Holder struct {
 	HostDir    string
 	Entrypoint string
 	Harness    string
-	OwnHost    bool
+	// Cwd 是进程当前工作目录（Linux 经 /proc/<pid>/cwd 读取，不可读或已删除时为空）。
+	Cwd     string
+	OwnHost bool
 	// Delegated 表示该进程是 Zeta 核心托管的无头跨工具委派子会话（ZETA_DELEGATED=1），不得泄漏进顶层对等发现。
 	Delegated bool
 	// Shared：占着会话的是一个进程托管多个会话的服务：agy 的共享 server（见 agystore.SharedServerCommand），
@@ -362,6 +365,60 @@ func (m *Manager) Active(session string) bool {
 		}
 	}
 	return false
+}
+
+// PathOccupants 返回当前存活的会话持有者中，工作目录等于或位于 path 之下的非当前进程列表。
+// 返回完整 Holder（保留 Delegated、Shared、OwnHost、HostDir、Status、Cwd 等字段），供调用方区分占用类型。
+func (m *Manager) PathOccupants(path string) []Holder {
+	return FilterPathOccupants(path, m.scanHolders(ScanOptions{WithHost: true, WithStatus: true}), m.proc.SelfPID())
+}
+
+// FilterPathOccupants 从 holders 中筛选工作目录等于或位于 path 之下、且 PID 不等于 selfPID 的持有者。
+// selfPID <= 0 时按当前进程 os.Getpid() 排除；目标路径与各持有者 Cwd 均经 EvalSymlinks + filepath.Clean 归一化。
+func FilterPathOccupants(path string, holders []Holder, selfPID int) []Holder {
+	target := normalizePath(path)
+	if target == "" {
+		return nil
+	}
+	if selfPID <= 0 {
+		selfPID = os.Getpid()
+	}
+	var out []Holder
+	for _, h := range holders {
+		if h.PID == selfPID || h.Cwd == "" {
+			continue
+		}
+		if isSameOrWithin(target, normalizePath(h.Cwd)) {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+func normalizePath(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	p = filepath.Clean(p)
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		p = filepath.Clean(resolved)
+	}
+	return p
+}
+
+func isSameOrWithin(target, candidate string) bool {
+	if target == "" || candidate == "" {
+		return false
+	}
+	rel, err := filepath.Rel(target, candidate)
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }
 
 // DeviceOf 返回占用进程 h 所在的设备：托管进程读托管目录记录，外部进程按 SSH_CONNECTION 解析。

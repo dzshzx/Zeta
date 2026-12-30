@@ -27,6 +27,7 @@ type fakeProcEntry struct {
 	stat      procStatInfo
 	cmdline   []string
 	env       map[string]string
+	cwd       string
 	fdTargets []string
 	onSignal  func(sig syscall.Signal) bool // 返回 true 表示进程随该信号退出
 }
@@ -128,6 +129,16 @@ func (f *fakeProcTable) Envs(pid int, keys ...string) map[string]string {
 		}
 	}
 	return out
+}
+
+func (f *fakeProcTable) Cwd(pid int) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.procs[pid]
+	if !ok {
+		return ""
+	}
+	return p.cwd
 }
 
 func (f *fakeProcTable) FDTargets(pid int) []string {
@@ -1072,5 +1083,230 @@ func TestEndElsewhereAndHandOffCancelOnContext(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed >= 2*time.Second {
 		t.Fatalf("HandOffContext 未及时响应取消，耗时 %v", elapsed)
+	}
+}
+
+func TestHolderDelegatedFromEnviron(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	locks := filepath.Join(rig.home, ".codex", "thread-writer-locks")
+
+	const (
+		sessAgyDel     = "a1111111-1111-4222-8333-444444444444"
+		sessAgyNorm    = "a2222222-1111-4222-8333-444444444444"
+		sessAgyZero    = "a3333333-1111-4222-8333-444444444444"
+		sessAgyShared  = "a4444444-1111-4222-8333-444444444444"
+		sessCodexDel   = "b1111111-1111-4222-8333-444444444444"
+		sessCodexNorm  = "b2222222-1111-4222-8333-444444444444"
+		sessCodexLock  = "b3333333-1111-4222-8333-444444444444"
+		sessCodexDaem  = "b4444444-1111-4222-8333-444444444444"
+		sessHostedDel  = "c1111111-1111-4222-8333-444444444444"
+		sessHostedNorm = "c2222222-1111-4222-8333-444444444444"
+	)
+
+	// Agy 非共享：ZETA_DELEGATED=1 / 未设置 / ZETA_DELEGATED=0
+	rig.proc.add(501, &fakeProcEntry{
+		cmdline:   []string{"agy", "acp"},
+		env:       map[string]string{sessionproto.DelegatedMark: "1"},
+		fdTargets: []string{rig.presenceLock(sessAgyDel)},
+	})
+	rig.proc.add(502, &fakeProcEntry{
+		cmdline:   []string{"agy", "--no-server"},
+		fdTargets: []string{rig.presenceLock(sessAgyNorm)},
+	})
+	rig.proc.add(503, &fakeProcEntry{
+		cmdline:   []string{"agy", "--no-server"},
+		env:       map[string]string{sessionproto.DelegatedMark: "0"},
+		fdTargets: []string{rig.presenceLock(sessAgyZero)},
+	})
+	// Agy 共享 server 即使继承 ZETA_DELEGATED=1 也不标 Delegated
+	rig.proc.add(504, &fakeProcEntry{
+		cmdline:   []string{"agy", "server", "run"},
+		env:       map[string]string{sessionproto.DelegatedMark: "1"},
+		fdTargets: []string{rig.presenceLock(sessAgyShared)},
+	})
+
+	// Codex 带会话号：ZETA_DELEGATED=1 / 未设置
+	rig.proc.add(511, &fakeProcEntry{
+		cmdline: []string{"codex", "resume", sessCodexDel},
+		env:     map[string]string{sessionproto.DelegatedMark: "1"},
+	})
+	rig.proc.add(512, &fakeProcEntry{
+		cmdline: []string{"codex", "resume", sessCodexNorm},
+	})
+	// Codex 按写锁认的非共享进程：ZETA_DELEGATED=1
+	rig.proc.add(513, &fakeProcEntry{
+		cmdline:   []string{"codex", "resume", "--last"},
+		env:       map[string]string{sessionproto.DelegatedMark: "1"},
+		fdTargets: []string{filepath.Join(locks, sessCodexLock+".lock")},
+	})
+	// Codex 常驻后台服务（共享）即使继承 ZETA_DELEGATED=1 也不标 Delegated
+	rig.proc.add(514, &fakeProcEntry{
+		cmdline:   []string{"codex", "app-server", "--managed-daemon"},
+		env:       map[string]string{sessionproto.DelegatedMark: "1"},
+		fdTargets: []string{filepath.Join(locks, sessCodexDaem+".lock")},
+	})
+
+	// 托管列表回落路径（scanHostedOtherHarnesses）：ZETA_DELEGATED=1 / 未设置
+	dirDel := rig.hostDir("zeta", "del-host")
+	dirNorm := rig.hostDir("zeta", "norm-host")
+	rig.host.hosts[dirDel] = HostedProcess{Dir: dirDel, Package: "zeta", PID: 521, Harness: sessionproto.HarnessCodex, Session: sessHostedDel}
+	rig.host.hosts[dirNorm] = HostedProcess{Dir: dirNorm, Package: "zeta", PID: 522, Harness: sessionproto.HarnessAgy, Session: sessHostedNorm}
+	rig.proc.add(521, &fakeProcEntry{
+		cmdline: []string{"zeta-helper", "host-run", "--harness", "codex"},
+		env:     map[string]string{HostMark: "zeta/del-host", sessionproto.DelegatedMark: "1"},
+	})
+	rig.proc.add(522, &fakeProcEntry{
+		cmdline: []string{"zeta-helper", "host-run", "--harness", "agy"},
+		env:     map[string]string{HostMark: "zeta/norm-host"},
+	})
+
+	want := map[string]bool{
+		sessAgyDel:     true,
+		sessAgyNorm:    false,
+		sessAgyZero:    false,
+		sessAgyShared:  false,
+		sessCodexDel:   true,
+		sessCodexNorm:  false,
+		sessCodexLock:  true,
+		sessCodexDaem:  false,
+		sessHostedDel:  true,
+		sessHostedNorm: false,
+	}
+
+	for _, withHost := range []bool{false, true} {
+		bySess := map[string]Holder{}
+		for _, h := range rig.mgr.Holders(ScanOptions{WithHost: withHost}) {
+			bySess[h.Session] = h
+		}
+		for sid, expect := range want {
+			h, ok := bySess[sid]
+			if !ok {
+				t.Fatalf("withHost=%v 缺少会话 %s 的 Holder", withHost, sid)
+			}
+			if h.Delegated != expect {
+				t.Fatalf("withHost=%v 会话 %s Delegated=%v，期望 %v（holder=%+v）", withHost, sid, h.Delegated, expect, h)
+			}
+		}
+	}
+}
+
+func TestPathOccupants(t *testing.T) {
+	rig := newTestRig(t, "zeta")
+	base := t.TempDir()
+	wt := filepath.Join(base, "repo-wt")
+	sub := filepath.Join(wt, "sub", "dir")
+	sibling := filepath.Join(base, "repo-wt-2")
+	wtLink := filepath.Join(base, "wt-link")
+	for _, d := range []string{sub, sibling} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(wt, wtLink); err != nil {
+		t.Fatal(err)
+	}
+
+	const (
+		sessTerm    = "d1111111-1111-4222-8333-444444444444"
+		sessDel     = "d2222222-1111-4222-8333-444444444444"
+		sessOwn     = "d3333333-1111-4222-8333-444444444444"
+		sessSibling = "d4444444-1111-4222-8333-444444444444"
+		sessParent  = "d5555555-1111-4222-8333-444444444444"
+		sessEmpty   = "d6666666-1111-4222-8333-444444444444"
+		sessSelf    = "d7777777-1111-4222-8333-444444444444"
+		sessShared  = "d8888888-1111-4222-8333-444444444444"
+	)
+
+	// 1. 精确目录命中的外部终端
+	rig.proc.add(601, &fakeProcEntry{
+		cmdline:   []string{"agy", "--no-server"},
+		cwd:       wt,
+		fdTargets: []string{rig.presenceLock(sessTerm)},
+	})
+	// 2. 子目录命中的 Delegated 委派子会话
+	rig.proc.add(602, &fakeProcEntry{
+		cmdline: []string{"codex", "resume", sessDel},
+		cwd:     sub,
+		env:     map[string]string{sessionproto.DelegatedMark: "1"},
+	})
+	// 3. 经软链目录命中的本包托管进程
+	ownDir := rig.hostDir("zeta", "own-wt")
+	rig.host.hosts[ownDir] = HostedProcess{Dir: ownDir, Package: "zeta", PID: 603, Harness: sessionproto.HarnessCodex, Session: sessOwn}
+	rig.proc.add(603, &fakeProcEntry{
+		cmdline: []string{"zeta-helper", "host-run", "--harness", "codex"},
+		cwd:     wtLink,
+		env:     map[string]string{HostMark: "zeta/own-wt"},
+	})
+	// 4. 共享服务位于目标目录下，应保留 Shared 标记供调用方区分
+	rig.proc.add(604, &fakeProcEntry{
+		cmdline:   []string{"agy", "server", "run"},
+		cwd:       wt,
+		fdTargets: []string{rig.presenceLock(sessShared)},
+	})
+	// 5. 无关兄弟目录（前缀相同）、父目录、空 Cwd：均不应误报
+	rig.proc.add(605, &fakeProcEntry{
+		cmdline: []string{"codex", "resume", sessSibling},
+		cwd:     sibling,
+	})
+	rig.proc.add(606, &fakeProcEntry{
+		cmdline: []string{"codex", "resume", sessParent},
+		cwd:     base,
+	})
+	rig.proc.add(607, &fakeProcEntry{
+		cmdline: []string{"codex", "resume", sessEmpty},
+	})
+	// 6. 当前进程 PID（即使出现在 HostedProcess 列表中也不应算占用）
+	selfDir := rig.hostDir("zeta", "self-wt")
+	rig.host.hosts[selfDir] = HostedProcess{Dir: selfDir, Package: "zeta", PID: rig.proc.SelfPID(), Harness: sessionproto.HarnessCodex, Session: sessSelf}
+	rig.proc.add(rig.proc.SelfPID(), &fakeProcEntry{
+		cmdline: []string{"zeta-helper", "host-run", "--harness", "codex"},
+		cwd:     wt,
+		env:     map[string]string{HostMark: "zeta/self-wt"},
+	})
+
+	// 分别用真实路径和软链路径查询，结果应一致
+	for _, query := range []string{wt, wtLink, filepath.Join(wt, "..", "repo-wt") + "/"} {
+		got := rig.mgr.PathOccupants(query)
+		bySess := map[string]Holder{}
+		for _, h := range got {
+			bySess[h.Session] = h
+		}
+		if len(bySess) != 4 {
+			t.Fatalf("query=%q 命中数=%d，期望 4，got=%+v", query, len(bySess), got)
+		}
+		if h, ok := bySess[sessTerm]; !ok || h.Delegated || h.OwnHost || h.Shared {
+			t.Fatalf("query=%q 外部终端标记异常：%+v", query, h)
+		}
+		if h, ok := bySess[sessDel]; !ok || !h.Delegated || h.OwnHost || h.Shared {
+			t.Fatalf("query=%q 委派子会话标记异常：%+v", query, h)
+		}
+		if h, ok := bySess[sessOwn]; !ok || !h.OwnHost || h.Delegated || h.Shared {
+			t.Fatalf("query=%q 本包托管标记异常：%+v", query, h)
+		}
+		if h, ok := bySess[sessShared]; !ok || !h.Shared || h.Delegated || h.OwnHost {
+			t.Fatalf("query=%q 共享服务标记异常：%+v", query, h)
+		}
+		for _, bad := range []string{sessSibling, sessParent, sessEmpty, sessSelf} {
+			if _, ok := bySess[bad]; ok {
+				t.Fatalf("query=%q 不应误报会话 %s", query, bad)
+			}
+		}
+	}
+
+	// 空路径与 selfPID<=0 回退 os.Getpid()
+	if got := rig.mgr.PathOccupants("  "); len(got) != 0 {
+		t.Fatalf("空路径应返回空，got=%+v", got)
+	}
+	filtered := FilterPathOccupants(wtLink, []Holder{
+		{PID: os.Getpid(), Session: "self", Cwd: wt},
+		{PID: 700, Session: "other", Cwd: sub, Delegated: true},
+	}, 0)
+	if len(filtered) != 1 || filtered[0].PID != 700 || !filtered[0].Delegated {
+		t.Fatalf("FilterPathOccupants 异常：%+v", filtered)
+	}
+
+	// osProc.Cwd 对当前进程应返回非空有效目录
+	if cwd := (osProc{}).Cwd(os.Getpid()); cwd == "" {
+		t.Fatal("osProc.Cwd(os.Getpid()) 返回空")
 	}
 }

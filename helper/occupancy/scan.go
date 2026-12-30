@@ -155,12 +155,26 @@ func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), loadFDs f
 	if !shared && slices.Contains(cmdline, "acp") {
 		ep = "sdk-cli"
 	}
+	var (
+		hostMark  string
+		delegated bool
+	)
+	// 共享 server 可能是某个 Zeta 会话里的命令拉起来的，带着那个会话的 ZETA_HOST 或 ZETA_DELEGATED，但它不归 Zeta 托管也不是委派子会话
+	if !shared {
+		if opts.WithHost {
+			envs := m.proc.Envs(pid, HostMark, sessionproto.DelegatedMark)
+			hostMark = envs[HostMark]
+			delegated = envs[sessionproto.DelegatedMark] == "1"
+		} else {
+			delegated = m.isDelegated(pid)
+		}
+	}
+	cwd := m.proc.Cwd(pid)
 	out := make([]Holder, 0, len(matched))
 	for i, sid := range matched {
 		var hostDir string
-		// 共享 server 可能是某个 Zeta 会话里的命令拉起来的，带着那个会话的 ZETA_HOST，但它不归 Zeta 托管
 		if opts.WithHost && !shared {
-			hostDir, _ = m.HostDirOf(pid, sid)
+			hostDir, _ = m.hostDirForMark(hostMark, sid)
 		}
 		itemEP := ep
 		if hostDir == "" && itemEP != "cli" {
@@ -188,7 +202,9 @@ func (m *Manager) scanAgyPID(pid int, loadCmd func() ([]string, bool), loadFDs f
 			HostDir:    hostDir,
 			Entrypoint: itemEP,
 			Harness:    sessionproto.HarnessAgy,
+			Cwd:        cwd,
 			OwnHost:    m.isOwnHost(hostDir),
+			Delegated:  delegated,
 			Shared:     shared,
 			unattached: i >= attachedLen,
 		})
@@ -219,9 +235,16 @@ func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), loadFDs
 	if strings.HasPrefix(filepath.Base(cmdline[0]), "zeta-helper") {
 		ep = "sdk-cli"
 	}
-	var hostDir string
+	var (
+		hostDir   string
+		delegated bool
+	)
 	if opts.WithHost {
-		hostDir, _ = m.HostDirOf(pid, sid)
+		envs := m.proc.Envs(pid, HostMark, sessionproto.DelegatedMark)
+		hostDir, _ = m.hostDirForMark(envs[HostMark], sid)
+		delegated = envs[sessionproto.DelegatedMark] == "1"
+	} else {
+		delegated = m.isDelegated(pid)
 	}
 	if hostDir != "" {
 		seenHosts[hostDir] = true
@@ -234,7 +257,9 @@ func (m *Manager) scanCodexPID(pid int, loadCmd func() ([]string, bool), loadFDs
 		HostDir:    hostDir,
 		Entrypoint: ep,
 		Harness:    sessionproto.HarnessCodex,
+		Cwd:        m.proc.Cwd(pid),
 		OwnHost:    m.isOwnHost(hostDir),
+		Delegated:  delegated,
 	}}
 }
 
@@ -260,6 +285,8 @@ func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, loa
 	if !daemon && shared && m.hostsCodex(pid, st.PPID, loadHosts) {
 		return nil
 	}
+	delegated := !shared && m.isDelegated(pid)
+	cwd := m.proc.Cwd(pid)
 	out := make([]Holder, 0, len(ids))
 	for _, id := range ids {
 		out = append(out, Holder{
@@ -268,6 +295,8 @@ func (m *Manager) codexWriterHolders(pid int, cmdline []string, daemon bool, loa
 			Session:    id,
 			Entrypoint: "cli",
 			Harness:    sessionproto.HarnessCodex,
+			Cwd:        cwd,
+			Delegated:  delegated,
 			Shared:     shared,
 		})
 	}
@@ -299,7 +328,9 @@ func (m *Manager) scanHostedOtherHarnesses(hosts []HostedProcess, opts ScanOptio
 			HostDir:    hp.Dir,
 			Entrypoint: "sdk-cli",
 			Harness:    hp.Harness,
+			Cwd:        m.proc.Cwd(hp.PID),
 			OwnHost:    m.isOwnHost(hp.Dir),
+			Delegated:  m.isDelegated(hp.PID),
 		})
 	}
 	return out
@@ -343,14 +374,30 @@ func (m *Manager) hostedCodexStatus(hostDir string, withStatus bool) string {
 
 // HostDirOf 根据进程环境中的 ZETA_HOST 与托管目录当前会话确认该进程所属的托管目录。
 func (m *Manager) HostDirOf(pid int, session string) (string, bool) {
-	if session == "" {
+	if session == "" || m.cfg.Host == nil {
 		return "", false
 	}
-	dir, ok := m.markedHostDir(pid)
+	mark, ok := m.proc.Env(pid, HostMark)
+	if !ok {
+		return "", false
+	}
+	return m.hostDirForMark(mark, session)
+}
+
+func (m *Manager) hostDirForMark(mark, session string) (string, bool) {
+	if session == "" || mark == "" || m.cfg.Host == nil {
+		return "", false
+	}
+	dir, ok := m.hostDirFromMark(mark)
 	if !ok || m.cfg.Host.SessionOf(dir) != session {
 		return "", false
 	}
 	return dir, true
+}
+
+func (m *Manager) isDelegated(pid int) bool {
+	v, ok := m.proc.Env(pid, sessionproto.DelegatedMark)
+	return ok && v == "1"
 }
 
 // markedHostDir 是 pid 环境里 ZETA_HOST 指向的托管目录，还没核对那边托管着什么。
