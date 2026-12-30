@@ -57,10 +57,12 @@ func (a *Page) Alert(x hub.Alert) {
 	id := noteID(s.Backend, s.ID)
 	switch {
 	case x.Kind == hub.AlertSettled:
-		a.withdraw(id)
+		a.withdrawWaiting(id)
+	case x.Kind == hub.AlertRead:
+		a.withdrawFinished(id)
 	case a.shell.Window().Foreground():
 		if x.Kind == hub.AlertFinished {
-			a.withdraw(id)
+			a.withdrawWaiting(id)
 		}
 	case x.Kind == hub.AlertWaiting:
 		a.notify(Note{ID: id, Title: RowTitle(s), Body: locales.NotifyWaiting(), Open: func() { a.openListed(s) }}, true)
@@ -75,7 +77,7 @@ func (a *Page) Alert(x hub.Alert) {
 func (a *Page) paneAlerts(p *chatPane, turns []chat.Turn) {
 	eff := p.state.EffectivePrompts()
 	if p.alertNote != "" && !slices.ContainsFunc(eff, func(pr prompt.Prompt) bool { return pr.RequestID == p.alerted }) {
-		a.withdraw(p.alertNote)
+		a.withdrawWaiting(p.alertNote)
 		p.alertNote = ""
 	}
 	var bodies []string
@@ -180,11 +182,11 @@ func (a *Page) noteActions(p *chatPane, id string, pr prompt.Prompt) []NotifyAct
 // 防止过时通知错批或重复提交；通过后立即撤回通知并沿现有安全回复路径应答。
 func (a *Page) quickAnswer(p *chatPane, id, requestID string, reply prompt.Reply) {
 	if p == nil || a.pane != p || requestID == "" {
-		a.withdraw(id)
+		a.withdrawWaiting(id)
 		return
 	}
 	if len(p.state.Prompts) == 0 {
-		a.withdraw(id)
+		a.withdrawWaiting(id)
 		return
 	}
 	pr := p.state.Prompts[0]
@@ -196,7 +198,7 @@ func (a *Page) quickAnswer(p *chatPane, id, requestID string, reply prompt.Reply
 	if f.sending {
 		return
 	}
-	a.withdraw(id)
+	a.withdrawWaiting(id)
 	if p.alertNote == id {
 		p.alertNote = ""
 	}
@@ -217,17 +219,29 @@ func (a *Page) notify(n Note, waiting bool) {
 	a.shell.Window().Notify(n)
 	if !waiting {
 		delete(a.waitingNotes, n.ID)
+		if a.finishedNotes == nil {
+			a.finishedNotes = map[string]bool{}
+		}
+		a.finishedNotes[n.ID] = true
 		return
 	}
+	delete(a.finishedNotes, n.ID)
 	if a.waitingNotes == nil {
 		a.waitingNotes = map[string]bool{}
 	}
 	a.waitingNotes[n.ID] = true
 }
 
-func (a *Page) withdraw(id string) {
+func (a *Page) withdrawWaiting(id string) {
 	if a.waitingNotes[id] {
 		delete(a.waitingNotes, id)
+		a.shell.Window().Withdraw(id)
+	}
+}
+
+func (a *Page) withdrawFinished(id string) {
+	if a.finishedNotes[id] {
+		delete(a.finishedNotes, id)
 		a.shell.Window().Withdraw(id)
 	}
 }

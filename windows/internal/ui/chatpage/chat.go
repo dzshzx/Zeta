@@ -326,6 +326,14 @@ func (a *Page) setWrapLines(on bool) {
 	}
 }
 
+func (a *Page) syncReadingAtBottom() {
+	if a.hidden || a.shell.TasksShown() || a.pane == nil || a.showSubpage(a.pane) {
+		a.hub.SetReadingAtBottom(false)
+		return
+	}
+	a.hub.SetReadingAtBottom(a.pane.list.ReadingAtBottom())
+}
+
 // Sync 在中枢或窗口状态变化时跟上当前对话：换了对话换一个新的窗格（开着的看大图一起关上）；取走协议层的变化，套给聊天列表；
 // 一轮结束而窗口不在前台时发通知；有撤回放回输入框的消息时取过来。
 func (a *Page) Sync() {
@@ -334,6 +342,7 @@ func (a *Page) Sync() {
 		a.leavePane(a.pane)
 		a.viewer.Close()
 		a.pane, a.viewer = nil, nil
+		a.syncReadingAtBottom()
 		return
 	}
 	if a.pane == nil || a.pane.convID != c.ConvID {
@@ -376,6 +385,11 @@ func (a *Page) Sync() {
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages
 		p.list.WrapLines = a.wrapLines
 		p.list.SetWrapLines = a.setWrapLines
+		p.list.OnAtEndChange = func(bool) {
+			if a.pane == p {
+				a.syncReadingAtBottom()
+			}
+		}
 		a.messageCallbacks(p)
 		a.viewer.Close()
 		a.pane, a.viewer = p, nil
@@ -392,6 +406,7 @@ func (a *Page) Sync() {
 	a.syncPaneThinkingTranslate(p, c.Backend, false)
 	if c.Conv == nil {
 		p.closeLockedLaunch()
+		a.syncReadingAtBottom()
 		return
 	}
 	if p.conv != c.Conv {
@@ -463,6 +478,7 @@ func (a *Page) Sync() {
 			p.fail(err)
 		})
 	}
+	a.syncReadingAtBottom()
 }
 
 func applyConvItemChanges(p *chatPane, conv *chat.Conversation, changes []chat.ItemsChange) {

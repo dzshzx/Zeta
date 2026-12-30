@@ -26,7 +26,9 @@ type desktopWindow struct {
 	toasts *wintoast.Manager
 }
 
-func (w desktopWindow) Foreground() bool { return w.win.IsFocused() }
+func (w desktopWindow) Foreground() bool {
+	return w.win.IsFocused() && (w.locked == nil || !w.locked.Load())
+}
 func (w desktopWindow) Visible() bool {
 	return w.win.IsVisible() && !w.win.IsMinimized() && (w.locked == nil || !w.locked.Load())
 }

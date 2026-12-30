@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
@@ -307,6 +308,108 @@ func TestNotificationQuickActions(t *testing.T) {
 		if got := f.win.sentNotes[len(f.win.sentNotes)-1].Actions; len(got) != 0 {
 			t.Fatalf("非工具审批通知不应带快捷按钮 (%s)：%+v", payload, got)
 		}
+	}
+}
+
+func TestAlertReadWithdrawsOnlyFinishedNote(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.listSample()
+	f.push(`"session":"s9","title":"开着的对话","busy":true`)
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}, "s2": {State: "answering"}, "s9": {State: "answering"}})
+	// 先推全量 readstate 基线，避免补发历史完成通知；s2 已存在未读记录，后续转为待审批通知。
+	f.devices.PushReadState(f.id, hostlink.ReadStateUpdate{
+		Full: true,
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 100, SeenAt: 100},
+			"s2": {TurnEnd: 150, SeenAt: 100, TurnOutcome: chat.OutcomeDone, TurnPreview: "旧完成摘要"},
+			"s9": {TurnEnd: 100, SeenAt: 100},
+		},
+	})
+	f.tt.Frame()
+	f.win.front = false
+	s1, s2, s9 := noteID(f.id, "s1"), noteID(f.id, "s2"), noteID(f.id, "s9")
+	clearNotes := func() {
+		f.win.notes = nil
+		f.win.sentNotes = nil
+		f.win.withdrawn = nil
+	}
+
+	// 1. 后台会话 s1 经 readstate 增量推进未读并弹出完成通知；另一端标已读后仅撤回 s1 的完成通知。
+	f.devices.PushReadState(f.id, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, SeenAt: 100, TurnOutcome: chat.OutcomeDone, TurnPreview: "已完成重构"},
+		},
+	})
+	f.tt.Frame()
+	if got := f.win.notes; !reflect.DeepEqual(got, []string{"改 README 的构建命令：已完成重构"}) {
+		t.Fatalf("s1 完成通知异常：%q", got)
+	}
+	// s2 此时弹出待审批通知（覆盖 s2 的未读态）。
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "idle"}, "s2": {State: "waiting"}, "s9": {State: "answering"}})
+	f.tt.Frame()
+	clearNotes()
+
+	// s1 变为已读 -> 撤回 s1 的完成通知。
+	f.devices.PushReadState(f.id, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, SeenAt: 200, TurnOutcome: chat.OutcomeDone},
+		},
+	})
+	f.tt.Frame()
+	if !reflect.DeepEqual(f.win.withdrawn, []string{s1}) {
+		t.Fatalf("AlertRead 应撤回 s1 完成通知，got=%q", f.win.withdrawn)
+	}
+	clearNotes()
+
+	// s2 变为已读 -> 不得误撤 s2 当前活跃的待审批通知！
+	f.devices.PushReadState(f.id, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s2": {TurnEnd: 150, SeenAt: 150, TurnOutcome: chat.OutcomeDone},
+		},
+	})
+	f.tt.Frame()
+	if len(f.win.withdrawn) != 0 {
+		t.Fatalf("AlertRead 不得撤回活跃的待审批通知 s2，got=%q", f.win.withdrawn)
+	}
+	// s2 的审批真正处理掉后（AlertSettled）仍可正常撤回。
+	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "idle"}, "s2": {State: "answering"}, "s9": {State: "answering"}})
+	f.tt.Frame()
+	if !reflect.DeepEqual(f.win.withdrawn, []string{s2}) {
+		t.Fatalf("AlertSettled 应撤回 s2 待审批通知，got=%q", f.win.withdrawn)
+	}
+	clearNotes()
+
+	// 2. 前台窗格 s9 失焦完成一轮（paneAlerts 记入 finishedNotes），随后 AlertRead 到来（即便窗口已回到前台）也应撤回。
+	f.link().Push(`{"type":"conv.turn","conv":"w1","phase":"finished","outcome":"done","code":"turnDone","text":"已完成","preview":"窗格完成通知","turn_end":200}`)
+	f.tt.Frame()
+	if got := f.win.notes; !reflect.DeepEqual(got, []string{"开着的对话：窗格完成通知"}) {
+		t.Fatalf("s9 完成通知异常：%q", got)
+	}
+	f.win.front = true
+	f.app.Alert(hub.Alert{Kind: hub.AlertRead, Session: hostlink.Session{Backend: f.id, ID: "s9"}})
+	if !reflect.DeepEqual(f.win.withdrawn, []string{s9}) {
+		t.Fatalf("回到前台后 AlertRead 仍应撤回 s9 完成通知，got=%q", f.win.withdrawn)
+	}
+	clearNotes()
+
+	// 3. 同一会话：完成通知被待审批通知覆盖后，AlertRead 不得误撤新的待审批通知；
+	//    反之待审批通知被完成通知覆盖后，AlertSettled 不得误撤完成通知，随后的 AlertRead 才撤回。
+	f.win.front = false
+	f.app.Alert(hub.Alert{Kind: hub.AlertFinished, Session: hostlink.Session{Backend: f.id, ID: "s1", Title: "改 README 的构建命令"}})
+	f.app.Alert(hub.Alert{Kind: hub.AlertWaiting, Session: hostlink.Session{Backend: f.id, ID: "s1", Title: "改 README 的构建命令"}})
+	f.app.Alert(hub.Alert{Kind: hub.AlertRead, Session: hostlink.Session{Backend: f.id, ID: "s1"}})
+	if len(f.win.withdrawn) != 0 {
+		t.Fatalf("完成通知被待审批覆盖后，AlertRead 不得误撤：%q", f.win.withdrawn)
+	}
+	f.app.Alert(hub.Alert{Kind: hub.AlertFinished, Session: hostlink.Session{Backend: f.id, ID: "s1", Title: "改 README 的构建命令"}})
+	f.app.Alert(hub.Alert{Kind: hub.AlertSettled, Session: hostlink.Session{Backend: f.id, ID: "s1"}})
+	if len(f.win.withdrawn) != 0 {
+		t.Fatalf("待审批被完成通知覆盖后，AlertSettled 不得误撤：%q", f.win.withdrawn)
+	}
+	f.app.Alert(hub.Alert{Kind: hub.AlertRead, Session: hostlink.Session{Backend: f.id, ID: "s1"}})
+	if !reflect.DeepEqual(f.win.withdrawn, []string{s1}) {
+		t.Fatalf("AlertRead 应撤回覆盖后的完成通知：%q", f.win.withdrawn)
 	}
 }
 

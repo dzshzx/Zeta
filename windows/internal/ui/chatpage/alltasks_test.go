@@ -180,19 +180,19 @@ func TestTodoCenterPinnedApprovalsSwarmAlertsAndUnreadSummary(t *testing.T) {
 		{ID: "s-fail", Harness: "codex", File: "/home/box/.codex/s-fail.jsonl", Title: "发版脚本", Cwd: "/home/box/web", Updated: at(13)},
 	}})
 	f.newChat(t)
-	// 先建基线
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
 		"s-codex": {State: "waiting", PendingCount: 1, PendingSummary: "exec_command: git push"},
 		"s-swarm": {State: "background", Tasks: 2, SwarmAlertKind: "stuck", SwarmAlertDetail: "worker-a: 超过 10 分钟无进展"},
-		"s-done":  {State: "answering", TurnEnd: 100},
-		"s-fail":  {State: "answering", TurnEnd: 100},
+		"s-done":  {State: "idle"},
+		"s-fail":  {State: "idle"},
 	})
-	// s-done 完工，s-fail 报错，形成带摘要的未读项
-	f.devices.PushActivity(f.id, map[string]hostlink.Activity{
-		"s-codex": {State: "waiting", PendingCount: 1, PendingSummary: "exec_command: git push"},
-		"s-swarm": {State: "background", Tasks: 2, SwarmAlertKind: "stuck", SwarmAlertDetail: "worker-a: 超过 10 分钟无进展"},
-		"s-done":  {State: "idle", TurnEnd: 200, TurnOutcome: "done", TurnPreview: "全部 42 项单测已通过"},
-		"s-fail":  {State: "idle", TurnEnd: 210, TurnOutcome: "failed", TurnPreview: "权限校验失败：token 过期"},
+	// 由主机权威 readstate 下发未读完工与报错摘要
+	f.devices.PushReadState(f.id, hostlink.ReadStateUpdate{
+		Full: true,
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s-done": {TurnEnd: 200, SeenAt: 100, TurnOutcome: "done", TurnPreview: "全部 42 项单测已通过"},
+			"s-fail": {TurnEnd: 210, SeenAt: 100, TurnOutcome: "failed", TurnPreview: "权限校验失败：token 过期"},
+		},
 	})
 	f.tt.Frame()
 	if count, tip := f.entry(t); count != "4" || !strings.Contains(tip, "1 个待确认") || !strings.Contains(tip, "1 条协同提醒") || !strings.Contains(tip, "1 条未读报错") || !strings.Contains(tip, "1 条未读完工") {

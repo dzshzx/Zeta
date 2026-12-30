@@ -131,6 +131,8 @@ type Chat struct {
 	TranslateThinking func(ctx context.Context, text, targetLocale string, manual bool) (ThinkingTranslateResult, error)
 	// Earlier 是更早记录的情况。
 	Earlier Earlier
+	// OnAtEndChange 在列表是否稳定处于底部（未在恢复历史阅读位置且视口显示底部）发生变化时于主线程调用。
+	OnAtEndChange func(atEnd bool)
 	// Top 是列表顶上被浮着的东西（标题栏）盖住的高度：内容从它下面开始排，往上翻时从它底下滚过去。
 	Top float32
 	// Now 是当前时刻的来源（算运行中步骤已执行多久）；没给时用 time.Now。
@@ -245,6 +247,7 @@ func New() *Chat {
 		wrapFallback: true, scroll: ui.NewScrollState(), streams: map[string]*ui.Signal[string]{}, revision: ui.NewSignal(uint64(0)), hidden: ui.NewSignal(""), pendingRow: -1}
 	ch.turns.dialog = ui.NewSignal[*outline](nil)
 	ch.reading.rows = make(map[string]ui.Element)
+	ch.reading.resuming = ui.NewSignal(false)
 	ch.thinking.Theme = &ch.thinkingTheme
 	ch.answer.Theme = &ch.answerTheme
 	// 流式回答跟随核心推送节奏直接显示，不再按显示器满刷新率逐词淡入重绘整窗。
@@ -638,7 +641,7 @@ func (ch *Chat) forgetStep(s items.Step) {
 
 // ScrollToEnd 回到底部并跟着新内容走（发消息、点「回到底部」时）。
 func (ch *Chat) ScrollToEnd() {
-	ch.reading.resume = ReadingPosition{}
+	ch.setResume(ReadingPosition{})
 	ch.pendingRow = -1
 	if ch.list != nil {
 		ch.list.ScrollToEnd()
@@ -654,7 +657,7 @@ func (ch *Chat) ShownRows() int { return ch.shownRows() }
 
 // ScrollToRow 滚动定位到第 row 条可见消息的顶部（点击流尾运行状态行定位到进行中的工作组时用）。
 func (ch *Chat) ScrollToRow(row int) {
-	ch.reading.resume = ReadingPosition{}
+	ch.setResume(ReadingPosition{})
 	if row < 0 || row >= ch.shownRows() {
 		return
 	}
@@ -675,6 +678,14 @@ func (ch *Chat) AtEnd() bool {
 		return true
 	}
 	return atEnd
+}
+
+// ReadingAtBottom 报告列表是否已稳定处于底部（未在恢复历史阅读位置且当前视口显示着底部）。
+func (ch *Chat) ReadingAtBottom() bool {
+	if ch.reading.resuming != nil && ch.reading.resuming.Get() {
+		return false
+	}
+	return ch.AtEnd()
 }
 
 // WorkRunningVisible 报告第 row 行工作组的运行区当前是否在列表可视区内可见（用于避免底部运行状态条与屏内工作组重复播报）。
@@ -830,6 +841,11 @@ func (ch *Chat) view(empty func()) ui.Element {
 		}
 	})
 	ui.Watch(ch.revision.Get, func(_, _ uint64) { ch.resumeReading(); ch.findFrame() })
+	ui.Watch(ch.ReadingAtBottom, func(atEnd, _ bool) {
+		if ch.OnAtEndChange != nil {
+			ch.OnAtEndChange(atEnd)
+		}
+	})
 	return list.Element
 }
 

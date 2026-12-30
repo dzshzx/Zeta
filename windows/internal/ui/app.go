@@ -225,7 +225,9 @@ func (a *App) syncModel() {
 	} else {
 		a.syncSidebarQuery()
 	}
+	a.chat.SetHidden(a.page != pageHome)
 	a.chat.Sync()
+	a.hub.SetWindowFocused(a.Window.Visible() && a.Window.Foreground())
 	cur := a.currentSession()
 	curKey := ""
 	if cur.ID != "" {
