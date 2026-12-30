@@ -117,21 +117,25 @@ type bridge struct {
 	contextTokens             int64
 	lastTotalOut              int64
 	lastTurnID                string
+	lastCompletedTurnID       string
+	lastTurnModel             string
 	deniedTools               []bridgekit.PermRule
 
 	ids         bridgekit.IDSource
 	prompts     bridgekit.PromptStore[pendingPrompt]
 	activeTasks map[string]*bgTask
 
-	activeTurn   *turnState
-	queue        bridgekit.PromptQueue[queuedPrompt]
-	curStream    *turnStream
-	onSteerReply func()
-	noticed      map[string]bool
-	titleThreads map[string]*titleThread
-	titleCancel  context.CancelFunc
-	titleGenSeq  uint64
-	nameSetMu    sync.Mutex
+	activeTurn    *turnState
+	queue         bridgekit.PromptQueue[queuedPrompt]
+	curStream     *turnStream
+	onSteerReply  func()
+	noticed       map[string]bool
+	titleThreads  map[string]*titleThread
+	titleCancel   context.CancelFunc
+	titleGenSeq   uint64
+	suggestCancel context.CancelFunc
+	suggestGenSeq uint64
+	nameSetMu     sync.Mutex
 }
 
 var bridgeCapabilities = []string{"step_inject_non_cancellable_v1", sessionproto.SubagentControlCapability}
@@ -523,6 +527,10 @@ func (b *bridge) handleControlRequest(req bridgeproto.ControlRequestBody) {
 		b.AfterConfigOnLoop(func() { b.controlRename(reqID, req.Title, req.TargetSessionID) })
 	case bridgeproto.ControlGenerateSessionTitle:
 		b.controlGenerateSessionTitle(reqID, req.Description, req.Persist)
+	case bridgeproto.ControlGenerateNextSuggestion:
+		b.controlGenerateNextSuggestion(reqID, req.TurnID)
+	case bridgeproto.ControlCancelNextSuggestion:
+		b.controlCancelNextSuggestion(reqID)
 	case bridgeproto.ControlGetTaskOutput:
 		b.controlGetTaskOutput(reqID, req.TaskID)
 	case bridgeproto.ControlEndSession:
@@ -667,6 +675,8 @@ func (b *bridge) controlApplyFlagSettings(reqID string, req bridgeproto.ControlR
 }
 
 func (b *bridge) controlInterrupt(reqID string, cancelQueued bool) {
+	b.suggestGenSeq++
+	b.cancelNextSuggestLocked()
 	b.cancelAgentPrompts("", "")
 	if cancelQueued {
 		b.cancelAllQueue()
@@ -846,6 +856,8 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 
 func (b *bridge) controlEndSession(reqID string) {
 	b.cancelTitleGenLocked()
+	b.suggestGenSeq++
+	b.cancelNextSuggestLocked()
 	b.Closing.Store(true)
 	b.cancelPendingPrompts()
 	sid := b.SessionID()
@@ -873,6 +885,8 @@ func (b *bridge) handleUserPrompt(m bridgeproto.UserPromptBody) {
 	if b.handleContextNote(m.CommandUUID, m.ShouldQuery, text) {
 		return
 	}
+	b.suggestGenSeq++
+	b.cancelNextSuggestLocked()
 	trimmed := strings.TrimSpace(text)
 	if m.IsClear || (trimmed == "/clear" && len(m.Blocks) <= 1) {
 		b.enqueueClear(m.CommandUUID)
@@ -906,6 +920,8 @@ func (b *bridge) handleUserPrompt(m bridgeproto.UserPromptBody) {
 }
 
 func (b *bridge) enqueueClear(uuid string) {
+	b.suggestGenSeq++
+	b.cancelNextSuggestLocked()
 	b.cancelPendingSteersLocked(b.activeTurn)
 	b.replaceQueueWithClear(queuedPrompt{PromptMeta: bridgekit.PromptMeta{UUID: uuid, WaitCh: b.ConfigBarrier(), Clear: true}})
 	if b.activeTurn == nil {
@@ -1234,6 +1250,13 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	}
 	t.finished = true
 	b.lastTurnID = t.turnID
+	if status == "completed" {
+		b.lastCompletedTurnID = t.turnID
+		b.lastTurnModel = t.usage.Model
+	} else {
+		b.lastCompletedTurnID = ""
+		b.lastTurnModel = ""
+	}
 	if t.stream != nil {
 		if status == "completed" {
 			b.promoteRunningCommandsLocked(t.stream, t.turnID)
@@ -1328,6 +1351,11 @@ func (b *bridge) runClearTurn(t *turnState) {
 		oldSID = b.SessionID()
 		b.stopAllActiveTasks()
 		b.cancelTitleGenLocked()
+		b.suggestGenSeq++
+		b.cancelNextSuggestLocked()
+		b.lastTurnID = ""
+		b.lastCompletedTurnID = ""
+		b.lastTurnModel = ""
 		b.SetSessionID("")
 		b.configRead = false
 		b.threadReviewer.Store("")
