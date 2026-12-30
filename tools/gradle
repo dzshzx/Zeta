@@ -16,8 +16,7 @@ export JAVA_HOME
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 # 并行开发时几棵工作树会同时构建：默认串行执行（ZETA_GRADLE_SLOTS=1），其余排队，避免并发 Gradle 跑满 CPU 与内存；需要并发时可设 ZETA_GRADLE_SLOTS。
 # 一次检查构建（assembleDebug 加 testDebugUnitTest）内存峰值约 6G（守护进程约 2.5G，4 个测试进程各约 1.1G）。
-# 先来先得：拿名额前先拿队列锁。拿着队列锁的那个轮流试各个名额，哪个先空出来就拿哪个，拿到后放开队列锁，下一个再上来；
-# 后来的拿不到队列锁，插不到排着的前面（合入前检查就不会被后到的本地构建一再挤掉）。
+# ZETA_GRADLE_PRIORITY=1 让持仓级合入锁的 wt land 优先接手空出的名额，避免被各工作树本地构建反堵。
 # 名额的锁挂在 gradlew 进程上，它结束就释放；Gradle 守护进程不继承这个文件描述符。
 slots=${ZETA_GRADLE_SLOTS:-1}
 lockdir=${XDG_RUNTIME_DIR:-/tmp}/zeta-gradle
@@ -35,13 +34,38 @@ take_slot() {
   done
   return 1
 }
-exec 8>"$lockdir/queue"
-flock -n 8 || { wait_note && flock 8; }
-until take_slot; do
-  wait_note
-  sleep 0.2
-done
-exec 8>&-
+acquire_priority_slot() {
+  take_slot && return 0
+  exec 6>"$lockdir/prio.pending"
+  flock -s 6
+  exec 8>"$lockdir/prio.queue"
+  flock -n 8 || { wait_note && flock 8; }
+  until take_slot; do
+    wait_note
+    sleep 0.1
+  done
+  exec 8>&- 6>&-
+}
+acquire_normal_slot() {
+  exec 7>"$lockdir/normal.queue"
+  flock -n 7 || { wait_note && flock 7; }
+  while true; do
+    exec 6>"$lockdir/prio.pending"
+    flock -n 6 || { wait_note && flock 6; }
+    if take_slot; then
+      exec 6>&- 7>&-
+      return 0
+    fi
+    exec 6>&-
+    wait_note
+    sleep 0.2
+  done
+}
+if [[ ${ZETA_GRADLE_PRIORITY:-} == 1 ]]; then
+  acquire_priority_slot
+else
+  acquire_normal_slot
+fi
 # 这次要起的守护进程和它派生的测试进程单独一个分组（见 tools/own-scope.sh）。已有空闲守护进程时构建在它那里跑，
 # 用量记在它的分组上；一个守护进程同时只跑一个构建，上限按单个构建的峰值定。
 source tools/own-scope.sh

@@ -15,7 +15,7 @@
 - **Go 缓存**：子进程读本仓文件时，测试内须主动读一次（如 `internal/testinput`）。
 - **设备锁**：`ZETA_PHONE_OWNER` 经 `tools/devicetest`/`phone-run`；真机应要求加 `ZETA_DEVICE=phone`。
 - **设备验收**：改设备行为跑 `tools/acceptance` 并汇报命中验项（见 `docs/testing.md`）。
-- **正式版与 R8**：测试版（`debug`）默认同正式版开启 R8 裁剪优化并关闭 `debuggable`（仅显式设 `ZETA_DEBUGGABLE=1` 时保留未裁剪可调试包）；改混淆/反射/升依赖后可跑 `tools/phone-run tools/phone-probes/smoke.sh` 验真机/模拟器冷启动。
+- **正式版与 R8**：测试版（`debug`）默认同正式版开启 R8 裁剪优化并关闭 `debuggable`（仅显式设 `ZETA_DEBUGGABLE=1` 或默认合入前快速检查时保留未裁剪构建）；改混淆/反射/升依赖后可跑 `tools/phone-run tools/phone-probes/smoke.sh` 验真机/模拟器冷启动。
 - **禁对正式版 `am force-stop`**：会清除系统无障碍启用状态。
 - **签名红线**：不匹配禁卸载重装（清空设置）；发版与签名见 `docs/release.md`。
 

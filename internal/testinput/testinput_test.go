@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestGoSourceTreeSkipsNonBuildDirs(t *testing.T) {
@@ -123,9 +124,15 @@ func TestHelperAndFakeAgyCoverGoListDeps(t *testing.T) {
 
 	checkDeps := func(pkg string, covered map[string]bool) {
 		t.Helper()
+		pkgDir := root
+		target := pkg
+		if rel, ok := strings.CutPrefix(pkg, "./"); ok && rel != "" {
+			pkgDir = filepath.Join(root, filepath.FromSlash(rel))
+			target = "."
+		}
 		for _, goos := range []string{"linux", "windows"} {
-			cmd := exec.Command("go", "list", "-deps", "-f", `{{with .Module}}{{if .Main}}{{$.Dir}}{{end}}{{end}}`, pkg)
-			cmd.Dir = root
+			cmd := exec.Command("go", "list", "-deps", "-f", `{{with .Module}}{{if .Main}}{{$.Dir}}{{end}}{{end}}`, target)
+			cmd.Dir = pkgDir
 			cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+goos, "GOARCH=amd64")
 			out, err := cmd.CombinedOutput()
 			if err != nil {
@@ -145,4 +152,93 @@ func TestHelperAndFakeAgyCoverGoListDeps(t *testing.T) {
 
 	checkDeps("./helper", helperCovered)
 	checkDeps("./tools/fake-agy", fakeAgyCovered)
+}
+
+func TestRootFileTouchPreservesTestCache(t *testing.T) {
+	srcFile, err := os.ReadFile("testinput.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	gocache := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		full := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write("go.mod", "module example.com/m\n\ngo 1.24\n")
+	write("go.sum", "")
+	write("README.md", "v1\n")
+	write("internal/testinput/testinput.go", string(srcFile))
+	write("helper/main.go", "package main\nfunc main() {}\n")
+	write("helper/tests/contract/fakeagy/fake.go", "package fakeagy\n")
+	write("helper/atomicfile/a.go", "package atomicfile\n")
+	write("helper/filelock/f.go", "package filelock\n")
+	write("tools/fake-agy/main.go", "package main\nfunc main() {}\n")
+	write("sub/sub_test.go", `package sub
+
+import (
+	"path/filepath"
+	"testing"
+
+	"example.com/m/internal/testinput"
+)
+
+func TestBuild(t *testing.T) {
+	root, err := testinput.RepoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := testinput.BuildHelper(root, filepath.Join(out, "helper")); err != nil {
+		t.Fatal(err)
+	}
+	if err := testinput.BuildFakeAgy(root, filepath.Join(out, "fake-agy")); err != nil {
+		t.Fatal(err)
+	}
+}
+`)
+
+	past := time.Now().Add(-10 * time.Second)
+	if err := filepath.Walk(root, func(p string, _ os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(p, past, past)
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	runTest := func() string {
+		t.Helper()
+		cmd := exec.Command("go", "test", "./sub")
+		cmd.Dir = root
+		cmd.Env = append(os.Environ(), "GOCACHE="+gocache)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("go test ./sub: %v\n%s", err, out)
+		}
+		return string(out)
+	}
+
+	first := runTest()
+	if strings.Contains(first, "(cached)") {
+		t.Fatalf("首次运行不应命中缓存：%s", first)
+	}
+
+	if err := os.Remove(filepath.Join(root, "README.md")); err != nil {
+		t.Fatal(err)
+	}
+	write("THIRD_PARTY.md", "updated\n")
+
+	second := runTest()
+	if !strings.Contains(second, "(cached)") {
+		t.Fatalf("仅改动仓根无关文档后子包测试缓存被击穿：\n%s", second)
+	}
 }

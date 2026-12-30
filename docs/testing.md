@@ -38,7 +38,7 @@
 
 ## 完工标准
 
-- 提交前先按 `scripts/check.sh` 的 `gofmt` / `ktfmt` 规则格式化已改文件并通过合入前检查（`bash scripts/check.sh`，默认已含完整 Go 测试与 Robolectric 单元测试；真实上游 CLI 用例仅在 `ZETA_REQUIRE_LIVE_CLI=1` 时跑）。
+- 提交前先按 `scripts/check.sh` 的 `gofmt` / `ktfmt` 规则格式化已改文件并通过合入前检查（`bash scripts/check.sh`，默认含受影响域的完整 Go `-race` 测试与 Robolectric 单元测试，按 `scripts/changed-files.sh` 物理盲区跳过无关端并以 `ZETA_DEBUGGABLE=1` 省去 R8 整包压缩；`ZETA_GATE_FULL=1` 跑全量；真实上游 CLI 用例仅在 `ZETA_REQUIRE_LIVE_CLI=1` 时跑）。
 - 跑无参数 `tools/acceptance` 确认受影响项通过；若列出手动核对项，在汇报中列出标识交维护者真机验。
 - 修改持久化数据格式时，同步更新 `hub/settings/testdata/upgrade-v0.7.35/` 样例与断言。
 - 替换旧实现时同次合入删掉旧代码；做不完的更新 `docs/task/` 进度或写回 `TODO.md`。

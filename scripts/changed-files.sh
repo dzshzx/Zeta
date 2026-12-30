@@ -23,3 +23,50 @@ outside_app() {
     *) return 1 ;;
   esac
 }
+
+gradle_blind() {
+  outside_app "$1" && return 0
+  case $1 in
+    scripts/source-rules.sh | scripts/uidlint-budget.txt | scripts/harness-count.sh | scripts/harness-budget.txt) ;;
+    tools/assets.sh | tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
+    tools/vd | tools/vdisplay/* | tools/todogate/* | tools/uidlint/* | tools/designsync/*) ;;
+    *_test.go | internal/testinput/* | hub/hubtest/* | hub/testasset/* | hub/harnesscfg/cfgtest/* | client/sshtest/* | helper/hosttest/* | helper/tests/contract/agy/* | helper/tests/contract/harness/*) ;;
+    *) return 1 ;;
+  esac
+}
+
+core_go_blind() {
+  case $1 in
+    devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/HelperInstallTest.kt) return 1 ;;
+    AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | TODO.md | THIRD_PARTY.md | docs/*) ;;
+    .agents/* | .github/* | .gitignore | .gitleaks-test-values.toml) ;;
+    app/* | devicetest/* | gradle/* | gradlew | build.gradle.kts | settings.gradle.kts | gradle.properties | tools/gradle | tools/java-home | tools/own-scope.sh) ;;
+    windows/*) ;;
+    scripts/source-rules.sh | scripts/uidlint-budget.txt | scripts/harness-count.sh | scripts/harness-budget.txt) ;;
+    tools/release/* | tools/vd | tools/vdisplay/* | tools/todogate/* | tools/uidlint/* | tools/designsync/*) ;;
+    tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
+    *) return 1 ;;
+  esac
+}
+
+windows_go_blind() {
+  case $1 in
+    app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ZetaIcons.kt) return 1 ;;
+    AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | TODO.md | THIRD_PARTY.md | docs/*) ;;
+    .agents/* | .github/* | .gitignore | .gitleaks-test-values.toml) ;;
+    app/* | devicetest/* | gradle/* | gradlew | build.gradle.kts | settings.gradle.kts | gradle.properties | tools/gradle | tools/java-home | tools/own-scope.sh) ;;
+    scripts/source-rules.sh | scripts/uidlint-budget.txt | scripts/harness-count.sh | scripts/harness-budget.txt) ;;
+    tools/release/* | tools/vd | tools/vdisplay/* | tools/todogate/* | tools/uidlint/* | tools/designsync/*) ;;
+    tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
+    helper/*_test.go | hub/*_test.go | client/*_test.go | internal/*_test.go | helper/hosttest/* | helper/tests/contract/agy/* | helper/tests/contract/harness/*) ;;
+    *) return 1 ;;
+  esac
+}
+
+go_static_blind() {
+  case $1 in
+    *.go) return 1 ;;
+    app/* | devicetest/* | gradle/* | gradlew | build.gradle.kts | settings.gradle.kts | gradle.properties | docs/* | *.md | .agents/*) return 0 ;;
+    *) return 1 ;;
+  esac
+}

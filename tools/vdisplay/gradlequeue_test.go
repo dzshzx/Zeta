@@ -60,7 +60,7 @@ exec "$@"`)
 	}
 }
 
-func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
+func startGradle(t *testing.T, dir, name, slots string, extraEnv ...string) *exec.Cmd {
 	t.Helper()
 	stderr, err := os.Create(filepath.Join(dir, "err-"+name))
 	if err != nil {
@@ -68,7 +68,10 @@ func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
 	}
 	cmd := exec.Command(filepath.Join(dir, "tools/gradle"), name)
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "ZETA_GRADLE_SLOTS=") && !strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") && !strings.HasPrefix(kv, "ZETA_TEST_DIR=") {
+		if !strings.HasPrefix(kv, "ZETA_GRADLE_SLOTS=") &&
+			!strings.HasPrefix(kv, "ZETA_GRADLE_PRIORITY=") &&
+			!strings.HasPrefix(kv, "XDG_RUNTIME_DIR=") &&
+			!strings.HasPrefix(kv, "ZETA_TEST_DIR=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
@@ -76,6 +79,7 @@ func startGradle(t *testing.T, dir, name, slots string) *exec.Cmd {
 	if slots != "" {
 		cmd.Env = append(cmd.Env, "ZETA_GRADLE_SLOTS="+slots)
 	}
+	cmd.Env = append(cmd.Env, extraEnv...)
 	cmd.Stderr = stderr
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -165,5 +169,84 @@ func TestGradleQueueDefaultsToSingleSlot(t *testing.T) {
 
 	release("a")
 	awaitGradle(t, "a 释放后 b 启动", started("b"))
+	release("b")
+}
+
+func TestGradleQueuePriorityPreemptsNormalWaiters(t *testing.T) {
+	dir := gradleRepo(t)
+	at := func(f string) string { return filepath.Join(dir, f) }
+	release := func(name string) {
+		if err := os.WriteFile(at("release-"+name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := func(name string) func() bool { return func() bool { return exists(at("started-" + name)) } }
+
+	startGradle(t, dir, "a", "1")
+	awaitGradle(t, "a 拿到唯一名额", started("a"))
+
+	startGradle(t, dir, "b", "1")
+	awaitGradle(t, "普通构建 b 排上队", queued(dir, "b"))
+	startGradle(t, dir, "c", "1")
+	awaitGradle(t, "普通构建 c 排上队", queued(dir, "c"))
+
+	startGradle(t, dir, "p1", "1", "ZETA_GRADLE_PRIORITY=1")
+	awaitGradle(t, "高优构建 p1 排上队", queued(dir, "p1"))
+	startGradle(t, dir, "p2", "1", "ZETA_GRADLE_PRIORITY=1")
+	awaitGradle(t, "高优构建 p2 排上队", queued(dir, "p2"))
+
+	release("a")
+	awaitGradle(t, "a 释放后有后续构建拿到名额", func() bool {
+		return started("p1")() || started("p2")() || started("b")() || started("c")()
+	})
+	if !started("p1")() || started("p2")() || started("b")() || started("c")() {
+		t.Fatalf("应由先排上的高优 p1 抢占名额：p1=%v p2=%v b=%v c=%v", started("p1")(), started("p2")(), started("b")(), started("c")())
+	}
+
+	release("p1")
+	awaitGradle(t, "p1 释放后有后续构建拿到名额", func() bool {
+		return started("p2")() || started("b")() || started("c")()
+	})
+	if !started("p2")() || started("b")() || started("c")() {
+		t.Fatalf("应由第二个高优 p2 接棒：p2=%v b=%v c=%v", started("p2")(), started("b")(), started("c")())
+	}
+
+	release("p2")
+	awaitGradle(t, "p2 释放后普通队列恢复先来先得", func() bool {
+		return started("b")() || started("c")()
+	})
+	if !started("b")() || started("c")() {
+		t.Fatalf("高优清空后应由先到的普通构建 b 接棒：b=%v c=%v", started("b")(), started("c")())
+	}
+
+	release("b")
+	awaitGradle(t, "b 释放后 c 启动", started("c"))
+	release("c")
+}
+
+func TestGradleQueueKilledPriorityDoesNotStallNormal(t *testing.T) {
+	dir := gradleRepo(t)
+	at := func(f string) string { return filepath.Join(dir, f) }
+	release := func(name string) {
+		if err := os.WriteFile(at("release-"+name), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	started := func(name string) func() bool { return func() bool { return exists(at("started-" + name)) } }
+
+	startGradle(t, dir, "a", "1")
+	awaitGradle(t, "a 拿到唯一名额", started("a"))
+	startGradle(t, dir, "b", "1")
+	awaitGradle(t, "b 排上队", queued(dir, "b"))
+	p := startGradle(t, dir, "p", "1", "ZETA_GRADLE_PRIORITY=1")
+	awaitGradle(t, "高优 p 排上队", queued(dir, "p"))
+
+	if err := p.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = p.Wait()
+
+	release("a")
+	awaitGradle(t, "高优进程异常退出后普通构建 b 照常接棒", started("b"))
 	release("b")
 }

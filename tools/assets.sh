@@ -228,7 +228,11 @@ helper_ready() {
 
 ensure_helper() {
   local build_id want tmp_stamp
-  build_id=$("$root/tools/build-helper.sh" --build-id)
+  if [[ ${ZETA_PLACEHOLDER_VERSION:-} == 1 ]]; then
+    build_id=0
+  else
+    build_id=$("$root/tools/build-helper.sh" --build-id)
+  fi
   want=$(helper_stamp_value "$build_id")
   helper_ready "$want" && return 0
   "$root/tools/build-helper.sh" --build "$build_id" -- "$tmp/helper"

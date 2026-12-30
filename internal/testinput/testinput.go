@@ -184,15 +184,21 @@ func buildPackage(repoRoot, pkg, out string, opts ...BuildOptions) error {
 	if err != nil {
 		return err
 	}
+	pkgDir := repoRoot
+	target := pkg
+	if rel, ok := strings.CutPrefix(pkg, "./"); ok && rel != "" {
+		pkgDir = filepath.Join(repoRoot, filepath.FromSlash(rel))
+		target = "."
+	}
 	args := []string{"build"}
 	var extraEnv []string
 	for _, o := range opts {
 		args = append(args, o.Args...)
 		extraEnv = append(extraEnv, o.Env...)
 	}
-	args = append(args, "-o", absOut, pkg)
+	args = append(args, "-o", absOut, target)
 	cmd := exec.Command("go", args...)
-	cmd.Dir = repoRoot
+	cmd.Dir = pkgDir
 	if len(extraEnv) > 0 {
 		cmd.Env = append(os.Environ(), extraEnv...)
 	}

@@ -5,9 +5,6 @@
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、
 # vet、staticcheck、测试与本仓目录依赖方向）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
-# 快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt，
-# 改动仅含 Kotlin 文件时 ktfmt 只校验改动文件；纯 Android/Gradle/文档改动（不含 *.go）时跳过纯 Go 静态检查，保留全部 Go 测试与跨语言门禁。
-# 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）；其余静态检查、依赖与 Go 测试照跑。
 # 装到手机和真机上的体验不在此列，见 docs/testing.md 与 docs/manual-checks.md。
 set -euo pipefail
 self=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
@@ -27,36 +24,23 @@ before=$(tracked_state)
 # shellcheck source=scripts/changed-files.sh
 source scripts/changed-files.sh
 
-# Gradle 构建（含编进 assets 与 jniLibs 的 Go 程序）和单元测试都读不到的路径：outside_app 的那些，加上只有设备流程用的。
-# 构建读 app/、helper/、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
-# 经 tools/gradle、tools/java-home、tools/own-scope.sh 启动，版本号由 tools/version.sh 算；单元测试另读 tools/fake-agy/、THIRD_PARTY.md。
-# scripts/source-rules.sh 只搜源码文字，每次都跑。本文件不算：它决定 Gradle 怎么起。
-# 这些和拿不准的路径都不往这里加：不在这里的一律当作会影响构建。
-gradle_blind() {
-  outside_app "$1" && return 0
-  case $1 in
-    scripts/source-rules.sh) ;;
-    tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/install.sh | tools/config.sh | tools/ssh-fixture.sh) ;;
-    tools/vd | tools/vdisplay/* | tools/todogate/* | tools/uidlint/* | tools/designsync/* | scripts/uidlint-budget.txt) ;;
-    *) return 1 ;;
-  esac
-}
-
 changed_list=
 if [[ ${ZETA_GATE_FULL:-} != 1 ]]; then
   changed_list=$(changed_files) || changed_list=
 fi
 
-# 要跑 Gradle 时输出为空；可以跳过时输出这次改动的文件（以顿号分隔）。改动为空或算不出时都要跑。
-gradle_skip_reason() {
-  local f
+blind_skip_reason() {
+  local pred=$1 f
   [[ -n $changed_list ]] || return 0
   while IFS= read -r f; do
-    gradle_blind "$f" || return 0
+    "$pred" "$f" || return 0
   done <<<"$changed_list"
   sort -u <<<"$changed_list" | paste -sd '、'
 }
-skip_gradle=$(gradle_skip_reason)
+skip_gradle=$(blind_skip_reason gradle_blind)
+skip_core_go=$(blind_skip_reason core_go_blind)
+skip_windows_go=$(blind_skip_reason windows_go_blind)
+skip_go_static=$(blind_skip_reason go_static_blind)
 
 # 未改动 Kotlin 文件与检查筛选脚本时，快速档跳过全仓 ktfmt 扫描。
 ktfmt_mode() {
@@ -75,25 +59,6 @@ ktfmt_mode() {
   fi
 }
 ktfmt_scope=$(ktfmt_mode)
-
-# 纯 Android/Gradle/文档改动（且不含 *.go）时，快速档跳过纯 Go 静态检查（gofmt/vet/staticcheck/依赖图），
-# 仍保留全部 Go 测试、todogate 与 uidlint，兜住跨语言契约与 UI 预算门禁。
-go_static_blind() {
-  case $1 in
-    *.go) return 1 ;;
-    app/* | devicetest/* | gradle/* | build.gradle.kts | settings.gradle.kts | gradle.properties | docs/* | *.md) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-go_static_skip_reason() {
-  local f
-  [[ -n $changed_list ]] || return 0
-  while IFS= read -r f; do
-    go_static_blind "$f" || return 0
-  done <<<"$changed_list"
-  printf 'skip'
-}
-skip_go_static=$(go_static_skip_reason)
 
 check_no_python() {
   local py
@@ -289,7 +254,11 @@ check_catalogs() {
 }
 
 # 先并行准备内嵌资产、只读文字表核对及不依赖它们的独立检查，避免空转等待与并发写盘竞争。
-par_start tools/assets.sh
+assets_env=()
+if [[ ${ZETA_GATE_FULL:-} != 1 ]]; then
+  assets_env=(ZETA_PLACEHOLDER_VERSION=1)
+fi
+par_start env "${assets_env[@]}" tools/assets.sh
 if [[ $ktfmt_scope != skip ]]; then
   par_start check_ktfmt
 fi
@@ -410,8 +379,18 @@ check_desktop_no_cli_protocol() {
 }
 
 # 重任务先入队以尽快占满并发槽，其余依赖资产与生成文件的检查合并到同一批并行完成。
-par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./internal/... ./helper/... ./client/... ./hub/...
-par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+if [[ -n $skip_core_go ]]; then
+  echo "check: 跳过核心与共用 Go 测试（ZETA_GATE_FULL=1 时照跑）：改动只涉及它们读不到的文件：$skip_core_go"
+else
+  par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./internal/... ./helper/... ./client/... ./hub/...
+fi
+tool_and_win_pkgs=(./tools/release/... ./tools/vdisplay/...)
+if [[ -n $skip_windows_go ]]; then
+  echo "check: 跳过桌面端 Go 测试（ZETA_GATE_FULL=1 时照跑）：改动只涉及它读不到的文件：$skip_windows_go"
+else
+  tool_and_win_pkgs+=(./windows/...)
+fi
+par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off "${tool_and_win_pkgs[@]}"
 par_start scripts/harness-count.sh --check
 if [[ -z $skip_go_static ]]; then
   par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"
@@ -437,9 +416,10 @@ if [[ -n $skip_gradle ]]; then
   echo "check: 跳过 Gradle 构建与单元测试（ZETA_GATE_FULL=1 时照跑）：改动只涉及构建和测试读不到的文件：$skip_gradle"
 elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   rm -f "$results"/TEST-*.xml
-  tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest
+  ZETA_GRADLE_PRIORITY=1 tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest
 else
-  tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.placeholderVersion=1
+  ZETA_DEBUGGABLE=1 ZETA_GRADLE_PRIORITY=1 \
+    tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.placeholderVersion=1
 fi
 if [[ -z $skip_gradle ]]; then
   awk -v dir="$results" '
