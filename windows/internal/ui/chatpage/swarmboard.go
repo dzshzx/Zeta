@@ -223,6 +223,16 @@ func (a *Page) swarmMessagesStream(p *chatPane, v *swarmView, board func() chat.
 	list.TrackScroll(scroll)
 	list.KeepOffset(func() bool { return scroll.Y() == 0 })
 	list.Style(s.Grow(1), s.MinHeight(0), s.Padding(4, 0, 24, 0)).Label(locales.SwarmMessagesListLabel())
+	hasLastFilter := false
+	ui.Watch(viewstate.Bind(func() [2]string { return [2]string{v.filterMember, v.filterChannel} }), func(_, _ [2]string) {
+		if !hasLastFilter {
+			hasLastFilter = true
+			return
+		}
+		if v.pendingScrollSeq <= 0 {
+			list.ScrollTo(0, s.Start)
+		}
+	})
 	locate := func() {
 		if v.pendingScrollSeq <= 0 {
 			return

@@ -126,8 +126,12 @@ func (a *App) desktopGo(step int) {
 	case pageHome:
 		a.page = pageHome
 		a.clearSearch()
-		if v.conv != "" && !a.hub.Focus(v.conv) {
-			if v.session == "" {
+		if v.conv != "" {
+			if a.hub.Focus(v.conv) {
+				if cur := a.currentSession(); cur.ID != "" {
+					a.revealSession(cur)
+				}
+			} else if v.session == "" {
 				// 新对话尚未分配会话号。接回原主机的对话，同时取回该主机的草稿。
 				h.visits[i].conv = a.hub.ReopenChat(v.backend, v.key, v.cwd, v.tool)
 			} else if s, ok := a.hub.Session(v.backend, v.session); ok {

@@ -129,6 +129,18 @@ func (p *searchPanel) showResults(a *App, small bool) {
 				list.Reveal(i, 0, p.entries[i].rowHeight(small))
 			}
 		})
+		var lastQuery string
+		var hasLastQuery bool
+		ui.Watch(viewstate.Bind(func() string { return p.query }), func(q, _ string) {
+			if !hasLastQuery {
+				lastQuery, hasLastQuery = q, true
+				return
+			}
+			if q != lastQuery {
+				lastQuery = q
+				list.ScrollTo(0, s.Start)
+			}
+		})
 	})
 }
 

@@ -264,6 +264,13 @@ func (a *App) sessionGroups(add addRow) {
 	projects := h.Settings().GroupSessionsByProject()
 	movable := !projects && a.canDrag()
 	a.sort.syncView(movable, h.AllHosts(), h.Backend(), hasProblem, groups)
+	if len(a.layout.folded) > 0 && (len(groups) > 0 || !hasProblem) {
+		for kind := range a.layout.folded {
+			if !slices.ContainsFunc(groups, func(g hub.SessionGroup) bool { return g.Kind == kind }) {
+				delete(a.layout.folded, kind)
+			}
+		}
+	}
 	if len(groups) == 0 {
 		if h.Problem() == "" {
 			add(sideRow{key: "message", text: locales.SidebarNoChats()})

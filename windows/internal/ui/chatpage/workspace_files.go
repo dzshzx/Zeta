@@ -68,6 +68,7 @@ func (a *Page) workspaceFilesBody(p *chatPane, t *workspaceTab) {
 						d.open = dir == f.root
 					}
 					f.reveal = ""
+					f.scroll = ui.NewScrollState()
 					f.revision++
 				}))
 				widget.FlatButton(widget.IconRefresh, locales.CommonRefresh(), widget.FlatPanel).OnClick(viewstate.Action(func() { a.resetWorkspaceFiles(p, t, f.root) }))
