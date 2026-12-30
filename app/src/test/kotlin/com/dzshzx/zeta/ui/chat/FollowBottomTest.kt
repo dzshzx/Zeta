@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -55,6 +56,9 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -286,6 +290,55 @@ class FollowBottomTest : ComposeUiTest() {
         assertEquals("回到底部按钮高度应为 36dp（不再外扩 48dp 透明框）", 36f, down.height.value, 0.5f)
         assertEquals("回到底部按钮与底栏圆钮尺寸一致", attach.height.value, down.height.value, 0.5f)
         assertEquals("底栏圆钮宽度应为 36dp", 36f, attach.width.value, 0.5f)
+    }
+
+    @Test
+    fun chatScreenReportsReadingAtBottomAcrossScrollUpAndReturn() {
+        val reported = CopyOnWriteArrayList<Boolean>()
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("session.reading_bottom") {
+                params ->
+                params.bool("at_bottom")?.let(reported::add)
+                buildJsonObject { put("ok", true) }
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.showChat("长对话已读上报", chatTurns("rb", 0 until 8))
+        var occluded by mutableStateOf(false)
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme {
+                    com.dzshzx.zeta.ui.components.ProvidePageOcclusion(occluded = { occluded }) {
+                        ChatScreen(
+                            onOpenPane = {},
+                            onOpenSettings = {},
+                        )
+                    }
+                }
+            }
+        }
+        advanceUi()
+        runtime.host.flushSync()
+        assertTrue("初始贴底应上报 at_bottom=true，实际=$reported", reported.lastOrNull() == true)
+
+        occluded = true
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals("被设置页/待办中心遮挡时应立即上报 at_bottom=false，实际=$reported", false, reported.lastOrNull())
+
+        occluded = false
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals("解除遮挡回到贴底聊天页应恢复上报 at_bottom=true，实际=$reported", true, reported.lastOrNull())
+
+        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeDown() }
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals("上翻浏览历史应上报 at_bottom=false，实际=$reported", false, reported.lastOrNull())
+
+        compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).performClick()
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals("点击回到底部应重新上报 at_bottom=true，实际=$reported", true, reported.lastOrNull())
     }
 
     @Test

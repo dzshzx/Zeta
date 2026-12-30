@@ -169,6 +169,15 @@ internal class FocusCoordinator {
             }
     }
 
+    /** 跨端同步得知会话 [sessionId] 已读：仅撤回对应的已完成通知，不动进行中焦点或审批请求。 */
+    fun onSessionRead(sessionId: String): CompletedNoticeAction {
+        if (sessionId.isNotEmpty() && completedKey == sessionId) {
+            completedKey = null
+            return CompletedNoticeAction.Clear
+        }
+        return CompletedNoticeAction.Keep
+    }
+
     private fun reconcileInactive(snapshot: FocusSnapshot): FocusDecision {
         clearActiveFocusState()
         val completed = clearWatchedCompleted(snapshot)

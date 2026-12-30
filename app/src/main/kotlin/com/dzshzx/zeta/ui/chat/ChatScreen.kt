@@ -61,7 +61,9 @@ import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
 import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPageOccluded
 import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
 import com.dzshzx.zeta.ui.components.ZetaSpacing
@@ -76,6 +78,7 @@ import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 private const val MaxAttachments = 4
@@ -472,6 +475,7 @@ private fun ConversationBody(
     backToBottom: BackToBottomOverlayState,
 ) {
     val conversations = LocalConversations.current
+    val sessionList = LocalSessionList.current
     val deviceSettings = LocalDeviceSettings.current
     val settings = LocalSettings.current
     val drafts = LocalDrafts.current
@@ -593,6 +597,18 @@ private fun ConversationBody(
             }
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val pageOccluded = LocalPageOccluded.current
+    LaunchedEffect(conversation, follow, listState, sessionList, lifecycle, pageOccluded) {
+        if (pageOccluded) {
+            sessionList.setReadingAtBottom(false)
+            return@LaunchedEffect
+        }
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            snapshotFlow { follow.following || !listState.canScrollForward }
+                .distinctUntilChanged()
+                .collect { atBottom -> sessionList.setReadingAtBottom(atBottom) }
+        }
+    }
     LaunchedEffect(conversation, listState, turnTopReading, lifecycle) {
         if (!turnTopReading) return@LaunchedEffect
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {

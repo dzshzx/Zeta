@@ -903,4 +903,31 @@ class TurnAlertsTest {
             serviceField.set(null, null)
         }
     }
+
+    @Test
+    fun sessionReadWithdrawsMatchingCompletedAlertWithoutTouchingWaitingStatus() {
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
+        chat.core { it.copy(session = "s-done", title = "跨端已读会话") }
+
+        rt.platform.alerts.turnFinished(chat, stopped = false, text = "已完成")
+        assertEquals("已完成", text(completedNotification()))
+
+        rt.conversations.onSessionRead("s-other")
+        assertEquals("其他会话已读不得撤回本会话完成通知", "已完成", text(completedNotification()))
+
+        rt.conversations.onSessionRead("s-done")
+        assertNull("匹配会话在别处已读应撤回完成通知", completedNotification())
+
+        chat.ask(bash("req-stay"))
+        val waitingBefore = statusNotification()!!
+        assertEquals("需要你确认：列出文件", text(waitingBefore))
+        assertEquals(listOf("允许", "拒绝"), waitingBefore.actions.map { it.title.toString() })
+
+        rt.conversations.onSessionRead("s-done")
+        val waitingAfter = statusNotification()!!
+        assertEquals("sessionRead 不得撤回活跃审批通知", "需要你确认：列出文件", text(waitingAfter))
+        assertEquals(listOf("允许", "拒绝"), waitingAfter.actions.map { it.title.toString() })
+    }
 }

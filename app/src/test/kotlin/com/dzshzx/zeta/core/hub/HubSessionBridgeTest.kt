@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.encodeKey
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
 import com.dzshzx.zeta.core.notify.NotifyRule
@@ -626,5 +627,45 @@ class HubSessionBridgeTest {
 
         assertEquals(emptyList<SessionSummary>(), sessionList.find(listOf("s-missing"), "r-1"))
         assertNull(sessionList.find(listOf("s-boom"), "r-1"))
+    }
+
+    @Test
+    fun setReadingAtBottomSendsReadingBottomRpcWithoutResyncOnError() {
+        val reported = mutableListOf<Boolean?>()
+        var failNext = false
+        val transport =
+            InMemoryHubTransport().also(transports::add).onCall("session.reading_bottom") { params
+                ->
+                reported += params.bool("at_bottom")
+                if (failNext) throw HubException("boom")
+                Json.parseToJsonElement("""{"ok":true}""")
+            }
+        lateinit var bridge: HubBridge
+        val deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { bridge })
+        val sessionList = SessionList(deviceSettings)
+        bridge =
+            HubBridge(deviceSettings = deviceSettings, sessionList = sessionList) { transport }
+                .also(bridges::add)
+        sessionList.attachHubBridge(bridge)
+        bridge.bindClient(transport)
+        assertTrue(bridge.start())
+        bridge.flush()
+        val snapshotsBefore = transport.snapshotRequests
+
+        sessionList.setReadingAtBottom(false)
+        sessionList.setReadingAtBottom(true)
+        bridge.flush()
+        assertEquals(listOf(false, true), reported)
+        assertEquals(snapshotsBefore, transport.snapshotRequests)
+
+        failNext = true
+        sessionList.setReadingAtBottom(false)
+        bridge.flush()
+        assertEquals(listOf(false, true, false), reported)
+        assertEquals(
+            "session.reading_bottom 失败不应触发全量重同步",
+            snapshotsBefore,
+            transport.snapshotRequests,
+        )
     }
 }

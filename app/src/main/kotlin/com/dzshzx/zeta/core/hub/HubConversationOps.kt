@@ -1768,7 +1768,13 @@ internal constructor(
             "turnEnding" -> runtime.main.post { handleTurnEnding(event) }
             "turnFinished" -> runtime.main.post { handleTurnFinished(event) }
             "pendingChanged" -> runtime.main.post { handlePendingChanged(event) }
+            "sessionRead" -> runtime.main.post { handleSessionRead(event) }
         }
+    }
+
+    private fun handleSessionRead(event: HubEvent) {
+        if (event.sessionId.isEmpty()) return
+        conversations?.onSessionRead(event.sessionId)
     }
 
     private fun handleTurnEnding(event: HubEvent) {

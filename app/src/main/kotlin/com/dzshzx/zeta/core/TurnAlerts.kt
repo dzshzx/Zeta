@@ -41,6 +41,9 @@ interface TurnEvents {
     /** 对话的标识从 [from] 换成了 [to]（新对话拿到会话号）。 */
     fun sessionChanged(from: String, to: String) {}
 
+    /** 跨端同步得知会话 [sessionId] 已在别处标为已读：撤回对应的已完成通知。 */
+    fun onSessionRead(sessionId: String) {}
+
     /** 活跃对话、环境维护或手机工具状态发生变化，需刷新保活与焦点状态。 */
     fun activityChanged() {}
 
@@ -267,6 +270,12 @@ internal constructor(
         if (carded == from) carded = to
         coordinator.onSessionChanged(from, to)
         sync()
+    }
+
+    override fun onSessionRead(sessionId: String) {
+        if (coordinator.onSessionRead(sessionId) == CompletedNoticeAction.Clear) {
+            Notifier.clearAlerts(app)
+        }
     }
 
     /** 通用完成通知静默条件：用户正看着该对话或它由后台运行托管（各自另有提醒机制）。 */

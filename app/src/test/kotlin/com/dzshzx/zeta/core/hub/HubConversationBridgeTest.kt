@@ -101,8 +101,13 @@ class HubConversationBridgeTest {
 
     private class RecordingAlerts : TurnEvents {
         val events = CopyOnWriteArrayList<RecordedTurnEvent>()
+        val readSessions = CopyOnWriteArrayList<String>()
 
         override fun watchChanged() = Unit
+
+        override fun onSessionRead(sessionId: String) {
+            readSessions += sessionId
+        }
 
         override fun turnEnding(conversation: Conversation, text: String) {
             events += RecordedTurnEvent("ending", conversation, conversation.busy, text = text)
@@ -1357,6 +1362,32 @@ class HubConversationBridgeTest {
         assertTrue(
             "不得因晚到 turnFinished 懒建孤儿对话进入 parked",
             env.runtime.conversations.parkedConversations.none { it.sessionId == "s-race" },
+        )
+    }
+
+    @Test
+    fun sessionReadEventDispatchesToTurnEventsWithoutParkingConversation() {
+        val env = buildInMemoryEnv()
+        env.transport.ensureInitialSnapshot()
+
+        env.transport.pushEvent(
+            ZetaHubProtocol.parseObject(
+                """{"type":"sessionRead","backend":"r-conv0001","session_id":""}""",
+            ),
+            eventSeq = 2L,
+        )
+        env.transport.pushEvent(
+            ZetaHubProtocol.parseObject(
+                """{"type":"sessionRead","backend":"r-conv0001","session_id":"s-read-1"}""",
+            ),
+            eventSeq = 3L,
+        )
+        awaitMain(10_000L) { env.alerts.readSessions.isNotEmpty() }
+
+        assertEquals(listOf("s-read-1"), env.alerts.readSessions.toList())
+        assertTrue(
+            "sessionRead 不得懒建孤儿对话进入 parked",
+            env.runtime.conversations.parkedConversations.none { it.sessionId == "s-read-1" },
         )
     }
 }

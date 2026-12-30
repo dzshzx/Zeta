@@ -323,6 +323,11 @@ class SessionList(
         sessionOps?.markSeen(backend, id)
     }
 
+    /** 上报当前前台对话列表是否处于底部（可读到最新回合），供中枢门禁自动标已读。在主线程上调用。 */
+    fun setReadingAtBottom(atBottom: Boolean) {
+        sessionOps?.setReadingAtBottom(atBottom)
+    }
+
     private fun applyHubSide(patch: HubSessionPatch) {
         val nowSearching = patch.searching == true
         searching = nowSearching

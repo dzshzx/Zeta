@@ -479,9 +479,6 @@ private fun LazyListScope.todoCenterItems(
     }
 
     fun openItem(item: ActiveChatItem, openSwarmIfCurrent: Boolean = false) {
-        if (item.unread) {
-            sessionList.markSeen(item.backend, item.id)
-        }
         if (item.current) {
             if (openSwarmIfCurrent && conversations.current.swarm?.hasBoard == true) {
                 opened.open(TaskSubPage.Swarm(conversations.current.key))

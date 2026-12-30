@@ -290,6 +290,12 @@ internal constructor(
             resyncOnError = true,
         )
 
+    fun setReadingAtBottom(atBottom: Boolean) =
+        submitRpc(
+            "session.reading_bottom",
+            buildJsonObject { put("at_bottom", atBottom) },
+        )
+
     fun addProbed(token: String): Result<AddedHost> =
         callAddHost("add", buildJsonObject { put("token", token) })
 

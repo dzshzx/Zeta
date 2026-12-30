@@ -504,6 +504,8 @@ internal constructor(
         notifyBackgroundObservers(conversation) { it.onSessionChanged(from, to) }
     }
 
+    fun onSessionRead(sessionId: String) = turnEvents.onSessionRead(sessionId)
+
     fun onTurnEnding(conversation: Conversation, text: String) =
         turnEvents.turnEnding(conversation, text)
 

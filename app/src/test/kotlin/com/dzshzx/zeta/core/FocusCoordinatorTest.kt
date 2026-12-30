@@ -1222,4 +1222,72 @@ class FocusCoordinatorTest {
         assertEquals("c2", bgPaused.key)
         assertFalse("后台未查看的暂停态优先于前台常规进度", bgPaused.silent)
     }
+
+    @Test
+    fun sessionReadClearsOnlyMatchingCompletedNoticeWithoutTouchingWaitingOrProgress() {
+        val coordinator = FocusCoordinator()
+        val idle =
+            FocusSnapshot(conversations = listOf(conv(key = "s-1", active = false, busy = false)))
+
+        assertTrue(
+            coordinator.onTurnFinished(
+                snapshot = idle,
+                conversationKey = "s-1",
+                title = "会话一",
+                conversationActive = false,
+                stopped = false,
+                quiet = false,
+                showedResultCard = false,
+                text = "已完成",
+            ) is CompletedNoticeAction.Post,
+        )
+        assertEquals(CompletedNoticeAction.Keep, coordinator.onSessionRead(""))
+        assertEquals(CompletedNoticeAction.Keep, coordinator.onSessionRead("s-other"))
+        assertEquals(CompletedNoticeAction.Clear, coordinator.onSessionRead("s-1"))
+        assertEquals(CompletedNoticeAction.Keep, coordinator.onSessionRead("s-1"))
+
+        assertTrue(
+            coordinator.onTurnFinished(
+                snapshot = idle,
+                conversationKey = "tmp-1",
+                title = "新会话",
+                conversationActive = false,
+                stopped = false,
+                quiet = false,
+                showedResultCard = false,
+                text = "已完成",
+            ) is CompletedNoticeAction.Post,
+        )
+        coordinator.onSessionChanged("tmp-1", "s-rekeyed")
+        assertEquals(CompletedNoticeAction.Keep, coordinator.onSessionRead("tmp-1"))
+        assertEquals(CompletedNoticeAction.Clear, coordinator.onSessionRead("s-rekeyed"))
+
+        // 活跃审批与进行中焦点绝不受 sessionRead 影响
+        val waitingSnap =
+            FocusSnapshot(
+                conversations = listOf(conv(key = "s-1", pending = questionPrompt("q-stay"))),
+                monoNowMs = 1_000L,
+                wallNowMs = 10_000L,
+            )
+        val firstWaiting = coordinator.reconcile(waitingSnap)
+        assertEquals("q-stay", (firstWaiting.service.focus as AgentFocus.Waiting).requestId)
+        assertEquals(CompletedNoticeAction.Keep, coordinator.onSessionRead("s-1"))
+        val afterWaitingRead = coordinator.reconcile(waitingSnap)
+        val waitingFocus = afterWaitingRead.service.focus as AgentFocus.Waiting
+        assertEquals("q-stay", waitingFocus.requestId)
+        assertFalse(waitingFocus.silent)
+
+        val progressSnap =
+            FocusSnapshot(
+                conversations = listOf(conv(key = "s-2", step = Step("跑测试", StepKind.TOOL))),
+                monoNowMs = 2_000L,
+                wallNowMs = 11_000L,
+            )
+        assertTrue(coordinator.reconcile(progressSnap).service.focus is AgentFocus.Progress)
+        assertEquals(CompletedNoticeAction.Keep, coordinator.onSessionRead("s-2"))
+        assertEquals(
+            "s-2",
+            (coordinator.reconcile(progressSnap).service.focus as AgentFocus.Progress).key,
+        )
+    }
 }

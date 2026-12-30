@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.ActiveChatCounts
@@ -118,11 +119,17 @@ class TodoCenterAndBoostTest : ComposeUiTest() {
         val unreadTop = compose.onNodeWithText("接口联调收尾").getUnclippedBoundsInRoot().top
         assertTrue(approveTop < swarmTop && swarmTop < unreadTop)
 
-        // 点击未读完工项：触发打开对话并乐观清除该未读项
+        // 点击未读行主体仅打开对话，不提前清未读（避免离线打开时误消未读）
         compose.onNodeWithText("接口联调收尾").performClick()
         compose.waitForIdle()
         assertEquals(listOf("s-agy-done"), opened)
+        assertTrue(runtime.sessionList.activeChats.any { it.id == "s-agy-done" })
+
+        // 点击显式「标已读」勾号按钮才乐观清除该未读项
+        compose.onAllNodesWithContentDescription(Strings.todoCenterMarkRead())[0].performClick()
+        compose.waitForIdle()
         assertTrue(runtime.sessionList.activeChats.none { it.id == "s-agy-done" })
+        assertTrue(runtime.sessionList.activeChats.any { it.id == "s-codex-fail" })
     }
 
     @Test
