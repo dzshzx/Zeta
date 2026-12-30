@@ -12,10 +12,12 @@
 (*   - helper/conv/events.go                                               *)
 (*       Conversation.turnFinished (non-stopped vs stopped)                *)
 (*   - helper/conv/conv.go & helper/conv/sync.go                           *)
-(*       pushClientDelta & applySyncStateFields (conv.state before items)  *)
+(*       pushClientDelta & applySyncStateFields (conv.items before         *)
+(*       positive turn_end in conv.state)                                  *)
 (*   - hub/readstate.go                                                    *)
-(*       readStateReceived, mergeReadStateEntry, maybeAutoMarkRead,        *)
-(*       MarkSeen, markReadUpTo, sendPendingRead, finishMarkRead,          *)
+(*       readStateReceived (monotonic merge on Full for surviving entries),*)
+(*       mergeReadStateEntry, maybeAutoMarkRead, MarkSeen, markReadUpTo,   *)
+(*       sendPendingRead, finishMarkRead, scheduleReadRetry,               *)
 (*       flushPendingReads, SetWindowFocused, SetReadingAtBottom           *)
 (*   - hub/chat/conv.go & hub/chat.go                                      *)
 (*       applyState, applyItems, markOpened, disconnected,                 *)
@@ -85,6 +87,7 @@ VARIABLES
     pendingRead,              \* [Clients -> WM] (h.pendingRead[key])
     inFlight,                 \* [Clients -> WM] (h.readInFlight[key]; 0 = idle)
     needsResend,              \* [Clients -> BOOLEAN] (h.readNeedsResend[key])
+    retryArmed,               \* [Clients -> BOOLEAN] (h.readRetryTimers[key] != nil)
     rpcPhase,                 \* [Clients -> {"idle","sent","applied_ok","failed"}]
     rpcRespTE,                \* [Clients -> WM]
     rpcRespSA,                \* [Clients -> WM]
@@ -105,7 +108,7 @@ vars == <<
     dropsUsed, transientErrsUsed,
     watchOnline, watchQ,
     chatOnline, convOpened, liveStateSeen, itemsSynced, convStateTurn, convItemsTurn,
-    clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend,
+    clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend, retryArmed,
     rpcPhase, rpcRespTE, rpcRespSA,
     viewing, maxJustifiedItems, maxJustifiedState
 >>
@@ -129,18 +132,18 @@ BroadcastDelta(newTE, newSA) ==
         ELSE watchQ[c]]
 
 \* Helper: start an RPC for client c if want > known seen and chatOnline and not busy.
-\* Models hub/readstate.go:sendPendingRead.
-SendPendingFor(c, cTE, cSA, pend, flt, resend, phase) ==
+\* Models hub/readstate.go:sendPendingRead (stops any active retry timer on send/clear).
+SendPendingFor(c, cTE, cSA, pend, flt, resend, phase, armed) ==
     IF pend <= 0 THEN
-        <<pend, flt, resend, phase>>
+        <<pend, flt, resend, phase, FALSE>>
     ELSE IF cTE > 0 /\ cSA >= pend THEN
-        <<0, flt, resend, phase>>
+        <<0, flt, resend, phase, FALSE>>
     ELSE IF flt > 0 THEN
-        <<pend, flt, TRUE, phase>>
+        <<pend, flt, TRUE, phase, FALSE>>
     ELSE IF ~chatOnline[c] THEN
-        <<pend, flt, resend, phase>>
+        <<pend, flt, resend, phase, armed>>
     ELSE
-        <<pend, pend, resend, "sent">>
+        <<pend, pend, resend, "sent", FALSE>>
 
 \* Helper: compute auto-mark-read effect on client c given post-step state.
 \* Models hub/readstate.go:maybeAutoMarkRead -> markReadUpTo -> sendPendingRead.
@@ -155,13 +158,13 @@ AutoMarkTarget(c, cTE, cSA, pend, wOn, ready, obs) ==
                 ELSE 0
         IN IF upTo > knownSeen THEN upTo ELSE 0
 
-ApplyAutoMark(c, cTE, cSA, pend, flt, resend, phase, wOn, ready, obs) ==
+ApplyAutoMark(c, cTE, cSA, pend, flt, resend, phase, armed, wOn, ready, obs) ==
     LET upTo == AutoMarkTarget(c, cTE, cSA, pend, wOn, ready, obs)
     IN IF upTo = 0 THEN
-        <<pend, flt, resend, phase>>
+        <<pend, flt, resend, phase, armed>>
        ELSE
         LET newPend == Max2(pend, upTo)
-        IN SendPendingFor(c, cTE, cSA, newPend, flt, resend, phase)
+        IN SendPendingFor(c, cTE, cSA, newPend, flt, resend, phase, armed)
 
 Init ==
     /\ hostTurnEnd = 0
@@ -183,6 +186,7 @@ Init ==
     /\ pendingRead = [c \in Clients |-> 0]
     /\ inFlight = [c \in Clients |-> 0]
     /\ needsResend = [c \in Clients |-> FALSE]
+    /\ retryArmed = [c \in Clients |-> FALSE]
     /\ rpcPhase = [c \in Clients |-> "idle"]
     /\ rpcRespTE = [c \in Clients |-> 0]
     /\ rpcRespSA = [c \in Clients |-> 0]
@@ -216,7 +220,7 @@ HostFinishTurn ==
             hostSeenAt, dropsUsed, transientErrsUsed,
             watchOnline, chatOnline, convOpened, liveStateSeen, itemsSynced,
             convStateTurn, convItemsTurn,
-            clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend,
+            clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend, retryArmed,
             rpcPhase, rpcRespTE, rpcRespSA,
             viewing, maxJustifiedItems, maxJustifiedState
           >>
@@ -247,7 +251,7 @@ HostApplyMarkRead(c) ==
             dropsUsed, transientErrsUsed,
             watchOnline, chatOnline, convOpened, liveStateSeen, itemsSynced,
             convStateTurn, convItemsTurn,
-            clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend,
+            clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend, retryArmed,
             viewing, maxJustifiedItems, maxJustifiedState
           >>
 
@@ -260,22 +264,25 @@ ClientRecvWatch(c) ==
     /\ Len(watchQ[c]) > 0
     /\ LET msg == Head(watchQ[c])
            rest == Tail(watchQ[c])
-           newTE == IF msg.full THEN msg.te ELSE MergeTE(clientTurnEnd[c], msg.te)
-           newSA == IF msg.full THEN msg.sa ELSE MergeSA(clientSeenAt[c], msg.sa)
+           \* hub/readstate.go:readStateReceived monotonically merges surviving entries even on u.Full.
+           emptyFull == msg.full /\ msg.te = 0 /\ msg.sa = 0
+           newTE == IF emptyFull THEN 0 ELSE MergeTE(clientTurnEnd[c], msg.te)
+           newSA == IF emptyFull THEN 0 ELSE MergeSA(clientSeenAt[c], msg.sa)
            \* Clear satisfied pendingRead; on full snapshot flush unsatisfied pendingRead.
            pendAfter ==
                IF pendingRead[c] > 0 /\ (newTE = 0 \/ newSA >= pendingRead[c]) THEN 0
                ELSE pendingRead[c]
+           armedAfter == IF pendAfter = 0 THEN FALSE ELSE retryArmed[c]
            flushed ==
                IF msg.full /\ pendAfter > 0 THEN
-                   SendPendingFor(c, newTE, newSA, pendAfter, inFlight[c], needsResend[c], rpcPhase[c])
+                   SendPendingFor(c, newTE, newSA, pendAfter, inFlight[c], needsResend[c], rpcPhase[c], FALSE)
                ELSE
-                   <<pendAfter, inFlight[c], needsResend[c], rpcPhase[c]>>
+                   <<pendAfter, inFlight[c], needsResend[c], rpcPhase[c], armedAfter>>
            \* Followed by h.maybeAutoMarkRead() (hub/readstate.go:185)
            final ==
                ApplyAutoMark(
                    c, newTE, newSA,
-                   flushed[1], flushed[2], flushed[3], flushed[4],
+                   flushed[1], flushed[2], flushed[3], flushed[4], flushed[5],
                    TRUE, ReadyForRead(c), convStateTurn[c]
                )
        IN
@@ -286,6 +293,7 @@ ClientRecvWatch(c) ==
        /\ inFlight' = [inFlight EXCEPT ![c] = final[2]]
        /\ needsResend' = [needsResend EXCEPT ![c] = final[3]]
        /\ rpcPhase' = [rpcPhase EXCEPT ![c] = final[4]]
+       /\ retryArmed' = [retryArmed EXCEPT ![c] = final[5]]
        /\ UNCHANGED <<
             hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
             dropsUsed, transientErrsUsed,
@@ -295,29 +303,74 @@ ClientRecvWatch(c) ==
           >>
 
 \* ---------------------------------------------------------------------------
-\* 3. Client chatConn Channel: conv.state, conv.items, markOpened, finishMarkRead
+\* 3. Client chatConn Channel: conv.items, conv.state, markOpened, finishMarkRead
 \* ---------------------------------------------------------------------------
 
-\* Client receives conv.state(turn_end = t) from host pushClientDelta / applySyncStateFields.
-\* Note: host sends conv.state BEFORE conv.items (helper/conv/conv.go:698 -> :726).
-\* In hub/chat/conv.go:applyState, itemsSynced is NOT cleared when already TRUE and
-\* loadingHistory=FALSE!
+\* Client receives conv.items for turns up to convHostTurnEnd.
+\* helper/conv/conv.go:pushClientDelta and helper/conv/sync.go:applySyncStateFields
+\* now send conv.items BEFORE emitting any positive turn_end in conv.state.
+\* Models hub/chat/conv.go:applyItems setting itemsSynced=TRUE & calling OnReadReady.
+ClientRecvConvItems(c) ==
+    /\ chatOnline[c]
+    /\ (convItemsTurn[c] < convHostTurnEnd \/ ~itemsSynced[c])
+    /\ \E t \in (IF convItemsTurn[c] < convHostTurnEnd
+                 THEN ({FirstTurnWM, convHostTurnEnd} \cap ((convItemsTurn[c] + 1)..convHostTurnEnd))
+                 ELSE {convItemsTurn[c]}) :
+        LET newItemsTurn == Max2(convItemsTurn[c], t)
+            newSynced == TRUE
+            readyNow == chatOnline[c] /\ convOpened[c] /\ liveStateSeen[c] /\ newSynced
+            newJustItems ==
+                IF viewing[c] /\ readyNow THEN Max2(maxJustifiedItems, Min2(newItemsTurn, hostTurnEnd))
+                ELSE maxJustifiedItems
+            newJustState ==
+                IF viewing[c] /\ readyNow THEN Max2(maxJustifiedState, Min2(convStateTurn[c], hostTurnEnd))
+                ELSE maxJustifiedState
+            final ==
+                ApplyAutoMark(
+                    c, clientTurnEnd[c], clientSeenAt[c],
+                    pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c], retryArmed[c],
+                    watchOnline[c], readyNow, convStateTurn[c]
+                )
+        IN
+        /\ convItemsTurn' = [convItemsTurn EXCEPT ![c] = newItemsTurn]
+        /\ itemsSynced' = [itemsSynced EXCEPT ![c] = newSynced]
+        /\ pendingRead' = [pendingRead EXCEPT ![c] = final[1]]
+        /\ inFlight' = [inFlight EXCEPT ![c] = final[2]]
+        /\ needsResend' = [needsResend EXCEPT ![c] = final[3]]
+        /\ rpcPhase' = [rpcPhase EXCEPT ![c] = final[4]]
+        /\ retryArmed' = [retryArmed EXCEPT ![c] = final[5]]
+        /\ maxJustifiedItems' = newJustItems
+        /\ maxJustifiedState' = newJustState
+        /\ UNCHANGED <<
+            hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
+            dropsUsed, transientErrsUsed,
+            watchOnline, watchQ, chatOnline, convOpened, liveStateSeen, convStateTurn,
+            clientTurnEnd, clientSeenAt, rpcRespTE, rpcRespSA,
+            viewing
+           >>
+
+\* Client receives conv.state: either initial pre-items metadata (liveStateSeen=TRUE,
+\* turn_end withheld) or post-items turn_end <= convItemsTurn[c] emitted after conv.items.
 ClientRecvConvState(c) ==
     /\ chatOnline[c]
-    /\ convStateTurn[c] < convHostTurnEnd
-    /\ \E t \in ({FirstTurnWM, convHostTurnEnd} \cap ((convStateTurn[c] + 1)..convHostTurnEnd)) :
+    /\ (~liveStateSeen[c] \/ convStateTurn[c] < convItemsTurn[c])
+    /\ \E t \in (IF convStateTurn[c] < convItemsTurn[c]
+                 THEN ({FirstTurnWM, convItemsTurn[c]} \cap ((convStateTurn[c] + 1)..convItemsTurn[c]))
+                 ELSE {convStateTurn[c]}) :
         LET newLive == TRUE
             newObs == Max2(convStateTurn[c], t)
             readyNow == chatOnline[c] /\ convOpened[c] /\ newLive /\ itemsSynced[c]
-            \* If viewing while readyNow (state arrived), credit up to actual hostTurnEnd
-            \* (a stopped turn polluting convHostTurnEnd > hostTurnEnd must never justify future turns).
+            \* Since turn_end is strictly deferred until after conv.items, convItemsTurn[c] >= newObs.
+            newJustItems ==
+                IF viewing[c] /\ readyNow THEN Max2(maxJustifiedItems, Min2(convItemsTurn[c], hostTurnEnd))
+                ELSE maxJustifiedItems
             newJustState ==
                 IF viewing[c] /\ readyNow THEN Max2(maxJustifiedState, Min2(newObs, hostTurnEnd))
                 ELSE maxJustifiedState
             final ==
                 ApplyAutoMark(
                     c, clientTurnEnd[c], clientSeenAt[c],
-                    pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c],
+                    pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c], retryArmed[c],
                     watchOnline[c], readyNow, newObs
                 )
         IN
@@ -327,51 +380,16 @@ ClientRecvConvState(c) ==
         /\ inFlight' = [inFlight EXCEPT ![c] = final[2]]
         /\ needsResend' = [needsResend EXCEPT ![c] = final[3]]
         /\ rpcPhase' = [rpcPhase EXCEPT ![c] = final[4]]
+        /\ retryArmed' = [retryArmed EXCEPT ![c] = final[5]]
+        /\ maxJustifiedItems' = newJustItems
         /\ maxJustifiedState' = newJustState
         /\ UNCHANGED <<
             hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
             dropsUsed, transientErrsUsed,
             watchOnline, watchQ, chatOnline, convOpened, itemsSynced, convItemsTurn,
             clientTurnEnd, clientSeenAt, rpcRespTE, rpcRespSA,
-            viewing, maxJustifiedItems
-           >>
-
-\* Client receives conv.items for turns up to convStateTurn[c] (FIFO after conv.state).
-\* Models hub/chat/conv.go:applyItems setting itemsSynced=TRUE & calling OnReadReady.
-ClientRecvConvItems(c) ==
-    /\ chatOnline[c]
-    /\ (convItemsTurn[c] < convStateTurn[c] \/ (liveStateSeen[c] /\ ~itemsSynced[c]))
-    /\ LET newItemsTurn == convStateTurn[c]
-           newSynced == TRUE
-           readyNow == chatOnline[c] /\ convOpened[c] /\ liveStateSeen[c] /\ newSynced
-           newJustItems ==
-               IF viewing[c] /\ readyNow THEN Max2(maxJustifiedItems, Min2(newItemsTurn, hostTurnEnd))
-               ELSE maxJustifiedItems
-           newJustState ==
-               IF viewing[c] /\ readyNow THEN Max2(maxJustifiedState, Min2(convStateTurn[c], hostTurnEnd))
-               ELSE maxJustifiedState
-           final ==
-               ApplyAutoMark(
-                   c, clientTurnEnd[c], clientSeenAt[c],
-                   pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c],
-                   watchOnline[c], readyNow, convStateTurn[c]
-               )
-       IN
-       /\ convItemsTurn' = [convItemsTurn EXCEPT ![c] = newItemsTurn]
-       /\ itemsSynced' = [itemsSynced EXCEPT ![c] = newSynced]
-       /\ pendingRead' = [pendingRead EXCEPT ![c] = final[1]]
-       /\ inFlight' = [inFlight EXCEPT ![c] = final[2]]
-       /\ needsResend' = [needsResend EXCEPT ![c] = final[3]]
-       /\ rpcPhase' = [rpcPhase EXCEPT ![c] = final[4]]
-       /\ maxJustifiedItems' = newJustItems
-       /\ maxJustifiedState' = newJustState
-       /\ UNCHANGED <<
-            hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
-            dropsUsed, transientErrsUsed,
-            watchOnline, watchQ, chatOnline, convOpened, liveStateSeen, convStateTurn,
-            clientTurnEnd, clientSeenAt, rpcRespTE, rpcRespSA,
             viewing
-          >>
+           >>
 
 \* conv.open reply arrives -> hub/chat/conv.go:markOpened sets connected=TRUE and triggers OnReadReady.
 ClientMarkOpened(c) ==
@@ -387,7 +405,7 @@ ClientMarkOpened(c) ==
            final ==
                ApplyAutoMark(
                    c, clientTurnEnd[c], clientSeenAt[c],
-                   pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c],
+                   pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c], retryArmed[c],
                    watchOnline[c], readyNow, convStateTurn[c]
                )
        IN
@@ -396,6 +414,7 @@ ClientMarkOpened(c) ==
        /\ inFlight' = [inFlight EXCEPT ![c] = final[2]]
        /\ needsResend' = [needsResend EXCEPT ![c] = final[3]]
        /\ rpcPhase' = [rpcPhase EXCEPT ![c] = final[4]]
+       /\ retryArmed' = [retryArmed EXCEPT ![c] = final[5]]
        /\ maxJustifiedItems' = newJustItems
        /\ maxJustifiedState' = newJustState
        /\ UNCHANGED <<
@@ -417,14 +436,17 @@ ClientFinishMarkRead(c) ==
        IF rpcPhase[c] = "failed" THEN
            LET next ==
                    IF resend THEN
-                       SendPendingFor(c, clientTurnEnd[c], clientSeenAt[c], pendingRead[c], 0, FALSE, "idle")
+                       SendPendingFor(c, clientTurnEnd[c], clientSeenAt[c], pendingRead[c], 0, FALSE, "idle", FALSE)
+                   ELSE IF pendingRead[c] > 0 THEN
+                       <<pendingRead[c], 0, FALSE, "idle", TRUE>>
                    ELSE
-                       <<pendingRead[c], 0, FALSE, "idle">>
+                       <<0, 0, FALSE, "idle", FALSE>>
            IN
            /\ pendingRead' = [pendingRead EXCEPT ![c] = next[1]]
            /\ inFlight' = [inFlight EXCEPT ![c] = next[2]]
            /\ needsResend' = [needsResend EXCEPT ![c] = next[3]]
            /\ rpcPhase' = [rpcPhase EXCEPT ![c] = next[4]]
+           /\ retryArmed' = [retryArmed EXCEPT ![c] = next[5]]
            /\ rpcRespTE' = [rpcRespTE EXCEPT ![c] = 0]
            /\ rpcRespSA' = [rpcRespSA EXCEPT ![c] = 0]
            /\ UNCHANGED <<
@@ -436,7 +458,7 @@ ClientFinishMarkRead(c) ==
                 viewing, maxJustifiedItems, maxJustifiedState
               >>
        ELSE
-           \* rpcPhase[c] = "applied_ok" (hub/readstate.go:390-427)
+           \* rpcPhase[c] = "applied_ok" (hub/readstate.go:finishMarkRead)
            LET respEmpty == rpcRespTE[c] = 0 /\ rpcRespSA[c] = 0
                exists == clientTurnEnd[c] > 0 \/ clientSeenAt[c] > 0
                dropResp == respEmpty \/ (~exists /\ watchOnline[c])
@@ -448,9 +470,9 @@ ClientFinishMarkRead(c) ==
                    ELSE pendingRead[c]
                next ==
                    IF pendAfter > 0 THEN
-                       SendPendingFor(c, newTE, newSA, pendAfter, 0, FALSE, "idle")
+                       SendPendingFor(c, newTE, newSA, pendAfter, 0, FALSE, "idle", FALSE)
                    ELSE
-                       <<0, 0, FALSE, "idle">>
+                       <<0, 0, FALSE, "idle", FALSE>>
            IN
            /\ clientTurnEnd' = [clientTurnEnd EXCEPT ![c] = newTE]
            /\ clientSeenAt' = [clientSeenAt EXCEPT ![c] = newSA]
@@ -458,6 +480,7 @@ ClientFinishMarkRead(c) ==
            /\ inFlight' = [inFlight EXCEPT ![c] = next[2]]
            /\ needsResend' = [needsResend EXCEPT ![c] = next[3]]
            /\ rpcPhase' = [rpcPhase EXCEPT ![c] = next[4]]
+           /\ retryArmed' = [retryArmed EXCEPT ![c] = next[5]]
            /\ rpcRespTE' = [rpcRespTE EXCEPT ![c] = 0]
            /\ rpcRespSA' = [rpcRespSA EXCEPT ![c] = 0]
            /\ UNCHANGED <<
@@ -467,6 +490,27 @@ ClientFinishMarkRead(c) ==
                 convStateTurn, convItemsTurn,
                 viewing, maxJustifiedItems, maxJustifiedState
               >>
+
+\* hub/readstate.go:scheduleReadRetry timer callback -> sendPendingRead.
+ClientRetryPendingRead(c) ==
+    /\ retryArmed[c]
+    /\ pendingRead[c] > 0
+    /\ inFlight[c] = 0
+    /\ LET next == SendPendingFor(c, clientTurnEnd[c], clientSeenAt[c], pendingRead[c], 0, needsResend[c], "idle", FALSE)
+       IN
+       /\ pendingRead' = [pendingRead EXCEPT ![c] = next[1]]
+       /\ inFlight' = [inFlight EXCEPT ![c] = next[2]]
+       /\ needsResend' = [needsResend EXCEPT ![c] = next[3]]
+       /\ rpcPhase' = [rpcPhase EXCEPT ![c] = next[4]]
+       /\ retryArmed' = [retryArmed EXCEPT ![c] = next[5]]
+       /\ UNCHANGED <<
+            hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
+            dropsUsed, transientErrsUsed,
+            watchOnline, watchQ, chatOnline, convOpened, liveStateSeen, itemsSynced,
+            convStateTurn, convItemsTurn,
+            clientTurnEnd, clientSeenAt, rpcRespTE, rpcRespSA,
+            viewing, maxJustifiedItems, maxJustifiedState
+          >>
 
 \* ---------------------------------------------------------------------------
 \* 4. User UI Actions (Viewing Toggle & Manual MarkSeen)
@@ -485,17 +529,18 @@ ClientToggleViewing(c) ==
                IF nowView THEN
                    ApplyAutoMark(
                        c, clientTurnEnd[c], clientSeenAt[c],
-                       pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c],
+                       pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c], retryArmed[c],
                        watchOnline[c], ReadyForRead(c), convStateTurn[c]
                    )
                ELSE
-                   <<pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c]>>
+                   <<pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c], retryArmed[c]>>
        IN
        /\ viewing' = [viewing EXCEPT ![c] = nowView]
        /\ pendingRead' = [pendingRead EXCEPT ![c] = final[1]]
        /\ inFlight' = [inFlight EXCEPT ![c] = final[2]]
        /\ needsResend' = [needsResend EXCEPT ![c] = final[3]]
        /\ rpcPhase' = [rpcPhase EXCEPT ![c] = final[4]]
+       /\ retryArmed' = [retryArmed EXCEPT ![c] = final[5]]
        /\ maxJustifiedItems' = newJustItems
        /\ maxJustifiedState' = newJustState
        /\ UNCHANGED <<
@@ -511,12 +556,13 @@ ClientManualMarkSeen(c) ==
     /\ ClientIsUnread(c)
     /\ LET upTo == clientTurnEnd[c]
            newPend == Max2(pendingRead[c], upTo)
-           next == SendPendingFor(c, clientTurnEnd[c], clientSeenAt[c], newPend, inFlight[c], needsResend[c], rpcPhase[c])
+           next == SendPendingFor(c, clientTurnEnd[c], clientSeenAt[c], newPend, inFlight[c], needsResend[c], rpcPhase[c], retryArmed[c])
        IN
        /\ pendingRead' = [pendingRead EXCEPT ![c] = next[1]]
        /\ inFlight' = [inFlight EXCEPT ![c] = next[2]]
        /\ needsResend' = [needsResend EXCEPT ![c] = next[3]]
        /\ rpcPhase' = [rpcPhase EXCEPT ![c] = next[4]]
+       /\ retryArmed' = [retryArmed EXCEPT ![c] = next[5]]
        /\ maxJustifiedItems' = Max2(maxJustifiedItems, upTo)
        /\ maxJustifiedState' = Max2(maxJustifiedState, upTo)
        /\ UNCHANGED <<
@@ -542,7 +588,7 @@ ClientDisconnectWatch(c) ==
         hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
         transientErrsUsed,
         chatOnline, convOpened, liveStateSeen, itemsSynced, convStateTurn, convItemsTurn,
-        clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend,
+        clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend, retryArmed,
         rpcPhase, rpcRespTE, rpcRespSA,
         viewing, maxJustifiedItems, maxJustifiedState
        >>
@@ -551,7 +597,7 @@ ClientDisconnectWatch(c) ==
 \* and greeted() calls flushPendingReads (hub/hostname.go:9).
 ClientReconnectWatch(c) ==
     /\ ~watchOnline[c]
-    /\ LET flushed == SendPendingFor(c, clientTurnEnd[c], clientSeenAt[c], pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c])
+    /\ LET flushed == SendPendingFor(c, clientTurnEnd[c], clientSeenAt[c], pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c], FALSE)
        IN
        /\ watchOnline' = [watchOnline EXCEPT ![c] = TRUE]
        /\ watchQ' = [watchQ EXCEPT ![c] = <<[full |-> TRUE, te |-> hostTurnEnd, sa |-> hostSeenAt]>>]
@@ -559,6 +605,7 @@ ClientReconnectWatch(c) ==
        /\ inFlight' = [inFlight EXCEPT ![c] = flushed[2]]
        /\ needsResend' = [needsResend EXCEPT ![c] = flushed[3]]
        /\ rpcPhase' = [rpcPhase EXCEPT ![c] = flushed[4]]
+       /\ retryArmed' = [retryArmed EXCEPT ![c] = flushed[5]]
        /\ UNCHANGED <<
             hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
             dropsUsed, transientErrsUsed,
@@ -584,26 +631,27 @@ ClientDisconnectChat(c) ==
         hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
         transientErrsUsed,
         watchOnline, watchQ,
-        clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend,
+        clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend, retryArmed,
         rpcRespTE, rpcRespSA,
         viewing, maxJustifiedItems, maxJustifiedState
        >>
 
 \* chatConn reconnects: hub/chat.go:runConnected calls flushPendingReads(c.id).
-\* conv.open re-sync proceeds asynchronously via ClientRecvConvState / ClientRecvConvItems / ClientMarkOpened.
+\* conv.open re-sync proceeds asynchronously via ClientRecvConvItems / ClientRecvConvState / ClientMarkOpened.
 ClientReconnectChat(c) ==
     /\ ~chatOnline[c]
     /\ LET flushed ==
-               IF pendingRead[c] <= 0 THEN <<pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c]>>
-               ELSE IF clientTurnEnd[c] > 0 /\ clientSeenAt[c] >= pendingRead[c] THEN <<0, inFlight[c], needsResend[c], rpcPhase[c]>>
-               ELSE IF inFlight[c] > 0 THEN <<pendingRead[c], inFlight[c], TRUE, rpcPhase[c]>>
-               ELSE <<pendingRead[c], pendingRead[c], needsResend[c], "sent">>
+               IF pendingRead[c] <= 0 THEN <<pendingRead[c], inFlight[c], needsResend[c], rpcPhase[c], FALSE>>
+               ELSE IF clientTurnEnd[c] > 0 /\ clientSeenAt[c] >= pendingRead[c] THEN <<0, inFlight[c], needsResend[c], rpcPhase[c], FALSE>>
+               ELSE IF inFlight[c] > 0 THEN <<pendingRead[c], inFlight[c], TRUE, rpcPhase[c], FALSE>>
+               ELSE <<pendingRead[c], pendingRead[c], needsResend[c], "sent", FALSE>>
        IN
        /\ chatOnline' = [chatOnline EXCEPT ![c] = TRUE]
        /\ pendingRead' = [pendingRead EXCEPT ![c] = flushed[1]]
        /\ inFlight' = [inFlight EXCEPT ![c] = flushed[2]]
        /\ needsResend' = [needsResend EXCEPT ![c] = flushed[3]]
        /\ rpcPhase' = [rpcPhase EXCEPT ![c] = flushed[4]]
+       /\ retryArmed' = [retryArmed EXCEPT ![c] = flushed[5]]
        /\ UNCHANGED <<
             hostTurnEnd, hostSeenAt, convHostTurnEnd, turnsFinished,
             dropsUsed, transientErrsUsed,
@@ -625,7 +673,7 @@ ClientTransientRpcFail(c) ==
         dropsUsed,
         watchOnline, watchQ, chatOnline, convOpened, liveStateSeen, itemsSynced,
         convStateTurn, convItemsTurn,
-        clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend,
+        clientTurnEnd, clientSeenAt, pendingRead, inFlight, needsResend, retryArmed,
         rpcRespTE, rpcRespSA,
         viewing, maxJustifiedItems, maxJustifiedState
        >>
@@ -640,6 +688,7 @@ QuiescentDone ==
         /\ watchQ[c] = <<>>
         /\ rpcPhase[c] = "idle"
         /\ inFlight[c] = 0
+        /\ ~retryArmed[c]
     /\ UNCHANGED vars
 
 Next ==
@@ -648,10 +697,11 @@ Next ==
     \/ \E c \in Clients :
         \/ HostApplyMarkRead(c)
         \/ ClientRecvWatch(c)
-        \/ ClientRecvConvState(c)
         \/ ClientRecvConvItems(c)
+        \/ ClientRecvConvState(c)
         \/ ClientMarkOpened(c)
         \/ ClientFinishMarkRead(c)
+        \/ ClientRetryPendingRead(c)
         \/ ClientToggleViewing(c)
         \/ ClientManualMarkSeen(c)
         \/ ClientDisconnectWatch(c)
@@ -661,12 +711,13 @@ Next ==
         \/ ClientTransientRpcFail(c)
     \/ QuiescentDone
 
-\* Fairness for liveness: network links eventually recover and in-flight/queued messages eventually deliver.
+\* Fairness for liveness: network links eventually recover and in-flight/queued messages & retry timers eventually deliver.
 Fairness ==
     \A c \in Clients :
         /\ WF_vars(HostApplyMarkRead(c))
         /\ WF_vars(ClientRecvWatch(c))
         /\ WF_vars(ClientFinishMarkRead(c))
+        /\ WF_vars(ClientRetryPendingRead(c))
         /\ WF_vars(ClientReconnectWatch(c))
         /\ WF_vars(ClientReconnectChat(c))
 
@@ -695,6 +746,7 @@ TypeOK ==
     /\ pendingRead \in [Clients -> WM]
     /\ inFlight \in [Clients -> WM]
     /\ needsResend \in [Clients -> BOOLEAN]
+    /\ retryArmed \in [Clients -> BOOLEAN]
     /\ rpcPhase \in [Clients -> {"idle", "sent", "applied_ok", "failed"}]
     /\ viewing \in [Clients -> BOOLEAN]
     /\ maxJustifiedItems \in WM

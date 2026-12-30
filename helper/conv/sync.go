@@ -199,12 +199,13 @@ func (c *Conversation) applySyncStateFields(
 	}
 	unchanged := msg == nil
 	var state map[string]json.RawMessage
+	prevLast := cur.lastState
 	if initialFull {
 		state = maps.Clone(nowState)
 		state["full"] = raw(true)
+		prevLast = nil
 	} else {
 		state = stateDeltaFrom(cur.lastState, nowState)
-		cur.lastState = nowState
 	}
 	if unchanged {
 		if state == nil {
@@ -215,11 +216,26 @@ func (c *Conversation) applySyncStateFields(
 		state["items_digest"] = raw(digest)
 		state["items_prev_digest"] = raw(prevDigest)
 	}
+	// 需要补发 conv.items 时，把正数 turn_end 留到 conv.items 之后发送，确保客户端收到正文后再观测到新水位。
+	var deferredTurnEnd json.RawMessage
+	if !unchanged && c.turnEnd > 0 {
+		if rawTE, ok := state["turn_end"]; ok {
+			deferredTurnEnd = rawTE
+			delete(state, "turn_end")
+		}
+	}
 	if len(state) > 0 {
+		cur.lastState = stateWithoutDeferredTurnEnd(prevLast, nowState, deferredTurnEnd != nil)
 		c.sendStateToClient(client, name, state, opts)
 	}
 	if !unchanged {
 		c.send(client, msg)
+	}
+	if deferredTurnEnd != nil {
+		cur.lastState = nowState
+		c.sendStateToClient(client, name, map[string]json.RawMessage{"turn_end": deferredTurnEnd}, opts)
+	} else if !initialFull {
+		cur.lastState = nowState
 	}
 	cur.published.update(c.r.Items, 0, 0)
 	cur.needFullItems = false

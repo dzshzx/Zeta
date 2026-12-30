@@ -127,6 +127,9 @@ type Hub struct {
 	pendingRead          map[string]int64
 	readInFlight         map[string]int64
 	readNeedsResend      map[string]bool
+	readRetryAttempt     map[string]int
+	readRetryMu          sync.Mutex
+	readRetryTimers      map[string]*time.Timer
 	lastAlertedTurnEnd   map[string]int64
 	localFinishedTurnEnd map[string]int64
 	windowFocused        bool
@@ -203,6 +206,8 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		pendingRead:          map[string]int64{},
 		readInFlight:         map[string]int64{},
 		readNeedsResend:      map[string]bool{},
+		readRetryAttempt:     map[string]int{},
+		readRetryTimers:      map[string]*time.Timer{},
 		lastAlertedTurnEnd:   map[string]int64{},
 		localFinishedTurnEnd: map[string]int64{},
 		windowFocused:        true,
@@ -315,6 +320,7 @@ func (h *Hub) Close() {
 	h.closed = true
 	h.started = false
 	h.stopAwayParkTimer()
+	h.stopAllReadRetryTimers()
 	if h.search.cancel != nil {
 		h.search.cancel()
 		h.search.cancel = nil

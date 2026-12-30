@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -102,10 +103,15 @@ func (h *Hub) snapshotUnread(backend string) map[string]bool {
 func (h *Hub) readStateReceived(backend string, u hostlink.ReadStateUpdate) {
 	priorUnread := h.snapshotUnread(backend)
 	if u.Full {
+		prev := h.readState[backend]
 		next := make(map[string]hostlink.ReadStateEntry, len(u.Entries))
 		for sid, e := range u.Entries {
 			if sid == "" || e.Empty() {
 				continue
+			}
+			// 重连全量快照可能晚于 chatConn 的 finishMarkRead 到达；对仍存在的会话做单调格合并，避免已确认的 SeenAt/TurnEnd 短暂回退。
+			if old, ok := prev[sid]; ok {
+				e = mergeReadStateEntry(old, e)
 			}
 			next[sid] = e
 		}
@@ -119,8 +125,10 @@ func (h *Hub) readStateReceived(backend string, u hostlink.ReadStateUpdate) {
 			entry, exists := next[sid]
 			if !exists || entry.TurnEnd == 0 || entry.SeenAt >= pending {
 				delete(h.pendingRead, key)
+				h.clearReadRetry(key)
 				continue
 			}
+			h.clearReadRetry(key)
 			h.sendPendingRead(backend, sid)
 		}
 		for key := range h.lastAlertedTurnEnd {
@@ -161,6 +169,7 @@ func (h *Hub) readStateReceived(backend string, u hostlink.ReadStateUpdate) {
 			key := Key(hostlink.Session{Backend: backend, ID: sid})
 			delete(bySession, sid)
 			delete(h.pendingRead, key)
+			h.clearReadRetry(key)
 			delete(h.lastAlertedTurnEnd, key)
 			if priorUnread[sid] {
 				h.emitSessionRead(backend, sid)
@@ -185,6 +194,7 @@ func (h *Hub) readStateReceived(backend string, u hostlink.ReadStateUpdate) {
 			bySession[sid] = merged
 			if pending := h.pendingRead[key]; pending > 0 && (merged.TurnEnd == 0 || merged.SeenAt >= pending) {
 				delete(h.pendingRead, key)
+				h.clearReadRetry(key)
 			}
 			_, nowUnread := h.unreadEntry(backend, sid)
 			if priorUnread[sid] && !nowUnread {
@@ -317,9 +327,72 @@ func (h *Hub) flushPendingReads(backend string) {
 	prefix := backend + "/"
 	for key := range h.pendingRead {
 		if sid, ok := strings.CutPrefix(key, prefix); ok {
+			h.clearReadRetry(key)
 			h.sendPendingRead(backend, sid)
 		}
 	}
+}
+
+func (h *Hub) stopReadRetryTimer(key string) {
+	h.readRetryMu.Lock()
+	timer := h.readRetryTimers[key]
+	delete(h.readRetryTimers, key)
+	h.readRetryMu.Unlock()
+	if timer != nil {
+		timer.Stop()
+	}
+}
+
+func (h *Hub) clearReadRetry(key string) {
+	h.stopReadRetryTimer(key)
+	delete(h.readRetryAttempt, key)
+}
+
+func (h *Hub) stopAllReadRetryTimers() {
+	h.readRetryMu.Lock()
+	timers := make([]*time.Timer, 0, len(h.readRetryTimers))
+	for key, timer := range h.readRetryTimers {
+		delete(h.readRetryTimers, key)
+		if timer != nil {
+			timers = append(timers, timer)
+		}
+	}
+	h.readRetryMu.Unlock()
+	for _, timer := range timers {
+		timer.Stop()
+	}
+}
+
+func (h *Hub) scheduleReadRetry(backend, sid, key string) {
+	if h.closed || h.Off(backend) || h.pendingRead[key] <= 0 {
+		return
+	}
+	attempt := h.readRetryAttempt[key] + 1
+	h.readRetryAttempt[key] = attempt
+	delay := h.retryDelay(attempt)
+
+	h.readRetryMu.Lock()
+	if old := h.readRetryTimers[key]; old != nil {
+		old.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(delay, func() {
+		h.readRetryMu.Lock()
+		if h.readRetryTimers[key] != timer {
+			h.readRetryMu.Unlock()
+			return
+		}
+		delete(h.readRetryTimers, key)
+		h.readRetryMu.Unlock()
+		h.post(func() {
+			if h.closed {
+				return
+			}
+			h.sendPendingRead(backend, sid)
+		})
+	})
+	h.readRetryTimers[key] = timer
+	h.readRetryMu.Unlock()
 }
 
 func (h *Hub) sendPendingRead(backend, sid string) {
@@ -333,6 +406,7 @@ func (h *Hub) sendPendingRead(backend, sid string) {
 	}
 	if cur, ok := h.readState[backend][sid]; ok && cur.TurnEnd > 0 && cur.SeenAt >= want {
 		delete(h.pendingRead, key)
+		h.clearReadRetry(key)
 		return
 	}
 	if _, busy := h.readInFlight[key]; busy {
@@ -343,6 +417,7 @@ func (h *Hub) sendPendingRead(backend, sid string) {
 	if r == nil {
 		return
 	}
+	h.stopReadRetryTimer(key)
 	h.readInFlight[key] = want
 	h.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
@@ -363,10 +438,14 @@ func (h *Hub) finishMarkRead(backend, sid, key string, want int64, resp sessionp
 	}
 	if err != nil {
 		if resend {
+			h.clearReadRetry(key)
 			h.sendPendingRead(backend, sid)
+		} else {
+			h.scheduleReadRetry(backend, sid, key)
 		}
 		return
 	}
+	h.clearReadRetry(key)
 	watched := h.watches[backend] != nil
 	bySession := h.readState[backend]
 	cur, exists := bySession[sid]
@@ -423,6 +502,25 @@ func (h *Hub) clearHostReadState(id string) {
 		if strings.HasPrefix(key, prefix) {
 			delete(h.readNeedsResend, key)
 		}
+	}
+	for key := range h.readRetryAttempt {
+		if strings.HasPrefix(key, prefix) {
+			delete(h.readRetryAttempt, key)
+		}
+	}
+	h.readRetryMu.Lock()
+	var timers []*time.Timer
+	for key, timer := range h.readRetryTimers {
+		if strings.HasPrefix(key, prefix) {
+			delete(h.readRetryTimers, key)
+			if timer != nil {
+				timers = append(timers, timer)
+			}
+		}
+	}
+	h.readRetryMu.Unlock()
+	for _, timer := range timers {
+		timer.Stop()
 	}
 	for key := range h.lastAlertedTurnEnd {
 		if strings.HasPrefix(key, prefix) {

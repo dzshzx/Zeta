@@ -27,11 +27,15 @@ function anyBrokenItems(v) {
 function anyStrandedAfterErr(v) {
   if (v.transientErrsUsed <= 0) return false;
   for (const c of clientIds(v)) {
-    if (v.pendingRead[c] > 0 && v.inFlight[c] === 0 && v.chatOnline[c]) {
+    if (v.pendingRead[c] > 0 && v.inFlight[c] === 0 && v.chatOnline[c] && !v.retryArmed[c]) {
       return true;
     }
   }
   return false;
+}
+
+function anyRetryArmed(v) {
+  return clientIds(v).some((c) => v.retryArmed[c]);
 }
 
 function anyOffline(v) {
@@ -78,11 +82,13 @@ export const state = (v) => {
     return "Read on host, syncing to devices";
   }
 
-  // Host still has unread turn.
   if (anyInFlight(v)) {
     return anyOffline(v)
       ? "Mark-read in flight (watch offline)"
       : "Mark-read sent, awaiting host";
+  }
+  if (anyRetryArmed(v)) {
+    return "Mark-read retry scheduled";
   }
   if (anyPending(v)) {
     return "Read queued locally, awaiting reconnect";
@@ -144,7 +150,10 @@ export const step = (action, from, to) => {
       if (anyBrokenItems(to) && !anyBrokenItems(from)) {
         return "state update triggers auto-read before items arrive";
       }
-      return "device receives turn metadata";
+      if (anyInFlight(to) && !anyInFlight(from)) {
+        return "turn watermark arrives after items and auto-marks read";
+      }
+      return "turn watermark arrives";
     case "ClientRecvConvItems":
       if (anyInFlight(to) && !anyInFlight(from)) {
         return "reply items arrive and auto-mark read";
@@ -156,7 +165,12 @@ export const step = (action, from, to) => {
       if (anyStrandedAfterErr(to)) {
         return "failed RPC clears in-flight without retry";
       }
+      if (anyRetryArmed(to) && !anyRetryArmed(from)) {
+        return "failed RPC schedules backoff retry";
+      }
       return "device receives mark-read confirmation";
+    case "ClientRetryPendingRead":
+      return "retry timer resends pending read";
     case "ClientToggleViewing": {
       if (anyInFlight(to) && !anyInFlight(from)) {
         return "user views bottom and auto-marks read";

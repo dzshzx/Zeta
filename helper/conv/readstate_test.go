@@ -183,6 +183,79 @@ func TestConvReadStateStoppedDoesNotAdvanceTurnEnd(t *testing.T) {
 	}
 }
 
+func TestConvReadStateTurnEndDeferredAfterItems(t *testing.T) {
+	const sid = "44444444-4444-4444-8444-444444444444"
+	h := newHarness(t)
+	var nowMs atomic.Int64
+	nowMs.Store(1000)
+	h.m.deps.Now = func() time.Time { return time.UnixMilli(nowMs.Load()) }
+
+	stored := map[string]sessionproto.ReadStateEntry{}
+	h.m.deps.ReadState = ReadStateHooks{
+		Get: func(session string) sessionproto.ReadStateEntry { return stored[session] },
+		RecordTurnFinish: func(session string, now int64, outcome, preview string) (sessionproto.ReadStateEntry, bool) {
+			prev := stored[session]
+			next := sessionproto.ReadStateEntry{
+				TurnEnd:     max(now, prev.TurnEnd+1, prev.SeenAt+1),
+				TurnOutcome: outcome,
+				TurnPreview: preview,
+				SeenAt:      prev.SeenAt,
+			}
+			stored[session] = next
+			return next, true
+		},
+	}
+
+	h.call(1, "conv.open", map[string]any{"conv": "c", "session": sid, "cwd": "/w"})
+	c := h.conv(1, "c")
+	h.settle(c)
+	h.call(1, "conv.send", map[string]any{"conv": "c", "text": "hi"})
+	h.settle(c)
+	l := h.link(0)
+	u := l.lines("user")[0]["uuid"].(string)
+
+	// 1) 回合完成伴随新回复正文时，conv.items 必须严格早于携带新 turn_end=1000 的 conv.state 下发。
+	startIdx := len(h.client(1).msgs)
+	lines := append([]string{lifecycle(u, "started"), initLine(sid)}, answerLines("m1", "final answer text")...)
+	lines = append(lines, resultFor(u), lifecycle(u, "completed"))
+	h.feed(c, l, lines...)
+
+	msgs := h.client(1).msgs[startIdx:]
+	itemsIdx, turnEndStateIdx := -1, -1
+	for i, m := range msgs {
+		typ, _ := m["type"].(string)
+		te, _ := m["turn_end"].(float64)
+		if typ == "conv.items" && itemsIdx < 0 {
+			itemsIdx = i
+		}
+		if typ == "conv.state" && te == 1000 && turnEndStateIdx < 0 {
+			turnEndStateIdx = i
+		}
+	}
+	if itemsIdx < 0 || turnEndStateIdx < 0 || itemsIdx >= turnEndStateIdx {
+		t.Fatalf("live turn 必须先发 conv.items 再发 turn_end=1000 的 conv.state: itemsIdx=%d turnEndStateIdx=%d", itemsIdx, turnEndStateIdx)
+	}
+
+	// 2) 新客户端打开已有回复与水位的会话时，全量 conv.items 同样必须早于携带 turn_end=1000 的 conv.state。
+	h.call(2, "conv.open", map[string]any{"conv": "c2", "session": sid, "cwd": "/w"})
+	h.settle(c)
+	msgs2 := h.client(2).msgs
+	itemsIdx2, turnEndStateIdx2 := -1, -1
+	for i, m := range msgs2 {
+		typ, _ := m["type"].(string)
+		te, _ := m["turn_end"].(float64)
+		if typ == "conv.items" && itemsIdx2 < 0 {
+			itemsIdx2 = i
+		}
+		if typ == "conv.state" && te == 1000 && turnEndStateIdx2 < 0 {
+			turnEndStateIdx2 = i
+		}
+	}
+	if itemsIdx2 < 0 || turnEndStateIdx2 < 0 || itemsIdx2 >= turnEndStateIdx2 {
+		t.Fatalf("initial open 必须先发 conv.items 再发 turn_end=1000 的 conv.state: itemsIdx=%d turnEndStateIdx=%d", itemsIdx2, turnEndStateIdx2)
+	}
+}
+
 func mustBusLine(hdr bridgeproto.Header, body bridgeproto.Body) string {
 	b, err := bridgeproto.EncodeFrame(hdr, body)
 	if err != nil {

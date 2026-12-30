@@ -674,8 +674,17 @@ func (c *Conversation) pushClientDelta(
 	if cur.pendingSync != nil {
 		if c.loadingHistory {
 			if delta := stateDeltaFrom(cur.lastState, nowState); len(delta) > 0 {
-				cur.lastState = nowState
-				c.sendStateToClient(client, name, delta, opts)
+				var deferredTurnEnd json.RawMessage
+				if c.turnEnd > 0 {
+					if rawTE, ok := delta["turn_end"]; ok {
+						deferredTurnEnd = rawTE
+						delete(delta, "turn_end")
+					}
+				}
+				if len(delta) > 0 {
+					cur.lastState = stateWithoutDeferredTurnEnd(cur.lastState, nowState, deferredTurnEnd != nil)
+					c.sendStateToClient(client, name, delta, opts)
+				}
 			}
 			cur.dirty = false
 			return
@@ -697,8 +706,17 @@ func (c *Conversation) pushClientDelta(
 		delta["items_digest"] = raw(digest)
 		delta["items_prev_digest"] = raw(prevDigest)
 	}
+	// 本次推送含 conv.items 时，把正数 turn_end 延后到 conv.items 之后下发，防止客户端尚未收到回复正文就提前自动标已读。
+	hasItems := cur.needFullItems || itemDelta != nil
+	var deferredTurnEnd json.RawMessage
+	if hasItems && c.turnEnd > 0 {
+		if rawTE, ok := delta["turn_end"]; ok {
+			deferredTurnEnd = rawTE
+			delete(delta, "turn_end")
+		}
+	}
 	if len(delta) > 0 {
-		cur.lastState = nowState
+		cur.lastState = stateWithoutDeferredTurnEnd(cur.lastState, nowState, deferredTurnEnd != nil)
 		c.sendStateToClient(client, name, delta, opts)
 	}
 	if cur.needFullItems {
@@ -730,6 +748,10 @@ func (c *Conversation) pushClientDelta(
 			return
 		}
 		c.send(client, d)
+	}
+	if deferredTurnEnd != nil {
+		cur.lastState = nowState
+		c.sendStateToClient(client, name, map[string]json.RawMessage{"turn_end": deferredTurnEnd}, opts)
 	}
 	c.finishClientPush(cur, opts, now)
 }
@@ -763,6 +785,10 @@ func (c *Conversation) initClientSnapshot(
 		cur.dirty = opts.Silent
 		state := maps.Clone(nowState)
 		state["full"] = raw(true)
+		if c.turnEnd > 0 {
+			delete(state, "turn_end")
+			cur.lastState = stateWithoutDeferredTurnEnd(nil, nowState, true)
+		}
 		c.sendStateToClient(client, name, state, opts)
 		cur.needFullItems = true
 		cur.pendingSync = cloneSyncHint(hint)
@@ -771,6 +797,19 @@ func (c *Conversation) initClientSnapshot(
 	}
 	c.cursors[client] = cur
 	c.applySyncStateFields(client, name, opts, cur, nowState, hint, true, now)
+}
+
+func stateWithoutDeferredTurnEnd(prev, now map[string]json.RawMessage, deferred bool) map[string]json.RawMessage {
+	if !deferred {
+		return now
+	}
+	cp := maps.Clone(now)
+	if prevTE, ok := prev["turn_end"]; ok {
+		cp["turn_end"] = prevTE
+	} else {
+		delete(cp, "turn_end")
+	}
+	return cp
 }
 
 func (c *Conversation) scheduleAwayFlushAfter(d time.Duration) {

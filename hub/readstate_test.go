@@ -1154,3 +1154,150 @@ func TestReadStateManualMarkSeenOverridesFocusAndScroll(t *testing.T) {
 		t.Fatalf("expected AlertRead, got %+v", alerts)
 	}
 }
+
+func TestReadStateFullSnapshotPreservesHigherConfirmedSeenAt(t *testing.T) {
+	d := hubtest.NewDevices()
+	rpcStarted := make(chan struct{})
+	rpcGate := make(chan struct{})
+	var markCalls int
+	var mu sync.Mutex
+	d.Handle("readstate.mark_read", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		mu.Lock()
+		markCalls++
+		n := markCalls
+		mu.Unlock()
+		if n == 1 {
+			close(rpcStarted)
+			<-rpcGate
+		}
+		return hubtest.JSON(sessionproto.ReadStateEntry{
+			TurnEnd:     100,
+			SeenAt:      100,
+			TurnOutcome: chat.OutcomeDone,
+		})
+	})
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+
+	ah := newAsyncHub(t, testPorts(d))
+	var hostID string
+	ah.do(func() {
+		x, err := ah.hub.AddHost("a", "", d.Found("a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hostID = x.ID
+		ah.hub.Start()
+		d.PushReadState(hostID, hostlink.ReadStateUpdate{
+			Full: true,
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 100, SeenAt: 0, TurnOutcome: chat.OutcomeDone, TurnPreview: "一"},
+			},
+		})
+	})
+	ah.waitFor(t, 3*time.Second, "T1 received", func() bool {
+		return ah.hub.readState[hostID]["s1"].TurnEnd == 100
+	})
+	ah.do(func() {
+		ah.hub.MarkSeen(hostlink.Session{Backend: hostID, ID: "s1"})
+	})
+	<-rpcStarted
+	close(rpcGate)
+	ah.waitFor(t, 3*time.Second, "finishMarkRead confirmed SeenAt=100", func() bool {
+		return ah.hub.readState[hostID]["s1"].SeenAt == 100 &&
+			ah.hub.pendingRead[Key(hostlink.Session{Backend: hostID, ID: "s1"})] == 0
+	})
+
+	// 重连全量快照携带较早的 SeenAt=0 晚到时，不得把已确认的 SeenAt=100 回退为 0。
+	var gotSeen int64
+	var gotRead bool
+	var gotAct Activity
+	ah.do(func() {
+		ah.hub.readStateReceived(hostID, hostlink.ReadStateUpdate{
+			Full: true,
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 100, SeenAt: 0, TurnOutcome: chat.OutcomeDone, TurnPreview: "一"},
+			},
+		})
+		gotSeen = ah.hub.readState[hostID]["s1"].SeenAt
+		gotRead = ah.hub.IsTurnRead(hostID, "s1", 100)
+		gotAct = ah.hub.Status(hostlink.Session{Backend: hostID, ID: "s1"}, Local{}).Activity
+	})
+	if gotSeen != 100 || !gotRead || gotAct != Quiet {
+		t.Fatalf("stale full snapshot regressed confirmed read state: seen=%d isRead=%v activity=%q", gotSeen, gotRead, gotAct)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if markCalls != 1 {
+		t.Fatalf("stale full snapshot must not trigger duplicate mark_read RPC, got %d calls", markCalls)
+	}
+}
+
+func TestReadStateTransientRpcErrorRetriesWithBackoff(t *testing.T) {
+	d := hubtest.NewDevices()
+	var mu sync.Mutex
+	var calls int
+	d.Handle("readstate.mark_read", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n <= 2 {
+			return nil, errors.New("transient filelock timeout")
+		}
+		upTo := int64(c.Uint64("up_to"))
+		cur := d.ReadState(l.Host)[c.Str("session")]
+		cur.SeenAt = min(upTo, cur.TurnEnd)
+		cur.TurnPreview = ""
+		d.PushReadState(l.Host, hostlink.ReadStateUpdate{
+			Entries: map[string]hostlink.ReadStateEntry{c.Str("session"): cur},
+		})
+		return hubtest.JSON(cur)
+	})
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+
+	ah := newAsyncHub(t, testPorts(d))
+	var hostID string
+	ah.do(func() {
+		ah.hub.reconnectRetry = func(attempt int) time.Duration { return 5 * time.Millisecond }
+		x, err := ah.hub.AddHost("a", "", d.Found("a"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		hostID = x.ID
+		ah.hub.Start()
+		_ = ah.hub.Remote(hostID)
+		d.PushReadState(hostID, hostlink.ReadStateUpdate{
+			Full: true,
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 100, SeenAt: 0, TurnOutcome: chat.OutcomeDone, TurnPreview: "retry"},
+			},
+		})
+	})
+	ah.waitFor(t, 3*time.Second, "chatConn connected & T1 received", func() bool {
+		c := ah.hub.conns[hostID]
+		return c != nil && c.ever && ah.hub.readState[hostID]["s1"].TurnEnd == 100
+	})
+	time.Sleep(20 * time.Millisecond)
+
+	// 不断线场景下，前两次瞬时失败后应按退避定时器自动重发，第三次成功并清空 pendingRead 与重试状态。
+	ah.do(func() {
+		ah.hub.MarkSeen(hostlink.Session{Backend: hostID, ID: "s1"})
+	})
+	ah.waitFor(t, 3*time.Second, "transient RPC retried and converged", func() bool {
+		key := Key(hostlink.Session{Backend: hostID, ID: "s1"})
+		ah.hub.readRetryMu.Lock()
+		hasTimer := ah.hub.readRetryTimers[key] != nil
+		ah.hub.readRetryMu.Unlock()
+		return d.ReadState(hostID)["s1"].SeenAt == 100 &&
+			ah.hub.readState[hostID]["s1"].SeenAt == 100 &&
+			len(ah.hub.pendingRead) == 0 &&
+			len(ah.hub.readInFlight) == 0 &&
+			len(ah.hub.readRetryAttempt) == 0 &&
+			!hasTimer
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 3 {
+		t.Fatalf("expected 3 mark_read calls (2 transient failures + 1 success), got %d", calls)
+	}
+}
