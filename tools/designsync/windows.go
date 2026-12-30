@@ -116,15 +116,15 @@ func evalGoColorRGBA(e ast.Expr) (rgbaColor, error) {
 		switch fn.Sel.Name {
 		case "Hex":
 			if len(call.Args) != 1 {
-				return rgbaColor{}, fmt.Errorf("Hex 需要 1 个参数")
+				return rgbaColor{}, fmt.Errorf("style.Hex 需要 1 个参数")
 			}
 			raw := basicStr(call.Args[0])
 			if raw == "" {
-				return rgbaColor{}, fmt.Errorf("Hex 参数必须为字符串字面量")
+				return rgbaColor{}, fmt.Errorf("style.Hex 参数必须为字符串字面量")
 			}
 			s, err := strconv.Unquote(raw)
 			if err != nil {
-				return rgbaColor{}, fmt.Errorf("Hex 字符串解析失败: %w", err)
+				return rgbaColor{}, fmt.Errorf("style.Hex 字符串解析失败: %w", err)
 			}
 			return parseCSSHex(s)
 		case "RGB":
@@ -158,7 +158,7 @@ func evalGoColorRGBA(e ast.Expr) (rgbaColor, error) {
 			return rgbaColor{r: r, g: g, b: b, a: a}, nil
 		case "Alpha":
 			if len(call.Args) != 1 {
-				return rgbaColor{}, fmt.Errorf("Alpha 需要 1 个参数")
+				return rgbaColor{}, fmt.Errorf("style.Alpha 需要 1 个参数")
 			}
 			base, err := evalGoColorRGBA(fn.X)
 			if err != nil {
@@ -166,7 +166,7 @@ func evalGoColorRGBA(e ast.Expr) (rgbaColor, error) {
 			}
 			a, ok := parseFloat(call.Args[0])
 			if !ok || a < 0 || a > 1 {
-				return rgbaColor{}, fmt.Errorf("Alpha 参数无效或越界")
+				return rgbaColor{}, fmt.Errorf("style.Alpha 参数无效或越界")
 			}
 			base.a *= a
 			return base, nil

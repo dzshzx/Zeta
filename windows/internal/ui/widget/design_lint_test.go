@@ -148,7 +148,7 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 	}
 
 	var seenStyle map[*ast.CallExpr]bool
-	var nestedBlockVars map[*ast.Object]bool
+	var nestedBlockVars map[string]bool
 	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 		if !inWidget && uiPkg != "" {
 			// 只检查 mygo/ui 的构造器与样式类型，不依赖其他对象的方法名。
@@ -160,6 +160,9 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 			}
 		}
 		switch node := n.(type) {
+		case *ast.FuncDecl:
+			nestedBlockVars = nil
+			return true
 		case *ast.CompositeLit:
 			checkWeightCompositeLit(node, add)
 			checkNestedBlockSurface(node, stylePkg, add)
@@ -167,14 +170,14 @@ func lintFile(fset *token.FileSet, file *ast.File, rel string) []string {
 		case *ast.AssignStmt:
 			if len(node.Lhs) == len(node.Rhs) {
 				for i, lhs := range node.Lhs {
-					if id, ok := lhs.(*ast.Ident); ok && id.Obj != nil {
+					if id, ok := lhs.(*ast.Ident); ok && id.Name != "_" {
 						if isNestedBlockSurfaceCall(node.Rhs[i]) {
 							if nestedBlockVars == nil {
-								nestedBlockVars = make(map[*ast.Object]bool)
+								nestedBlockVars = make(map[string]bool)
 							}
-							nestedBlockVars[id.Obj] = true
+							nestedBlockVars[id.Name] = true
 						} else if nestedBlockVars != nil {
-							delete(nestedBlockVars, id.Obj)
+							delete(nestedBlockVars, id.Name)
 						}
 					}
 					sel, ok := lhs.(*ast.SelectorExpr)
@@ -724,17 +727,17 @@ func isNestedBlockSurfaceCall(expr ast.Expr) bool {
 	return ok && exprIdentName(call.Fun) == "NestedBlockSurface"
 }
 
-func isNestedBlockSurfaceReceiver(expr ast.Expr, nestedVars map[*ast.Object]bool) bool {
+func isNestedBlockSurfaceReceiver(expr ast.Expr, nestedVars map[string]bool) bool {
 	if isNestedBlockSurfaceCall(expr) {
 		return true
 	}
 	id, ok := expr.(*ast.Ident)
-	return ok && id.Obj != nil && nestedVars[id.Obj]
+	return ok && nestedVars[id.Name]
 }
 
 // checkNestedBlockStyle 从链尾 .Style(...) 或 style.Of(...) 一次走完整条调用链并标记已扫节点，
 // 封堵同包 Background(k.nestedBlock) 配非底边边框与 NestedBlockSurface 链式追加非零边框。
-func checkNestedBlockStyle(call *ast.CallExpr, stylePkg string, nestedVars map[*ast.Object]bool, seen map[*ast.CallExpr]bool, add func(token.Pos, string)) {
+func checkNestedBlockStyle(call *ast.CallExpr, stylePkg string, nestedVars map[string]bool, seen map[*ast.CallExpr]bool, add func(token.Pos, string)) {
 	hasNestedBG, hasNestedSurface := false, false
 	var badBorderPos, nonZeroBorderPos token.Pos
 	for cur := call; cur != nil; {

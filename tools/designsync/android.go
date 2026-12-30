@@ -1037,11 +1037,11 @@ func parseKtArgbHex(lit string) (string, error) {
 	}
 	h := lit[2:]
 	if len(h) != 8 {
-		return "", fmt.Errorf("Color 字面量必须为 8 位 ARGB 十六进制 (%q)", lit)
+		return "", fmt.Errorf("颜色字面量必须为 8 位 ARGB 十六进制 (%q)", lit)
 	}
 	for i := 0; i < len(h); i++ {
 		if !isHexByte(h[i]) {
-			return "", fmt.Errorf("Color 字面量含非法十六进制字符 (%q)", lit)
+			return "", fmt.Errorf("颜色字面量含非法十六进制字符 (%q)", lit)
 		}
 	}
 	return argbHexToCSS(lit), nil
