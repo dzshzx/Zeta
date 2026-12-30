@@ -26,15 +26,17 @@ fun run(vararg args: String): String? {
     }
 }
 
-// 合入前快速检查（-Pzeta.gate=fast）使用固定占位版本，避免每次新提交都让配置缓存、BuildConfig 与 Kotlin 全链失效；
-// 正常构建、装机、全量检查与发版均不传 fast，照常读取 tools/version.sh 与 tools/build-helper.sh。
-val zetaGate = providers.gradleProperty("zeta.gate").orNull
+// 需要固定占位版本以保留配置缓存、BuildConfig 与 Kotlin 全链时传入 -Pzeta.placeholderVersion=1（如合入前快速检查）；
+// 正常构建、装机、全量检查与发版均不传该参数，照常读取 tools/version.sh 与 tools/build-helper.sh。
+val zetaPlaceholderVersion = providers.gradleProperty("zeta.placeholderVersion").orNull
 
-require(zetaGate == null || zetaGate == "fast") { "zeta.gate 只认 fast（现在是 $zetaGate）" }
+require(zetaPlaceholderVersion == null || zetaPlaceholderVersion == "1") {
+    "zeta.placeholderVersion 只认 1（现在是 $zetaPlaceholderVersion）"
+}
 
-val fastGate by extra(zetaGate == "fast")
+val placeholderVersion by extra(zetaPlaceholderVersion == "1")
 val versionFields =
-    if (fastGate) {
+    if (placeholderVersion) {
         listOf("1", "0.0.0-fast")
     } else {
         run("bash", rootDir.resolve("tools/version.sh").path)?.split(" ")
@@ -48,7 +50,7 @@ val versionLabel by extra(versionFields[1])
 // 构建序号大的 serve 让旧核心交班（见 docs/core.md「托管进程与核心交班」）；手机版和桌面版从同一个提交编出来的相同。
 val helperBuild by
     extra(
-        if (fastGate) {
+        if (placeholderVersion) {
             "0"
         } else {
             run("bash", rootDir.resolve("tools/build-helper.sh").path, "--build-id") ?: "0"

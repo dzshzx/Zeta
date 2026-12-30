@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 统计各界面端、hub/ 与 client/ 里按工具名（Antigravity、Codex、历史 Claude）判断的代码行数，不含注释、测试与隔离迁移包。
+# 统计各界面端、hub/ 与 client/ 里按工具名（Antigravity、Codex）判断的代码行数，不含注释与测试。
 # 「工具知识只在核心」要把这些数降下去：新的判断放进核心下发，各端照着画。
 # 核心 helper/ 不统计：各工具自己的实现里照样按名字登记。
 # 用法：scripts/harness-count.sh [--check]
@@ -31,8 +31,8 @@ count() {
 
 counts() {
   local rev=${1:-} n
-  local kt_pat='Harnesses\.(AGY|CLAUDE|CODEX)|is(Agy|Claude|Codex)[[:alnum:]_]*|"(agy|claude|codex)"'
-  local go_pat='Harness(Agy|Claude|Codex)|is(Agy|Claude|Codex)[[:alnum:]_]*|"(agy|claude|codex)"'
+  local kt_pat='Harnesses\.(AGY|CODEX)|is(Agy|Codex)[[:alnum:]_]*|"(agy|codex)"'
+  local go_pat='Harness(Agy|Codex)|is(Agy|Codex)[[:alnum:]_]*|"(agy|codex)"'
 
   n=$(count "$rev" "$kt_pat" \
     'app/src/main/*.kt' 'app/src/shared/*.kt') || return 1
@@ -43,7 +43,7 @@ counts() {
   echo "windows $n"
 
   n=$(count "$rev" "$go_pat" \
-    'hub/*.go' ':!hub/*_test.go' ':!hub/hubtest/*' ':!hub/settings/legacy.go') || return 1
+    'hub/*.go' ':!hub/*_test.go' ':!hub/hubtest/*') || return 1
   echo "hub $n"
 
   n=$(count "$rev" "$go_pat" \

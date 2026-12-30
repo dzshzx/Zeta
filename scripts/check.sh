@@ -317,10 +317,12 @@ check_main_deps() {
   list="$dir/go-deps-allowlist.txt"
   want_deps=$(mktemp)
   got_deps=$(mktemp)
-  grep -E -v '^[[:space:]]*(#|$)' "$list" >"$want_deps" || [ $? -eq 1 ] || status=1
-  if [ "$status" -eq 0 ] && ! LC_ALL=C sort -u -c "$want_deps" 2>/dev/null; then
-    echo "check: $list 须按字典序排列且不重复" >&2
-    status=1
+  if [ -f "$list" ]; then
+    grep -E -v '^[[:space:]]*(#|$)' "$list" >"$want_deps" || [ $? -eq 1 ] || status=1
+    if [ "$status" -eq 0 ] && ! LC_ALL=C sort -u -c "$want_deps" 2>/dev/null; then
+      echo "check: $list 须按字典序排列且不重复" >&2
+      status=1
+    fi
   fi
   if [ "$status" -eq 0 ] && ! GOOS="$goos" GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps \
     -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}{{end}}' "./$dir/..." >"$got_deps"; then
@@ -329,8 +331,13 @@ check_main_deps() {
   if [ "$status" -eq 0 ]; then
     sed '/^$/d' "$got_deps" | LC_ALL=C sort -u >"$got_deps.sorted"
     if ! cmp -s "$want_deps" "$got_deps.sorted"; then
-      echo "check: 链接的第三方模块与 $list 不符（< 清单，> 实际）：" >&2
-      diff "$want_deps" "$got_deps.sorted" >&2 || true
+      if [ -f "$list" ]; then
+        echo "check: 链接的第三方模块与 $list 不符（< 清单，> 实际）：" >&2
+        diff "$want_deps" "$got_deps.sorted" >&2 || true
+      else
+        echo "check: $dir 未设 $list，不应链接第三方模块，实际链接：" >&2
+        cat "$got_deps.sorted" >&2
+      fi
       status=1
     fi
     rm -f "$got_deps.sorted"
@@ -433,7 +440,7 @@ elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   rm -f "$results"/TEST-*.xml
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest
 else
-  tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
+  tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.placeholderVersion=1
 fi
 if [[ -z $skip_gradle ]]; then
   awk -v dir="$results" '

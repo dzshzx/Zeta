@@ -16,7 +16,6 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-rm -rf "$root/hub/assets/gen/zeta-helper" "$root/hub/assets/gen/fonts"
 mkdir -p "$tmp/licenses"
 
 wait_all() {
