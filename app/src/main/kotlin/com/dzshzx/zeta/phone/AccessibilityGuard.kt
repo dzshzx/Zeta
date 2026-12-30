@@ -307,7 +307,11 @@ object AccessibilityGuard {
      * 用特权后端（Root 优先，无 Root 时走已授权 Shizuku）把 Zeta 的无障碍服务加进系统的启用列表（[append]），等它连上。
      * 若列表已包含本包服务但未实际连上（僵尸态），先摘除再追加以触发系统重新绑定。返回是否连上了。在后台线程调用。
      */
-    fun enable(context: Context, why: String = "要用手机工具"): Boolean =
+    fun enable(
+        context: Context,
+        why: String = "要用手机工具",
+        sleep: (Long) -> Unit = Thread::sleep,
+    ): Boolean =
         enableWith(
             why = why,
             isConnected = { connected },
@@ -315,7 +319,7 @@ object AccessibilityGuard {
             remove = { reason ->
                 remove(context, reason)
                 try {
-                    Thread.sleep(400)
+                    sleep(400)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }
@@ -328,25 +332,28 @@ object AccessibilityGuard {
                         ok = true
                         return@repeat
                     }
-                    Thread.sleep(200)
+                    sleep(200)
                 }
                 ok
             },
         )
 
-    /** [enable] 的纯逻辑编排（便于 JVM 单测验证僵尸重绑分支）。 */
     internal fun enableWith(
         why: String,
         isConnected: () -> Boolean,
         isListed: () -> Boolean,
         remove: (reason: String) -> Unit,
-        append: (reason: String) -> Unit,
+        append: (reason: String) -> AppendResult,
         awaitConnected: () -> Boolean,
     ): Boolean {
         if (isConnected()) return true
         if (isListed()) remove("僵尸重绑")
-        append(why)
-        return awaitConnected()
+        return when (append(why)) {
+            is AppendResult.Added,
+            AppendResult.Present -> awaitConnected()
+            AppendResult.NoRoot,
+            is AppendResult.Failed -> false
+        }
     }
 
     /**

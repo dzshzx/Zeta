@@ -225,7 +225,10 @@ class AccessibilityGuardTest {
                 isConnected = { false },
                 isListed = { true },
                 remove = { reason -> events += "remove:$reason" },
-                append = { reason -> events += "append:$reason" },
+                append = { reason ->
+                    events += "append:$reason"
+                    AccessibilityGuard.AppendResult.Added(0)
+                },
                 awaitConnected = {
                     events += "await"
                     true
@@ -244,7 +247,10 @@ class AccessibilityGuardTest {
                 isConnected = { true },
                 isListed = { true },
                 remove = { events += "remove:$it" },
-                append = { events += "append:$it" },
+                append = {
+                    events += "append:$it"
+                    AccessibilityGuard.AppendResult.Present
+                },
                 awaitConnected = {
                     events += "await"
                     true
@@ -263,7 +269,10 @@ class AccessibilityGuardTest {
                 isConnected = { false },
                 isListed = { false },
                 remove = { events += "remove:$it" },
-                append = { reason -> events += "append:$reason" },
+                append = { reason ->
+                    events += "append:$reason"
+                    AccessibilityGuard.AppendResult.Added(0)
+                },
                 awaitConnected = {
                     events += "await"
                     false
@@ -271,6 +280,34 @@ class AccessibilityGuardTest {
             )
         assertFalse(ok)
         assertEquals(listOf("append:要用手机工具", "await"), events)
+    }
+
+    @Test
+    fun enableWithShortCircuitsWhenAppendReturnsNoRootOrFailed() {
+        for (failure in
+            listOf(
+                AccessibilityGuard.AppendResult.NoRoot,
+                AccessibilityGuard.AppendResult.Failed("permission denied"),
+            )) {
+            val events = ArrayList<String>()
+            val ok =
+                AccessibilityGuard.enableWith(
+                    why = "要用手机工具",
+                    isConnected = { false },
+                    isListed = { false },
+                    remove = { events += "remove:$it" },
+                    append = { reason ->
+                        events += "append:$reason"
+                        failure
+                    },
+                    awaitConnected = {
+                        events += "await"
+                        true
+                    },
+                )
+            assertFalse(ok)
+            assertEquals(listOf("append:要用手机工具"), events)
+        }
     }
 
     @Test

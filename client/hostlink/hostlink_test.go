@@ -184,7 +184,7 @@ func TestEnsureDownloadsOnTheHost(t *testing.T) {
 	program := testHelper(t)
 	bins := map[string][]byte{}
 	for _, arch := range Arches {
-		bins[arch] = packed(t, helperBytes(t, arch))
+		bins[arch] = packedHelperBytes(t, arch)
 	}
 	var hits *atomic.Int32
 	program.Download, hits = downloads(t, func(arch string) []byte { return bins[arch] })
@@ -262,7 +262,7 @@ func TestConcurrentEnsureInstallsOnce(t *testing.T) {
 	}
 	wg.Wait()
 	b.installedOnly(t, program)
-	if once := int64(len(packed(t, helperBytes(t, runtime.GOARCH)))); link.sent.Load() != once {
+	if once := int64(len(packedHelperBytes(t, runtime.GOARCH))); link.sent.Load() != once {
 		t.Errorf("传了 %d 字节，要只传一次的 %d 字节", link.sent.Load(), once)
 	}
 }

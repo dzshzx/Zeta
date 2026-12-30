@@ -314,7 +314,7 @@ internal fun PhoneTools.service(): ZetaAccessibilityService? {
     ZetaAccessibilityService.instance?.let {
         return it
     }
-    if (!AccessibilityGuard.enable(context)) return null
+    if (!AccessibilityGuard.enable(context, sleep = sleep)) return null
     return ZetaAccessibilityService.instance
 }
 

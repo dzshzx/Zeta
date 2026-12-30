@@ -14,13 +14,12 @@ const testName = "zeta-test"
 
 var (
 	helperOnce     sync.Once
-	helperBinaries map[string][]byte
+	helperProgram  *Program
 	helperBuildErr error
 )
 
-// ensureHelperBinaries 按需从仓里的 helper/ 编出 zeta-helper（linux 的 arm64、amd64 两份，编法同 tools/assets.sh）。
-// 在 -short 模式下直接跳过，不扫描 helper/ 源码也不启动编译；首次编译前经 internal/testinput 登记构建输入以兼容 Go 测试缓存。
-func ensureHelperBinaries(t testing.TB) map[string][]byte {
+// 首次编译前经 internal/testinput 登记构建输入以兼容 Go 测试缓存。
+func ensureHelperProgram(t testing.TB) *Program {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("hostlink zeta-helper build tests run only in full gate")
@@ -37,12 +36,17 @@ func ensureHelperBinaries(t testing.TB) map[string][]byte {
 			return
 		}
 		defer os.RemoveAll(dir)
-		helperBinaries, helperBuildErr = buildHelper(repoRoot, dir)
+		binaries, err := buildHelper(repoRoot, dir)
+		if err != nil {
+			helperBuildErr = err
+			return
+		}
+		helperProgram = NewProgram(ZetaHelper, binaries)
 	})
 	if helperBuildErr != nil {
 		t.Fatalf("hostlink: 编不出测试用的 zeta-helper：%v", helperBuildErr)
 	}
-	return helperBinaries
+	return helperProgram
 }
 
 func buildHelper(repoRoot, dir string) (map[string][]byte, error) {
@@ -66,10 +70,15 @@ func buildHelper(repoRoot, dir string) (map[string][]byte, error) {
 
 func testHelper(t testing.TB) *Program {
 	t.Helper()
-	return NewProgram(ZetaHelper, ensureHelperBinaries(t))
+	return ensureHelperProgram(t).Clone()
 }
 
-func helperBytes(t testing.TB, arch string) []byte {
+func packedHelperBytes(t testing.TB, arch string) []byte {
 	t.Helper()
-	return ensureHelperBinaries(t)[arch]
+	p := ensureHelperProgram(t)
+	out, err := p.packedBinary(arch, p.binaries[arch])
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
