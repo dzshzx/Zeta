@@ -144,7 +144,7 @@ jobs:
           log=$(mktemp)
           trap 'rm -f "$log"' EXIT
           go test -race -count=1 -timeout=5m -v ./helper/tests/contract/agy 2>&1 | tee -a "$log"
-          go test -race -count=1 -timeout=3m -v -run '^TestLiveAgyACPHandshake$' ./helper/agybridge 2>&1 | tee -a "$log"
+          go test -race -count=1 -timeout=3m -v -run '^TestLiveAgy(ACPHandshake|MCPMode)$' ./helper/agybridge 2>&1 | tee -a "$log"
           go test -race -count=1 -timeout=3m -v -run '^TestLiveCodexAppServerHandshake$' ./helper/codexbridge 2>&1 | tee -a "$log"
           if grep -Eq '(^| )--- SKIP:|\[no tests to run\]' "$log"; then
             echo "上游 CLI 契约与握手测试存在被跳过或未匹配到的用例，判为失败" >&2
