@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -116,11 +118,14 @@ class AgyChatTest : ComposeUiTest() {
                 }
             }
         }
-        compose.onNodeWithText("新对话默认工具").assertExists()
         compose.onNodeWithText("Antigravity 内置默认").assertExists()
         compose.onNodeWithText("默认模式").assertExists()
         compose.onNodeWithText("默认工具放行").assertExists()
         compose.onNodeWithText("默认权限模式").assertDoesNotExist()
         compose.onNodeWithText("默认思考强度").assertDoesNotExist()
+        compose.onAllNodesWithText("新对话默认工具").assertCountEquals(0)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        compose.onNodeWithText("新对话默认工具").assertExists()
     }
 }

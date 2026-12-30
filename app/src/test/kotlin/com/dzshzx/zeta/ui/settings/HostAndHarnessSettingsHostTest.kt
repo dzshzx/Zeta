@@ -8,8 +8,10 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.Harnesses
@@ -34,7 +37,28 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+private fun ComposeUiTest.scrollUnmergedBaseTo(text: String) {
+    val previous = compose.mainClock.autoAdvance
+    compose.mainClock.autoAdvance = true
+    try {
+        compose
+            .onAllNodes(hasScrollToNodeAction(), useUnmergedTree = true)
+            .onFirst()
+            .performScrollToNode(hasText(text))
+    } finally {
+        compose.mainClock.autoAdvance = previous
+    }
+}
+
 class HostAndHarnessSettingsHostTest : ComposeUiTest() {
+    private fun occludedClickableRow(text: String, excludeText: String? = null) =
+        compose.onNode(
+            (hasClickAction() and hasAnyDescendant(hasText(text))).let { base ->
+                if (excludeText != null) base and !hasAnyDescendant(hasText(excludeText)) else base
+            },
+            useUnmergedTree = true,
+        )
+
     @Test
     fun hostSettingsKeepsWatchedQuotasPollingWhileHarnessSubPageIsOpenAndPausesWhenOuterOccluded() {
         compose.mainClock.autoAdvance = false
@@ -128,9 +152,9 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
         compose.waitForIdle()
         compose.onNodeWithText(Strings.settingsHostAccountAndCli()).assertExists()
 
-        // 2. 在 HarnessSettingsScreen 打开期间通过语义动作直接触发底层 HostPage（定时任务）回调，验证写入互斥真正拦截
-        compose
-            .scrollListTo(Strings.settingsTitleSchedules())
+        compose.onAllNodesWithText(Strings.settingsTitleSchedules()).assertCountEquals(0)
+        scrollUnmergedBaseTo(Strings.settingsTitleSchedules())
+        occludedClickableRow(Strings.settingsTitleSchedules())
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose
@@ -149,9 +173,18 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
             .onAllNodes(hasContentDescription(Strings.settingsScheduleNew()))
             .assertCountEquals(1)
 
-        // 4. 在 HostPage 打开期间通过语义动作直接触发底层 Harness 回调，验证写入互斥真正拦截
         compose
-            .scrollListTo(Harnesses.title(Harnesses.CODEX))
+            .onAllNodes(
+                hasText(Harnesses.title(Harnesses.CODEX)) and
+                    hasClickAction() and
+                    !hasText(Strings.settingsHostDefaultHarness()),
+            )
+            .assertCountEquals(0)
+        scrollUnmergedBaseTo(Harnesses.title(Harnesses.CODEX))
+        occludedClickableRow(
+                text = Harnesses.title(Harnesses.CODEX),
+                excludeText = Strings.settingsHostDefaultHarness(),
+            )
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         compose.onAllNodesWithText(Strings.settingsHostAccountAndCli()).assertCountEquals(0)
@@ -249,9 +282,9 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
         assertEquals(HarnessPage.Accounts, page)
         compose.onNodeWithText(Strings.settingsAccountsGroup()).assertExists()
 
-        // 子页覆盖期间通过语义动作直接触发底层 Rules 入口，验证 openSubPage 守卫不得覆盖当前子页
-        compose
-            .scrollListTo(Strings.settingsHostRules())
+        compose.onAllNodesWithText(Strings.settingsHostRules()).assertCountEquals(0)
+        scrollUnmergedBaseTo(Strings.settingsHostRules())
+        occludedClickableRow(Strings.settingsHostRules())
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(HarnessPage.Accounts, page)
@@ -295,12 +328,15 @@ class HostAndHarnessSettingsHostTest : ComposeUiTest() {
 
         restoration.emulateSavedInstanceStateRestore()
         compose.waitForIdle()
-        compose.onNodeWithText(Strings.settingsHostAccountAndCli()).assertExists()
         compose.onNodeWithText(Strings.settingsAccountsGroup()).assertExists()
+        compose.onAllNodesWithText(Strings.settingsHostAccountAndCli()).assertCountEquals(0)
+        compose
+            .onNodeWithText(Strings.settingsHostAccountAndCli(), useUnmergedTree = true)
+            .assertExists()
 
-        // 返回至底层后打开 HostPage（定时任务），验证 rememberSaveable 同样可恢复
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
+        compose.onNodeWithText(Strings.settingsHostAccountAndCli()).assertExists()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
 
@@ -389,7 +425,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
             .assertCountEquals(1)
 
         // 预先将底层列表滚回 Codex 位置，确保定时任务退场右移后 Codex 行左侧直接露出
-        compose.scrollListTo(Harnesses.title(Harnesses.CODEX))
+        scrollUnmergedBaseTo(Harnesses.title(Harnesses.CODEX))
         advanceUi(32L)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -429,7 +465,7 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
         // 第二轮：退场中段打开 Codex 后立刻进入 L4（AccountsScreen），验证新前景页及其 L4 未被旧退场页反向导航隔离
         compose.scrollListTo(Strings.settingsTitleSchedules()).performClick()
         settleClock()
-        compose.scrollListTo(Harnesses.title(Harnesses.CODEX))
+        scrollUnmergedBaseTo(Harnesses.title(Harnesses.CODEX))
         advanceUi(32L)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
@@ -545,10 +581,12 @@ class HostAndHarnessSettingsMotionTest : ComposeUiTest(motionScale = 1f) {
             message = "唯一挂载的 L4 AccountsScreen 应归属顶层 Antigravity 而非退场中的 Codex",
         )
 
-        // Codex 退场结束后，Antigravity 与其 L4 子页保持正常并逐层响应返回
         settleClock()
         compose.onAllNodesWithText(Harnesses.cliName(Harnesses.CODEX)).assertCountEquals(0)
-        compose.onAllNodesWithText(Harnesses.cliName(Harnesses.AGY)).assertCountEquals(1)
+        compose.onAllNodesWithText(Harnesses.cliName(Harnesses.AGY)).assertCountEquals(0)
+        compose
+            .onAllNodesWithText(Harnesses.cliName(Harnesses.AGY), useUnmergedTree = true)
+            .assertCountEquals(1)
         compose.onAllNodesWithText(Strings.settingsAccountsGroup()).assertCountEquals(1)
 
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }

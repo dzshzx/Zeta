@@ -288,9 +288,9 @@ class LiveNotificationTest {
             "修 bug · 共 2 个进行中",
             lockedService.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
-        assertEquals(listOf("全部停止", "截屏"), lockedService.actions.map { it.title.toString() })
+        assertEquals(listOf("全部停止"), lockedService.actions.map { it.title.toString() })
         assertTrue(
-            "保活通知的停止与截屏按钮保留解锁认证防误触",
+            "保活通知的停止按钮保留解锁认证防误触",
             lockedService.actions.all { it.isAuthenticationRequired },
         )
 
@@ -407,9 +407,9 @@ class LiveNotificationTest {
             n.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
         assertEquals("修 bug", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
-        assertEquals(listOf("停止", "截屏"), n.actions.map { it.title.toString() })
+        assertEquals(listOf("停止"), n.actions.map { it.title.toString() })
         assertTrue(
-            "保活通知的停止与截屏按钮须强制解锁认证",
+            "保活通知的停止按钮须强制解锁认证",
             n.actions.all { it.isAuthenticationRequired },
         )
 
@@ -427,7 +427,7 @@ class LiveNotificationTest {
             "修 bug · 共 2 个进行中",
             multi.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
         )
-        assertEquals(listOf("全部停止", "截屏"), multi.actions.map { it.title.toString() })
+        assertEquals(listOf("全部停止"), multi.actions.map { it.title.toString() })
 
         val idle = service().notification(StatusNotice(active = true, busy = false))
         assertEquals(

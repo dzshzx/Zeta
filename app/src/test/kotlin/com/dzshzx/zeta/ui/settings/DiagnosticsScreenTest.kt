@@ -114,7 +114,7 @@ class DiagnosticsScreenTest : ComposeUiTest() {
 
 class DiagnosticsScreenMotionTest : ComposeUiTest(motionScale = 1f) {
     @Test
-    fun fileSubpageIsolatesUnderlyingDropdownBackDuringEnterAndExitTransitions() {
+    fun fileSubpageAutoDismissesUnderlyingDropdownAndIsolatesBackDuringTransitions() {
         val runtime = Fixtures.readyRuntime(app, transport = diagFilesTransport())
         runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation, Fixtures.vps))
         var outerBacks = 0
@@ -145,37 +145,26 @@ class DiagnosticsScreenMotionTest : ComposeUiTest(motionScale = 1f) {
         advanceUi(400L)
         compose.onNodeWithText(Fixtures.vps.name).assertExists()
 
-        // 通过语义动作直接打开 DiagPage.File（避开菜单暗幕拦截指针），推进进入进场中段（occluded == false）
         compose.onNodeWithText("排查断连").performSemanticsAction(SemanticsActions.OnClick)
         advanceUi(32L)
         compose.onNodeWithText("/tmp/err.log").assertExists()
-        compose.onNodeWithText(Fixtures.vps.name).assertExists()
-
-        // 验证进场隔离：派发返回键应由 SlideInPage 消费并转入退场，底层下拉菜单不得 LIFO 劫持关闭
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        advanceUi(32L)
-        compose.onNodeWithText("/tmp/err.log").assertExists()
-        compose.onNodeWithText(Fixtures.vps.name).assertExists()
         assertEquals(0, outerBacks)
         assertEquals(0, diagBacks)
 
-        // 验证退场隔离：趁子页仍在退场中段再派发返回键，底层下拉菜单仍被隔离且不穿透外层
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         advanceUi(32L)
         compose.onNodeWithText("/tmp/err.log").assertExists()
-        compose.onNodeWithText(Fixtures.vps.name).assertExists()
         assertEquals(0, outerBacks)
         assertEquals(0, diagBacks)
 
-        // 验证落定归还：待子页彻底退完后底层下拉菜单依然保持展开，此时派发返回键正常关闭菜单
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        advanceUi(32L)
+        compose.onNodeWithText("/tmp/err.log").assertExists()
+        assertEquals(0, outerBacks)
+        assertEquals(0, diagBacks)
+
         advanceUi(800L)
         compose.onAllNodesWithText("/tmp/err.log").assertCountEquals(0)
-        compose.onNodeWithText(Fixtures.vps.name).assertExists()
-        assertEquals(0, outerBacks)
-        assertEquals(0, diagBacks)
-
-        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        advanceUi(600L)
         compose.onAllNodesWithText(Fixtures.vps.name).assertCountEquals(0)
         assertEquals(0, outerBacks)
         assertEquals(0, diagBacks)

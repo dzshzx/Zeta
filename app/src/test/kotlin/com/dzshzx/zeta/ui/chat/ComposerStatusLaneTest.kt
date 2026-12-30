@@ -987,8 +987,10 @@ class ComposerStatusLaneTest : ComposeUiTest() {
         )
         assertTrue("子代理页进场静止后应标记遮挡底层", stack.occludesUnderlying)
 
-        // 遮挡期间状态抽屉仍应留在弹层宿主内（避免卸载后返回时重播弹出动画），且暂停读取实时变更
-        compose.onAllNodesWithText("Go Hub & SSH Transport Adversary").assertCountEquals(1)
+        compose.onAllNodesWithText("Go Hub & SSH Transport Adversary").assertCountEquals(0)
+        compose
+            .onAllNodesWithText("Go Hub & SSH Transport Adversary", useUnmergedTree = true)
+            .assertCountEquals(1)
         conv.core { state ->
             val tree = requireNotNull(state.agentTree)
             state.copy(
@@ -999,8 +1001,11 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             )
         }
         advanceUi()
-        compose.onAllNodesWithText("遮挡期间变更的代理").assertCountEquals(0)
-        compose.onAllNodesWithText("Go Hub & SSH Transport Adversary").assertCountEquals(1)
+        compose.onAllNodesWithText("遮挡期间变更的代理", useUnmergedTree = true).assertCountEquals(0)
+        compose.onAllNodesWithText("Go Hub & SSH Transport Adversary").assertCountEquals(0)
+        compose
+            .onAllNodesWithText("Go Hub & SSH Transport Adversary", useUnmergedTree = true)
+            .assertCountEquals(1)
 
         // 按返回键应只关闭前景子代理页，底层状态抽屉不得抢占返回键也不得被关闭
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }

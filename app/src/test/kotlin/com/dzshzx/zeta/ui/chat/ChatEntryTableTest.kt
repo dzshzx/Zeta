@@ -591,8 +591,8 @@ class ChatEntryTableTest : ComposeUiTest() {
         val before = compose.onNodeWithText("检查 25").getUnclippedBoundsInRoot()
         compose.onNodeWithText("检查 26").performClick()
         advanceUi()
-        // 遮挡期间底层状态抽屉保持挂载，与前景子代理页标题共存，断言前景子代理页标题可见
-        compose.onAllNodesWithText("检查 26").assertCountEquals(2).onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("检查 26").assertCountEquals(1).onLast().assertIsDisplayed()
+        compose.onAllNodesWithText("检查 26", useUnmergedTree = true).assertCountEquals(2)
         compose.onNodeWithText(Strings.commonReading()).assertExists()
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         advanceUi()

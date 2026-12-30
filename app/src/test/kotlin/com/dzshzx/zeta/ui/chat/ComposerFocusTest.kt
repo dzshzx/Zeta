@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
@@ -262,7 +263,8 @@ class ComposerFocusTest : ComposeUiTest() {
         compose.runOnIdle { occluded = true }
         compose.waitForIdle()
         dispatchIme(visible = false)
-        compose.onNode(hasSetTextAction()).assertIsFocused()
+        compose.onAllNodes(hasSetTextAction()).assertCountEquals(0)
+        compose.onNode(hasSetTextAction(), useUnmergedTree = true).assertIsFocused()
     }
 
     @Test

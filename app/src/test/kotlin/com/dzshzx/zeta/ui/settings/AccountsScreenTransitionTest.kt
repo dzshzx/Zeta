@@ -7,7 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -223,9 +226,12 @@ class AccountsScreenTransitionTest : AccountsScreenTransitionTestBase() {
         settle(runtime)
         compose.onNodeWithText(Strings.setupLoginStart()).assertExists()
 
-        // 登录页打开期间通过语义动作触发底层添加中转入口，验证 !adding 互斥守卫
+        compose.onAllNodesWithText(Strings.settingsRelaysAdd()).assertCountEquals(0)
         compose
-            .onNodeWithText(Strings.settingsRelaysAdd())
+            .onNode(
+                hasClickAction() and hasAnyDescendant(hasText(Strings.settingsRelaysAdd())),
+                useUnmergedTree = true,
+            )
             .performSemanticsAction(SemanticsActions.OnClick)
         compose.onAllNodesWithText(Strings.relayBaseUrl()).assertCountEquals(0)
 
