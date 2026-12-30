@@ -286,7 +286,6 @@ func checkPlatformBytes(repoRoot, platform, docContent string) ([]Drift, error) 
 	}
 }
 
-// CheckPlatform 对单个平台执行 Gate 1 + Gate 2。
 func CheckPlatform(repoRoot, platform string) ([]Drift, error) {
 	var relDoc string
 	switch platform {

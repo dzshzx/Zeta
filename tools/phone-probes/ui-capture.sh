@@ -5,6 +5,7 @@
 # 环境变量：
 #   ZETA_UI_CAPTURE_OUT   输出目录（默认 $OUT/ui-capture）
 #   ZETA_UI_CAPTURE_SCOPE 采集范围：diff | settings | chat | previews | motions | full（默认 full）
+#   ZETA_UI_CAPTURE_THEME 主题：light | dark（默认 light）
 #   CAP_APPEND            设为 1 时追加写入 manifest.jsonl（settings/chat/previews/motions 默认 1）
 # 用法示例：
 #   ZETA_UI_CAPTURE_SCOPE=diff ZETA_PHONE_OWNER=ui-cap tools/phone-run tools/phone-probes/ui-capture.sh
@@ -16,6 +17,7 @@ CAP_MAIN=1
 
 CAPTURE_OUT=${ZETA_UI_CAPTURE_OUT:-$OUT/ui-capture}
 CAPTURE_SCOPE=${ZETA_UI_CAPTURE_SCOPE:-full}
+CAPTURE_THEME=${ZETA_UI_CAPTURE_THEME:-light}
 COMPONENT=$PKG/com.dzshzx.zeta.ui.MainActivity
 
 case $CAPTURE_SCOPE in
@@ -27,11 +29,31 @@ case $CAPTURE_SCOPE in
     ;;
 esac
 
-trap stop_remote_fixture EXIT
+case $CAPTURE_THEME in
+  light | dark) ;;
+  *)
+    echo "ui-capture: 不支持的 ZETA_UI_CAPTURE_THEME=$CAPTURE_THEME（支持 light|dark）" >&2
+    exit 2
+    ;;
+esac
 
-force_light_theme() {
-  android "cmd uimode night no >/dev/null 2>&1 || true"
-  vd hub-prefs-set dark:b=false >/dev/null
+cleanup_capture() {
+  if [[ $CAPTURE_THEME == dark ]]; then
+    android "cmd uimode night no >/dev/null 2>&1 || true" || true
+    vd hub-prefs-set dark:b=false >/dev/null 2>&1 || true
+  fi
+  stop_remote_fixture
+}
+trap cleanup_capture EXIT
+
+apply_capture_theme() {
+  if [[ $CAPTURE_THEME == dark ]]; then
+    android "cmd uimode night yes >/dev/null 2>&1 || true"
+    vd hub-prefs-set dark:b=true >/dev/null
+  else
+    android "cmd uimode night no >/dev/null 2>&1 || true"
+    vd hub-prefs-set dark:b=false >/dev/null
+  fi
 }
 
 clean_drafts() {
@@ -908,7 +930,7 @@ run_motions_capture() {
 
 clean_drafts
 start_remote_fixture --no-launch
-force_light_theme
+apply_capture_theme
 cap_init "$CAPTURE_OUT"
 
 case $CAPTURE_SCOPE in
