@@ -1,11 +1,12 @@
 #!/bin/bash
 # 成套验收：在模拟器上跑仪器测试（devicetest/），不在第一个失败处停，全部跑完列出每项的结果、用时和产物目录；有失败时退出码是 1。
-# 用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]
+# 用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | --self-test | 项目名…]
 #   不带参数：只跑这次改动影响得到的项（改动的文件对着下面的规则表挑）；一项都影响不到时不构建、不碰设备，直接通过。
 #     改动为空（在 master 自己的提交上）或算不出改动时跑全部。
 #     另外列出这次改动碰到的、要维护者在手机上手动验的项（manual_rules，步骤在 docs/manual-checks.md）。
 #   --all：全部项目，不看改动。发版前或手动全量核对用。
 #   --list：只打印按这次改动会跑哪几项、要手动验哪几项，各因为哪个文件，不构建、不碰设备。
+#   --self-test：离线校验规则表完整性并断言代表性单文件选集，不构建、不碰设备。
 #   给了项目名：只跑这几项（名字见下表，失败后单独重跑用）。
 # 每个仪器测试类（devicetest/ 下文件名以 Test.kt 结尾）是一项，项目名是类名去掉 Test 的短横线写法（LocalChatTest 是 local-chat）。
 # 测量、截图这类不是回归测试的设备脚本放 tools/phone-probes/，不进成套验收。
@@ -31,11 +32,13 @@ done < <(find devicetest/src/main/kotlin -name '*Test.kt' | sort)
 # shellcheck source=scripts/changed-files.sh
 source scripts/changed-files.sh
 
-# 规则表：改了哪些路径会影响哪几项。一行「路径模式|项目名…」，模式里的 * 也匹配 /；从上到下取第一条对得上的。
-# 项目名为空是影响不到任何一项，all 是全部。三种文件在规则表之前判断（见 rule_for）：进不了测试版的路径（outside_app，
-# 文档、别的端、发版工具）影响不到任何一项；仪器测试类自己被改时只影响它那一项；devicetest/ 里别的文件影响全部仪器测试类。
-# 对话主干的改动跑本机对话和一条经远程主机的；只动某一面的改动加跑那一面的几项。
-# 没写进来的路径落到最后一条，全部都跑；每条规则都要对得上仓里至少一个文件，对不上时报错（目录改名、删掉以后规则要跟着改）。
+# 两层选择规则（一行「路径模式|项目名…」，模式里的 * 也匹配 /）：
+#   1. base_rules：粗粒度目录/模块基线，从上到下取第一条对得上的。项目名为空表示排除（不叠加专项规则），all 表示全部。
+#   2. specialist_rules：可叠加专项规则，对所有未被排除的文件逐条判断，命中哪条就叠加哪条的项目名，
+#      避免被更粗的 base_rules 吞掉，也让子目录内的普通业务文件增删改名不再破坏规则校验。
+# 三种文件在两层规则之前判断（见 base_rule_for）：进不了测试版的路径（outside_app）影响不到任何一项；
+# 仪器测试类自己被改时只影响它那一项；devicetest/ 里别的文件影响全部仪器测试类。
+# check_rules 会校验所有规则引用的项目名均存在，且每条规则至少对得上仓里一个文件（specialist_rules 不要求独占首次命中）。
 P=app/src/main/kotlin/com/dzshzx/zeta
 main='local-chat remote-host'
 remote='local-chat remote-host remote-direct remote-network-change helper-install'
@@ -44,8 +47,8 @@ stored='local-chat upgrade'
 overlay='bridge-capsule capsule-live overlays-cold result-card'
 phone='local-chat phone-bridge phone-gate phone-tool-gaps sensitive-screen privileged-gui'
 composer='local-chat composer-camera ime-menu textfield-cursor chat-motion-and-keyboard next-suggestion'
-rules=(
-  # 进了仓但影响不到测试版和仪器测试的：其余的说明文件、检查脚本、单元测试代码
+base_rules=(
+  # 进了仓但影响不到测试版和仪器测试的：说明文件、检查脚本、单元测试与测试输入
   '*.md|'
   '.git*|'
   'scripts/*|'
@@ -63,149 +66,115 @@ rules=(
   'tools/designsync/*|'
   'tools/tag-apk|upgrade'
   'tools/*|all'
-  # Antigravity：成套验收主走纯 Go fake-agy 驱动对话主干
-  "helper/agybridge/*|$main"
+  # 引擎适配：成套验收主走纯 Go fake-agy 驱动对话主干，其余引擎只看核心照常起来
   'helper/agystore/*|local-chat'
   'helper/accounts/agy/*|local-chat'
-  # Codex：成套验收不走 codex，只看核心照常起来、对话照常走
   'helper/accounts/codex/*|local-chat'
   'helper/codexbridge/*|local-chat'
   'helper/codexstore/*|local-chat'
-  # 远程连接与装 zeta-helper（设备清单存在设备上，升级测试也看它）
-  "$P/core/RemoteHosts.kt|$remote upgrade"
+  # 远程连接与装 zeta-helper
   "client/sshlink/*|$remote"
   "client/hostlink/*|$remote"
   "hub/host/*|$remote"
-  "hub/connect.go|$remote"
-  "hub/remote.go|$remote"
-  "hub/hostname.go|$remote"
   "helper/host/*|$remote"
-  "helper/internal/harness/env.go|$remote"
-  "helper/internal/sessions/conversations.go|$remote"
   "$P/core/ssh/*|$remote"
-  "$P/core/NetworkChange.kt|$remote"
   # 进程与启动
-  "helper/main.go|$process"
-  "helper/serve.go|$process"
-  "helper/internal/fsutil/proc.go|$process"
   "hub/cmd/*|$process"
   "hub/androidbridge/*|$process"
   "hub/assets/*|$process remote-host helper-install"
-  "$P/core/hub/ZetaHubClient.kt|$process"
-  "$P/core/hub/ZetaHubProtocol.kt|$process"
-  "$P/core/hub/HubAssets.kt|$process helper-install"
-  "$P/core/AgentService.kt|$process"
-  "$P/core/ScreenLock.kt|$process $overlay"
-  "$P/core/SwipedAway.kt|$process"
-  "$P/core/BackgroundStart.kt|$process"
   "$P/core/schedule/*|$process"
-  "$P/ZetaApp.kt|$process"
-  "$P/phone/ZetaAccessibilityService.kt|$process $overlay privileged-gui"
-  # 资源脚本
-  "app/src/main/assets/mermaid/*|$process mermaid-render"
   "app/src/main/assets/*|$process"
-  # 存在设备上的数据：设置、置顶、排序、草稿、常用指令
+  # 存在设备上的数据：设置、草稿
   "hub/settings/*|$stored"
-  "hub/pins.go|$stored"
-  "hub/order.go|$stored"
   "client/drafts/*|$stored"
-  # 草稿的写入方：Android 经 drafts.* 交来；输入栏在对话主干上
-  "hub/mobile/drafts_bridge.go|$stored"
-  "hub/mobile/composer.go|$main upgrade"
-  "helper/internal/storage/storage.go|$stored"
-  "helper/internal/storage/plans.go|$stored"
-  "helper/internal/configrpc/config.go|$stored"
-  "$P/core/Settings.kt|$stored"
-  "$P/core/PrefsListStore.kt|$stored"
-  "$P/core/ComposerDrafts.kt|$stored"
-  "$P/core/SavedPrompts.kt|$stored"
-  # 悬浮层、结果卡片、胶囊
+  # 悬浮层、手机工具与外部入口
   "$P/ui/overlay/*|$overlay"
-  "$P/phone/Overlay.kt|$overlay"
-  "$P/core/BridgeFocus.kt|$overlay"
-  "$P/core/ResultCard.kt|result-card"
-  "$P/core/TurnAlerts.kt|local-chat capsule-live"
-  # 手机工具与外部入口
-  "$P/phone/AccessibilityGuard.kt|$phone overlays-cold"
-  "$P/phone/tools/*|local-chat phone-tool-gaps sensitive-screen privileged-gui"
-  "$P/phone/browser/*|$phone browser-release browser-use"
   "$P/phone/*|$phone"
-  "$P/core/PhoneHost.kt|$phone bridge-capsule fast-gui"
-  "$P/core/ConversationFocus.kt|local-chat capsule-live fast-gui"
-  "$P/core/PrivilegedProcessLauncher.kt|$phone"
-  "$P/core/hub/HubPhoneBridge.kt|$phone remote-host fast-gui"
   "$P/core/shizuku/*|$phone"
   "$P/xposed/*|$phone"
   "app/src/main/aidl/*|$phone"
   "app/src/main/java/*|$phone"
-  # 输入栏、菜单、输入框与交互动效
-  "$P/core/CameraPhotos.kt|$composer"
-  "$P/ui/components/miuix/Menus.kt|$composer"
-  "$P/ui/components/miuix/TextFields.kt|$composer"
-  "$P/ui/components/miuix/ChatStrip.kt|$composer"
-  "$P/ui/components/SlideInPage.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/components/BackHandler.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/components/PaneDrawer.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/components/ConversationSidePaneScaffold.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/components/PageOcclusion.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/PageStack.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/chat/SafeImeNestedScroll.kt|$composer"
-  "$P/ui/chat/SwipeKeyboard.kt|$composer"
-  "$P/ui/chat/FollowBottom.kt|$composer"
-  "$P/ui/chat/Composer.kt|$composer"
-  "$P/ui/chat/ComposerFullScreenEditor.kt|$composer"
-  "$P/ui/chat/CrewDock.kt|$composer"
-  "$P/ui/chat/ComposerStatusLane.kt|$composer"
-  "$P/ui/chat/QueueStrip.kt|$composer"
-  "$P/ui/chat/ExternalSessionNotice.kt|$composer"
-  "$P/ui/chat/PromptSheet.kt|$composer"
-  "$P/ui/chat/ChatFindBar.kt|$composer"
-  "$P/ui/chat/ComposerFileMention.kt|$composer"
-  "$P/ui/chat/ImeFocusGuard.kt|$composer"
-  "$P/ui/chat/ChatConversationList.kt|$composer"
-  "$P/ui/chat/ChatBottomBar.kt|$composer"
-  "$P/ui/chat/ChatScreen.kt|$composer"
-  "$P/ui/chat/ChatOverlays.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/chat/ChatTopBar.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/chat/WorkTimeline.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/chat/FileActivityCard.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/chat/FilePreviewHost.kt|local-chat chat-motion-and-keyboard"
-  "$P/core/ThinkingSegmenter.kt|local-chat thinking-translate"
-  "$P/core/ThinkingTranslation.kt|local-chat thinking-translate fast-gui"
-  "$P/core/EffortLevels.kt|$main fast-gui"
-  "$P/core/DeviceSettingsStore.kt|$main thinking-translate fast-gui"
-  "$P/core/CoreCalls.kt|$main thinking-translate fast-gui"
-  "$P/core/hub/wire/HubStateWire.kt|$main thinking-translate fast-gui"
-  "$P/ui/chat/ThinkingDetail.kt|local-chat thinking-translate"
-  "$P/ui/chat/ChatItems.kt|local-chat thinking-translate"
-  "$P/ui/settings/ThinkingTranslateScreen.kt|local-chat thinking-translate"
-  "$P/ui/settings/FastGUIScreen.kt|local-chat fast-gui"
-  "$P/ui/settings/HostSettingsScreen.kt|local-chat thinking-translate fast-gui"
-  "$P/ui/settings/SettingsScreen.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/pane/SessionPane.kt|local-chat chat-motion-and-keyboard"
-  "$P/ui/pane/PaneChrome.kt|local-chat chat-motion-and-keyboard"
-  # 界面
-  "$P/ui/markdown/MarkdownMermaid.kt|local-chat mermaid-render"
-  "$P/ui/components/SandboxedWebView.kt|local-chat mermaid-render"
-  "$P/ui/browser/*|local-chat browser-release"
+  # 界面与对话主干基线
   "$P/ui/*|local-chat"
-  # 手机快速操作（FastGUI）引擎、协议设置与中枢路由
-  "helper/fastgui/*|$main fast-gui"
-  "helper/thinktranslate/*|$main thinking-translate"
-  "helper/internal/phonehub/*|$main fast-gui"
-  "helper/internal/phoneuse/*|$main fast-gui"
-  "helper/internal/sysops/settings.go|$main thinking-translate fast-gui"
-  "helper/sessionproto/settings.go|$main thinking-translate fast-gui"
-  "helper/openaiclient/*|$main thinking-translate fast-gui"
-  "hub/bulk.go|$main fast-gui"
-  "hub/mobile/routes.go|$main thinking-translate fast-gui"
-  "hub/mobile/state.go|$main thinking-translate fast-gui"
-  # 对话主干：核心、中枢、Android 一侧其余的代码
   "helper/*|$main"
   "hub/*|$main"
   "app/src/main/*|$main"
   # 其余（构建配置、依赖、没归类的新目录）
   '*|all'
+)
+
+specialist_rules=(
+  # 资源与界面子目录（目录级叠加，避免逐文件硬写）
+  'app/src/main/assets/mermaid/*|mermaid-render'
+  "$P/ui/markdown/*|mermaid-render"
+  "$P/ui/browser/*|browser-release"
+  "$P/ui/chat/*|composer-camera ime-menu textfield-cursor chat-motion-and-keyboard next-suggestion thinking-translate"
+  "$P/ui/components/*|composer-camera ime-menu textfield-cursor chat-motion-and-keyboard next-suggestion mermaid-render"
+  "$P/ui/settings/*|thinking-translate fast-gui next-suggestion chat-motion-and-keyboard"
+  "$P/ui/pane/*|chat-motion-and-keyboard"
+  "$P/ui/PageStack.kt|chat-motion-and-keyboard"
+  # 手机工具与无障碍入口
+  "$P/phone/browser/*|browser-release browser-use"
+  "$P/phone/Overlay.kt|$overlay"
+  "$P/phone/AccessibilityGuard.kt|overlays-cold"
+  "$P/phone/ZetaAccessibilityService.kt|$process $overlay privileged-gui"
+  # 核心与中枢专项（FastGUI、思维链翻译、下一句建议及共享配置/路由子系统）
+  'helper/fastgui/*|fast-gui'
+  'helper/thinktranslate/*|thinking-translate'
+  'helper/nextsuggest/*|next-suggestion'
+  'helper/conv/*nextsuggest*|next-suggestion'
+  'helper/corehandlers.go|thinking-translate fast-gui next-suggestion'
+  'helper/coreapi/*|thinking-translate fast-gui next-suggestion'
+  'helper/openaiclient/*|thinking-translate fast-gui'
+  'helper/internal/phonehub/*|fast-gui'
+  'helper/internal/phoneuse/*|fast-gui'
+  'helper/internal/sysops/*|thinking-translate fast-gui next-suggestion'
+  'helper/sessionproto/*|thinking-translate fast-gui next-suggestion'
+  "helper/internal/storage/*|$stored"
+  "helper/internal/configrpc/*|$stored"
+  "helper/internal/harness/*|$remote"
+  "helper/internal/sessions/*|$remote next-suggestion"
+  "helper/internal/fsutil/*|$process"
+  "helper/main.go|$process"
+  "helper/serve.go|$process"
+  'hub/thinking_translate.go|thinking-translate'
+  'hub/bulk.go|fast-gui'
+  'hub/core_settings.go|thinking-translate fast-gui next-suggestion'
+  'hub/mobile/*|upgrade thinking-translate fast-gui next-suggestion'
+  "hub/connect.go|$remote"
+  "hub/remote.go|$remote"
+  "hub/hostname.go|$remote"
+  "hub/pins.go|$stored"
+  "hub/order.go|$stored"
+  # Android 应用入口与 core 专项
+  "$P/ZetaApp.kt|$process"
+  "$P/core/RemoteHosts.kt|$remote upgrade"
+  "$P/core/NetworkChange.kt|$remote"
+  "$P/core/hub/ZetaHubClient.kt|$process"
+  "$P/core/hub/ZetaHubProtocol.kt|$process"
+  "$P/core/hub/HubAssets.kt|$process helper-install"
+  "$P/core/hub/HubPhoneBridge.kt|$phone remote-host fast-gui"
+  "$P/core/hub/HubDeviceModels.kt|thinking-translate fast-gui next-suggestion"
+  "$P/core/hub/wire/*|thinking-translate fast-gui next-suggestion"
+  "$P/core/AgentService.kt|$process"
+  "$P/core/ScreenLock.kt|$process $overlay"
+  "$P/core/SwipedAway.kt|$process"
+  "$P/core/BackgroundStart.kt|$process"
+  "$P/core/Settings.kt|$stored"
+  "$P/core/PrefsListStore.kt|$stored"
+  "$P/core/ComposerDrafts.kt|$stored"
+  "$P/core/SavedPrompts.kt|$stored"
+  "$P/core/BridgeFocus.kt|$overlay"
+  "$P/core/ResultCard.kt|result-card"
+  "$P/core/TurnAlerts.kt|capsule-live"
+  "$P/core/PhoneHost.kt|$phone bridge-capsule fast-gui"
+  "$P/core/ConversationFocus.kt|capsule-live fast-gui"
+  "$P/core/PrivilegedProcessLauncher.kt|$phone"
+  "$P/core/CameraPhotos.kt|$composer"
+  "$P/core/Thinking*.kt|thinking-translate fast-gui"
+  "$P/core/EffortLevels.kt|fast-gui"
+  "$P/core/DeviceSettingsStore.kt|thinking-translate fast-gui next-suggestion"
+  "$P/core/CoreCalls.kt|thinking-translate fast-gui"
 )
 
 # 手动验证的对照表：改了哪些路径要维护者在手机上手动验哪几项（只放查实过澎湃系统和原生 Android 行为不一样的，
@@ -247,29 +216,63 @@ manual_rules=(
 )
 
 usage() {
-  echo "用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]；项目名：${names[*]}" >&2
+  echo "用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | --self-test | 项目名…]；项目名：${names[*]}" >&2
   exit 2
 }
 
-# rule_for <文件>：把第一条对得上的规则的序号写进 RULE_HIT。三种文件不查规则表，写成「item:<项目名…>」（可以一项都没有）：
+# base_rule_for <文件>：把第一条对得上的基础规则序号写进 BASE_HIT。三种文件不查规则表，写成「item:<项目名…>」（可为空）：
 # 进不了测试版的路径一项都没有；仪器测试类是它自己那一项；devicetest/ 里别的文件（辅助库、构建配置）是全部仪器测试类。
-RULE_HIT=''
-rule_for() {
+BASE_HIT=''
+base_rule_for() {
   local f=$1 i it
-  outside_app "$f" && { RULE_HIT="item:"; return; }
+  outside_app "$f" && { BASE_HIT="item:"; return; }
   for it in "${items[@]}"; do
-    [[ ${it##*|} == "$f" ]] && { RULE_HIT="item:${it%%|*}"; return; }
+    [[ ${it##*|} == "$f" ]] && { BASE_HIT="item:${it%%|*}"; return; }
   done
   # 仪器测试的辅助库、构建配置：影响全部仪器测试类（测试类自己在上面已经认成它那一项）
   if [[ $f == devicetest/* ]]; then
-    RULE_HIT="item:${names[*]}"
+    BASE_HIT="item:${names[*]}"
     return
   fi
-  for i in "${!rules[@]}"; do
+  for i in "${!base_rules[@]}"; do
     # shellcheck disable=SC2053  # 右边就是要当模式用
-    [[ $f == ${rules[i]%%|*} ]] && { RULE_HIT=$i; return; }
+    [[ $f == ${base_rules[i]%%|*} ]] && { BASE_HIT=$i; return; }
   done
-  RULE_HIT=''
+  BASE_HIT=''
+}
+
+# resolve_file <文件>：计算单个文件命中的所有项目名（去重、保序，空格分隔）并写进 FILE_HITS。
+# 命中排除规则（outside_app 或 base_rules 的空输出）时不叠加 specialist_rules。
+FILE_HITS=''
+resolve_file() {
+  local f=$1 base_hit i spec
+  local -A seen=()
+  FILE_HITS=''
+  base_rule_for "$f"
+  if [[ $BASE_HIT == item:* ]]; then
+    base_hit=${BASE_HIT#item:}
+  elif [[ -n $BASE_HIT ]]; then
+    base_hit=${base_rules[BASE_HIT]#*|}
+  else
+    base_hit=''
+  fi
+  [[ -n $base_hit ]] || return 0
+  if [[ $base_hit == all ]]; then
+    FILE_HITS=${names[*]}
+    return 0
+  fi
+  for spec in $base_hit; do
+    [[ -n ${seen[$spec]:-} ]] || { seen[$spec]=1; FILE_HITS+="${FILE_HITS:+ }$spec"; }
+  done
+  [[ $BASE_HIT == item:* ]] && return 0
+  for i in "${!specialist_rules[@]}"; do
+    # shellcheck disable=SC2053  # 右边就是要当模式用
+    if [[ $f == ${specialist_rules[i]%%|*} ]]; then
+      for spec in ${specialist_rules[i]#*|}; do
+        [[ -n ${seen[$spec]:-} ]] || { seen[$spec]=1; FILE_HITS+="${FILE_HITS:+ }$spec"; }
+      done
+    fi
+  done
 }
 
 # manual_for <文件>：这个文件对得上的手动验证项标识，空格分隔（可以没有）。
@@ -282,23 +285,59 @@ manual_for() {
   echo "$hit"
 }
 
-# check_rules：每条规则都要是仓里某个文件对上的第一条；对不上的（目录没了，或被前面的规则全挡住）列出来并失败。
-# 手动验证的对照表同样核对：每条模式对得上仓里的文件，引用的标识和 docs/manual-checks.md 的三级标题一一对上。
+# check_rules：校验 base_rules / specialist_rules 引用的项目名均存在，每条 base_rules 至少是仓里某个文件的首个命中，
+# 每条 specialist_rules 至少匹配一个未被排除的文件（不要求独占首次命中）；
+# 同时核对 manual_rules 每条模式对得上仓内文件，且标识与 docs/manual-checks.md 的三级标题一一对应。
 check_rules() {
-  local -A used=() mused=() heads=() refs=()
-  local f r i id bad=0
+  local -A bused=() sused=() mused=() heads=() refs=() known=()
+  local f r base_hit i id bad=0 spec
+  for id in "${names[@]}"; do known[$id]=1; done
+  for i in "${!base_rules[@]}"; do
+    spec=${base_rules[i]#*|}
+    if [[ -n $spec && $spec != all ]]; then
+      for id in $spec; do
+        [[ -n ${known[$id]:-} ]] || { echo "tools/acceptance：基础规则「${base_rules[i]%%|*}」引用了不存在的项目 $id" >&2; bad=1; }
+      done
+    fi
+  done
+  for i in "${!specialist_rules[@]}"; do
+    spec=${specialist_rules[i]#*|}
+    if [[ -z $spec ]]; then
+      echo "tools/acceptance：专项规则「${specialist_rules[i]%%|*}」未声明任何项目名" >&2
+      bad=1
+      continue
+    fi
+    for id in $spec; do
+      [[ -n ${known[$id]:-} ]] || { echo "tools/acceptance：专项规则「${specialist_rules[i]%%|*}」引用了不存在的项目 $id" >&2; bad=1; }
+    done
+  done
   while IFS= read -r f; do
-    rule_for "$f"
-    r=$RULE_HIT
-    [[ $r == item:* ]] || used[$r]=1
+    base_rule_for "$f"
+    r=$BASE_HIT
+    base_hit=''
+    if [[ $r != item:* && -n $r ]]; then
+      bused[$r]=1
+      base_hit=${base_rules[r]#*|}
+    fi
+    if [[ -n $base_hit ]]; then
+      for i in "${!specialist_rules[@]}"; do
+        # shellcheck disable=SC2053  # 右边就是要当模式用
+        [[ $f == ${specialist_rules[i]%%|*} ]] && sused[$i]=1
+      done
+    fi
     for i in "${!manual_rules[@]}"; do
       # shellcheck disable=SC2053  # 右边就是要当模式用
       [[ $f == ${manual_rules[i]%%|*} ]] && mused[$i]=1
     done
   done < <(git ls-files --cached --others --exclude-standard)
-  for i in "${!rules[@]}"; do
-    [[ -n ${used[$i]:-} ]] && continue
-    echo "tools/acceptance：规则「${rules[i]%%|*}」对不上仓里任何文件，改掉或删掉这一条" >&2
+  for i in "${!base_rules[@]}"; do
+    [[ -n ${bused[$i]:-} ]] && continue
+    echo "tools/acceptance：基础规则「${base_rules[i]%%|*}」对不上仓里任何文件，改掉或删掉这一条" >&2
+    bad=1
+  done
+  for i in "${!specialist_rules[@]}"; do
+    [[ -n ${sused[$i]:-} ]] && continue
+    echo "tools/acceptance：专项规则「${specialist_rules[i]%%|*}」对不上任何未被排除的文件，改掉或删掉这一条" >&2
     bad=1
   done
   for i in "${!manual_rules[@]}"; do
@@ -318,19 +357,78 @@ check_rules() {
   return $bad
 }
 
+sorted_words() {
+  [[ -n ${1:-} ]] || return 0
+  printf '%s\n' $1 | sort -u | paste -sd ' ' -
+}
+
+# self_test：离线校验规则表完整性，并验证代表性单文件选集（含漏测修复、排除项、常规文件不膨胀为 all、以及模拟重命名/新增文件）。
+self_test() {
+  check_rules || return 1
+  local all_sorted bad=0 entry path want got want_sorted got_sorted count
+  all_sorted=$(sorted_words "${names[*]}")
+  local cases=(
+    'helper/conv/nextsuggest.go|local-chat remote-host next-suggestion'
+    'helper/nextsuggest/nextsuggest.go|local-chat remote-host next-suggestion'
+    'hub/thinking_translate.go|local-chat remote-host thinking-translate'
+    'helper/corehandlers.go|local-chat remote-host thinking-translate fast-gui next-suggestion'
+    'helper/nextsuggest/nextsuggest_test.go|'
+    'docs/testing.md|'
+    'windows/go.mod|'
+    'scripts/check.sh|'
+    'helper/fastgui/service.go|local-chat remote-host fast-gui'
+    'helper/thinktranslate/service.go|local-chat remote-host thinking-translate'
+    'helper/coreapi/system.go|local-chat remote-host thinking-translate fast-gui next-suggestion'
+    'helper/agybridge/acp.go|local-chat remote-host'
+    'hub/mobile/state.go|local-chat remote-host upgrade thinking-translate fast-gui next-suggestion'
+    "$P/ui/chat/Composer.kt|local-chat composer-camera ime-menu textfield-cursor chat-motion-and-keyboard next-suggestion thinking-translate"
+    "$P/ui/settings/FastGUIScreen.kt|local-chat thinking-translate fast-gui next-suggestion chat-motion-and-keyboard"
+    "$P/ui/markdown/MarkdownMermaid.kt|local-chat mermaid-render"
+    "$P/ui/browser/BrowserActivity.kt|local-chat browser-release"
+    "$P/core/PhoneHost.kt|local-chat remote-host phone-bridge phone-gate phone-tool-gaps sensitive-screen privileged-gui bridge-capsule fast-gui"
+    "$P/core/hub/wire/HubStateWire.kt|local-chat remote-host thinking-translate fast-gui next-suggestion"
+    "$P/core/hub/HubDeviceModels.kt|local-chat remote-host thinking-translate fast-gui next-suggestion"
+    "app/src/main/assets/mermaid/mermaid.min.js|$process mermaid-render"
+    'devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/FastGUITest.kt|fast-gui'
+    "$P/ui/chat/RenamedComposer.kt|local-chat composer-camera ime-menu textfield-cursor chat-motion-and-keyboard next-suggestion thinking-translate"
+    'helper/conv/nextsuggest_extra.go|local-chat remote-host next-suggestion'
+    'build.gradle.kts|ALL'
+  )
+  for entry in "${cases[@]}"; do
+    path=${entry%%|*}
+    want=${entry#*|}
+    resolve_file "$path"
+    got=$(sorted_words "$FILE_HITS")
+    if [[ $want == ALL ]]; then
+      want_sorted=$all_sorted
+    else
+      want_sorted=$(sorted_words "$want")
+    fi
+    if [[ $got != "$want_sorted" ]]; then
+      echo "tools/acceptance --self-test 失败：$path" >&2
+      echo "  期望：${want_sorted:-<none>}" >&2
+      echo "  实际：${got:-<none>}" >&2
+      bad=1
+    elif [[ $want != ALL && -n $got && $got == "$all_sorted" ]]; then
+      echo "tools/acceptance --self-test 失败：$path 不应膨胀为 all" >&2
+      bad=1
+    fi
+  done
+  count=$((${#base_rules[@]} + ${#specialist_rules[@]}))
+  ((bad == 0)) || return 1
+  echo "acceptance self-test: ok (base=${#base_rules[@]}, specialist=${#specialist_rules[@]}, total=$count, cases=${#cases[@]})"
+}
+
 # select_by_change：按改动挑项，结果放进 picked（项目名 → 引出它的第一个文件），要手动验的项放进 manual（标识 → 第一个文件）。
 # 改动为空或算不出时返回 1。
 declare -A picked=() manual=()
 select_by_change() {
-  local files f r hit n
+  local files f n
   files=$(changed_files) || return 1
   [[ -n $files ]] || return 1
   while IFS= read -r f; do
-    rule_for "$f"
-    r=$RULE_HIT
-    if [[ $r == item:* ]]; then hit=${r#item:}; else hit=${rules[r]#*|}; fi
-    [[ $hit == all ]] && hit=${names[*]}
-    for n in $hit; do
+    resolve_file "$f"
+    for n in $FILE_HITS; do
       [[ -n ${picked[$n]:-} ]] || picked[$n]=$f
     done
     for n in $(manual_for "$f"); do
@@ -349,11 +447,10 @@ print_manual() {
   done
 }
 
-[[ ${ZETA_DEVICE:-emu} == emu ]] || { echo "成套验收只在模拟器上跑（不设 ZETA_DEVICE=phone）" >&2; exit 2; }
 mode=change
 case ${1:-} in
   -h | --help) usage ;;
-  --all | --list)
+  --all | --list | --self-test)
     mode=${1#--}
     (($# == 1)) || usage
     ;;
@@ -364,6 +461,12 @@ case ${1:-} in
     done
     ;;
 esac
+[[ $mode == self-test || ${ZETA_DEVICE:-emu} == emu ]] || { echo "成套验收只在模拟器上跑（不设 ZETA_DEVICE=phone）" >&2; exit 2; }
+
+if [[ $mode == self-test ]]; then
+  self_test
+  exit $?
+fi
 
 selected=()
 if [[ $mode == named ]]; then
