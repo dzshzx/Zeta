@@ -5,7 +5,7 @@ description: "Xiaomi HyperOS 4.0 and Miuix lightweight translucent ceramic-surfa
 
 ## Overview
 
-**Zeta Android · HyperOS 4.0** is the canonical design-system specification for Zeta's Jetpack Compose / Miuix (`0.9.5-rc06`) Android client across **Light** and **True OLED Dark** modes. Machine-extracted token blocks inside `designsync` markers are synchronized from live Kotlin source and pinned Miuix `0.9.5-rc06` bytecode via `tools/designsync`. Mechanical Compose/token lint rules live in `scripts/source-rules.sh` and `tools/uidlint/` + `scripts/uidlint-budget.txt` rather than being duplicated here.
+**Zeta Android · HyperOS 4.0** is the canonical design-system specification for Zeta's Jetpack Compose / Miuix (`0.9.5-rc07`) Android client across **Light** and **True OLED Dark** modes. Machine-extracted token blocks inside `designsync` markers are synchronized from live Kotlin source and pinned Miuix `0.9.5-rc07` bytecode via `tools/designsync`. Mechanical Compose/token lint rules live in `scripts/source-rules.sh` and `tools/uidlint/` + `scripts/uidlint-budget.txt` rather than being duplicated here.
 
 Built for **120Hz scrolling**, the system strictly bans real-time CSS backdrop blur and upstream blur-sampling APIs (`miuix-glass`, `miuix-blur`, `ClearGlass`, `rememberLayerBackdrop`, `layerBackdrop`, `drawBackdrop`). Ceramic depth comes from four zero-blur primitives:
 
@@ -16,7 +16,7 @@ Built for **120Hz scrolling**, the system strictly bans real-time CSS backdrop b
 
 ## Colors
 
-Upstream Miuix `0.9.5-rc06` base tokens (`primary` `#3482FF` Light / `#277AF7` Dark, `surface` `#F7F7F7` Light / `#000000` True OLED Dark) are pinned in `tools/designsync/android.go` and verified against `gradle/libs.versions.toml` on every check. Zeta-owned semantic colors (`success`, `warning`, `accentPurple`, `userBubble`, `diffAdded`, `diffRemoved`, 7 `syntax-*`, 6 `solid-*`, specular rims, ceramic sheen, and media scrims) are extracted live from `ZetaColors.kt` and `StatusTone.kt` and calibrated for WCAG AA contrast (verified by `ZetaColorsContrastTest` — graphic tones `>= 3.0:1`, text and syntax tones on `fill8` / tinted / Diff line & word-highlight surfaces `>= 4.5:1`).
+Upstream Miuix `0.9.5-rc07` base tokens (`primary` `#3482FF` Light / `#277AF7` Dark, `surface` `#F7F7F7` Light / `#000000` True OLED Dark) are pinned in `tools/designsync/android.go` and verified against `gradle/libs.versions.toml` on every check. Zeta-owned semantic colors (`success`, `warning`, `accentPurple`, `userBubble`, `diffAdded`, `diffRemoved`, 7 `syntax-*`, 6 `solid-*`, specular rims, ceramic sheen, and media scrims) are extracted live from `ZetaColors.kt` and `StatusTone.kt` and calibrated for WCAG AA contrast (verified by `ZetaColorsContrastTest` — graphic tones `>= 3.0:1`, text and syntax tones on `fill8` / tinted / Diff line & word-highlight surfaces `>= 4.5:1`).
 
 - **Dark True OLED Surface Ladder**: `#000000` (`surface`) < `solidPanelFill` (`#1C1C1EF5`) < `solidCapsuleFill` / `solidFloatPanelFill` (`#242426F0`) < `solidPanelCardFill` (`#2C2C2E`) < `solidSearchCapsuleFill` (`#363638F0`).
 - **Secondary Stacked Popups** (`solidSecondaryPopupFill`): `#FFFFFF` Light / `#2C2C2E` Dark (`100%` opaque).

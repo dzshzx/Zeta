@@ -38,7 +38,6 @@ import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOutsideMargin
 import com.dzshzx.zeta.ui.components.miuix.InPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
-import com.dzshzx.zeta.ui.components.miuix.SyncDialogSystemBarsAppearance
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.rememberGuardedAction
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -302,7 +301,6 @@ internal fun IntakeChooserDialog(
         outsideMargin = DialogOutsideMargin,
         insideMargin = DpSize(DialogContentPadding, DialogContentPadding),
     ) {
-        SyncDialogSystemBarsAppearance()
         InPanelSurface {
             Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus)) {
                 ButtonBar(

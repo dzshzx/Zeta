@@ -38,8 +38,7 @@ import top.yukonga.miuix.kmp.basic.Text
  * [AnchoredCardPopup]）退场防重入与吞触摸回归：
  * - `!show` 退场期间再次点击暗幕不得重入 `onDismissRequest`，也不得穿透到底层页面；
  * - `!show` 退场期间卡内按钮与菜单项不得通过指针点击或无障碍/键盘 `SemanticsActions.OnClick` 触发二次/误触发回调；
- * - 退场中途重新打开（`!show -> show`）应解除 `swallowAll` 与回调守卫并恢复正常交互；
- * - 轻弹层 `BackHandler(enabled = show)` 与 Miuix `0.9.5-rc06` 上游一致。
+ * - 退场中途重新打开（`!show -> show`）应解除 `swallowAll` 与回调守卫并恢复正常交互。
  */
 class OverlayExitGuardTest : ComposeUiTest(motionScale = 1f) {
     private fun pressBackStep(ms: Long = 16) {
@@ -185,7 +184,6 @@ class OverlayExitGuardTest : ComposeUiTest(motionScale = 1f) {
         advanceUi(16)
         assertEquals("退场期卡内二次点击应被吞掉", 1, actionClicks)
 
-        // 退场期 BackHandler(enabled = show) 已禁用，与 Miuix 0.9.5-rc06 上游一致且不重入 dismiss
         pressBackStep(16)
         assertEquals("退场期再次按返回不得重入 onDismissRequest", 1, dismissCount)
         assertEquals("退场期轻弹层 BackHandler(enabled = show) 应已释放给外层", 1, pageBacks)

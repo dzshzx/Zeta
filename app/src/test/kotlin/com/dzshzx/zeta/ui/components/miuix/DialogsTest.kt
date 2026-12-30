@@ -214,13 +214,12 @@ class DialogsTest : ComposeUiTest() {
     }
 
     @Test
-    fun syncDialogSystemBarsAppearanceMatchesThemeLuminance() {
+    fun windowDialogSyncsSystemBarsAppearanceWithThemeLuminance() {
         var dark by mutableStateOf(false)
         var dialogWindow: android.view.Window? = null
         compose.setContent {
             ZetaTheme(darkTheme = dark) {
                 WindowDialog(show = true, onDismissRequest = {}) {
-                    SyncDialogSystemBarsAppearance()
                     dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
                 }
             }
@@ -230,7 +229,7 @@ class DialogsTest : ComposeUiTest() {
             WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
                 WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         assertEquals(
-            "浅色主题下应设置深色系统栏图标",
+            "浅色主题下 WindowDialog 应原生设置深色系统栏图标",
             mask,
             dialogWindow!!.insetsController!!.systemBarsAppearance and mask,
         )
@@ -238,7 +237,7 @@ class DialogsTest : ComposeUiTest() {
         dark = true
         compose.waitForIdle()
         assertEquals(
-            "深色主题下应清除浅色系统栏标记",
+            "深色主题下 WindowDialog 应原生清除浅色系统栏标记",
             0,
             dialogWindow!!.insetsController!!.systemBarsAppearance and mask,
         )

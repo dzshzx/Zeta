@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import android.view.WindowInsetsController
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +17,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.IntrinsicMeasurable
 import androidx.compose.ui.layout.IntrinsicMeasureScope
 import androidx.compose.ui.layout.Layout
@@ -36,7 +33,6 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.getTextLayoutResult
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -58,7 +54,6 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.DialogWindowProvider
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.OverflowFadeMaxLength
 import com.dzshzx.zeta.ui.components.PanelBringIntoViewBottomClearance
@@ -79,21 +74,6 @@ internal val DialogOutsideMargin = DpSize(ZetaSpacing.Md, ZetaSpacing.Sm)
 val DialogContentPadding: Dp = CardRowHorizontalPadding
 private val DialogBlockGap = ZetaSpacing.Md
 private val PanelInsideMargin = DpSize(0.dp, DialogContentPadding)
-
-/** 上游 Miuix PR #534 临时薄垫片（`0.9.5-rc06` 尚未包含）：为 `WindowDialog` 同步系统状态栏/导航栏明暗。 */
-@Composable
-internal fun SyncDialogSystemBarsAppearance() {
-    val isLight = MiuixTheme.colorScheme.background.luminance() >= 0.5f
-    val view = LocalView.current
-    SideEffect {
-        val window = (view.parent as? DialogWindowProvider)?.window ?: return@SideEffect
-        window.isNavigationBarContrastEnforced = false
-        val mask =
-            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        window.insetsController?.setSystemBarsAppearance(if (isLight) mask else 0, mask)
-    }
-}
 
 /** 返回引用稳定、仅在 [enabled] 为真时转发到最新 [action] 的回调，供弹层退场防重入。 */
 @Composable

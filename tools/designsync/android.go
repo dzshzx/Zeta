@@ -10,9 +10,9 @@ import (
 )
 
 // PinnedMiuixVersion 是 miuixBaselineColors 对应的上游 Miuix 版本；升依赖后必须复核字节码并更新基线。
-const PinnedMiuixVersion = "0.9.5-rc06"
+const PinnedMiuixVersion = "0.9.5-rc07"
 
-// miuixBaselineColors 固定自 miuix-ui-android-0.9.5-rc06.aar ColorsKt 默认色板（CSS #RRGGBB / #RRGGBBAA）。
+// miuixBaselineColors 固定自 miuix-ui-android-0.9.5-rc07.aar ColorsKt 默认色板（CSS #RRGGBB / #RRGGBBAA）。
 var miuixBaselineColors = []ColorPair{
 	{Name: "primary", Light: "#3482FF", Dark: "#277AF7", Source: "miuix"},
 	{Name: "on-primary", Light: "#FFFFFF", Dark: "#FFFFFF", Source: "miuix"},
@@ -40,7 +40,7 @@ var miuixBaselineColors = []ColorPair{
 	{Name: "window-dimming", Light: "#0000004D", Dark: "#00000099", Source: "miuix"},
 }
 
-// miuixTextStyleSizes 固定自 miuix-ui-android-0.9.5-rc06.aar TextStylesKt（供继承未覆写 fontSize 的 ZetaType 角色读取）。
+// miuixTextStyleSizes 固定自 miuix-ui-android-0.9.5-rc07.aar TextStylesKt（供继承未覆写 fontSize 的 ZetaType 角色读取）。
 var miuixTextStyleSizes = map[string]int{
 	"footnote1": 13,
 	"footnote2": 11,
