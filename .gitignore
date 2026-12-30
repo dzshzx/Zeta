@@ -1,4 +1,5 @@
 .gradle/
+# 含 Gradle 构建期生成的 Kotlin 取字代码（app/build/generated/source/ktlocales/ 下的 Strings.gen.kt 与 CoreStrings.gen.kt）
 build/
 # gradle wrapper 顺带生成的 Windows 脚本；这个仓只用 gradlew
 /gradlew.bat

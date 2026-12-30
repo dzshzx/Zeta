@@ -789,6 +789,77 @@ androidComponents {
 }
 
 /**
+ * 构建期经 helper/cmd/ktlocales 从 app/src/main/locales/zh-Hans.json 与 helper/locales/zh-Hans.json 生成
+ * Kotlin 强类型取字代码（Strings.gen.kt、CoreStrings.gen.kt），输出到 build 目录，不签入 Git。
+ */
+@CacheableTask
+abstract class GenerateKtLocalesTask : DefaultTask() {
+    /** 仓根（go.mod 所在目录），仅用于确定命令工作目录与 -root 参数；实际缓存输入由下方文件属性声明。 */
+    @get:Internal abstract val repoRoot: DirectoryProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val appLocale: RegularFileProperty
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val helperLocale: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val generatorSources: ConfigurableFileCollection
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @get:Inject abstract val exec: ExecOperations
+
+    @TaskAction
+    fun generate() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        val pkgDir = out.resolve("com/dzshzx/zeta/i18n")
+        pkgDir.mkdirs()
+        exec.exec {
+            workingDir = repoRoot.get().asFile
+            environment("CGO_ENABLED", "0")
+            commandLine(
+                "go",
+                "run",
+                "./helper/cmd/ktlocales",
+                "-root",
+                repoRoot.get().asFile.path,
+                "-out",
+                pkgDir.path,
+            )
+        }
+    }
+}
+
+val generateKtLocales =
+    tasks.register<GenerateKtLocalesTask>("generateKtLocales") {
+        repoRoot.set(rootProject.layout.projectDirectory)
+        appLocale.set(layout.projectDirectory.file("src/main/locales/zh-Hans.json"))
+        helperLocale.set(helperModule.file("locales/zh-Hans.json"))
+        generatorSources.from(
+            fileTree(helperModule.dir("cmd/ktlocales")) {
+                include("*.go")
+                exclude("*_test.go")
+            },
+            rootGoMod,
+        )
+        outputDir.set(layout.buildDirectory.dir("generated/source/ktlocales"))
+    }
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.kotlin?.addGeneratedSourceDirectory(
+            generateKtLocales,
+            GenerateKtLocalesTask::outputDir,
+        )
+    }
+}
+
+/**
  * 校验全 `app/`（`src/main/kotlin` 与 `src/shared/kotlin`）全部 `@Serializable` 类型与 `KSerializer` 实现均被
  * `app/proguard-rules.pro` 显式 `-keep` 覆盖；缺失任一条覆盖规则即令构建失败，避免正式版 R8 裁剪导致序列化反射崩溃。
  */
@@ -1218,6 +1289,9 @@ val verifyProguardSerializableRules =
         kotlinSources.from(
             fileTree("src/main/kotlin") { include("**/*.kt") },
             fileTree("src/shared/kotlin") { include("**/*.kt") },
+            generateKtLocales
+                .flatMap { it.outputDir }
+                .map { it.asFileTree.matching { include("**/*.kt") } },
         )
         proguardFile.set(layout.projectDirectory.file("proguard-rules.pro"))
         reportFile.set(

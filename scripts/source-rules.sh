@@ -295,20 +295,19 @@ check_orphan_i18n() {
 
 orphan_i18n=$(
   check_orphan_i18n app/src/main/locales/zh-Hans.json \
-    'app/src/*.kt' 'app/src/*.kts' 'app/src/*.xml' 'devicetest/src/*.kt' \
-    ':!app/src/main/kotlin/com/dzshzx/zeta/i18n/*.gen.kt'
+    'app/src/*.kt' 'app/src/*.kts' 'app/src/*.xml' 'devicetest/src/*.kt'
   check_orphan_i18n helper/locales/zh-Hans.json \
     'helper/*.go' 'helper/*.json' 'hub/*.go' 'client/*.go' 'windows/*.go' \
     'app/src/*.kt' 'app/src/*.kts' 'app/src/*.xml' 'devicetest/src/*.kt' \
-    ':!**/catalog_gen.go' ':!app/src/main/kotlin/com/dzshzx/zeta/i18n/*.gen.kt' \
+    ':!**/catalog_gen.go' \
     ':!helper/locales/*.json' ':!hub/locales/*.json' ':!windows/internal/locales/*.json'
   check_orphan_i18n hub/locales/zh-Hans.json \
     'hub/*.go' 'windows/*.go' 'client/*.go' 'app/src/*.kt' \
-    ':!**/catalog_gen.go' ':!app/src/main/kotlin/com/dzshzx/zeta/i18n/*.gen.kt'
+    ':!**/catalog_gen.go'
   check_orphan_i18n windows/internal/locales/zh-Hans.json \
     'windows/*.go' \
     ':!**/catalog_gen.go'
 )
-report '多语言文字表禁止残留孤立词条（删除无引用键并重跑 mygo generate / ktlocales）' "$orphan_i18n"
+report '多语言文字表禁止残留孤立词条（删除无引用键并重跑 Go 侧 mygo generate）' "$orphan_i18n"
 
 exit "$fail"

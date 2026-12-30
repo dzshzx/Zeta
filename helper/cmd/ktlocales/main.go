@@ -1,10 +1,10 @@
 // Command ktlocales 生成手机版的 Kotlin 取字代码（docs/i18n.md）：读 ARB 格式的文字表，每个键一个带类型的函数，
 // 参数按 @键 的 placeholders 声明的类型（没声明的照 mygo 推断：复数、number 是 int，date、time 是 DateTime，别的是 String）。
 // 两份文字表：核心的 helper/locales 生成 CoreStrings，手机版的 app/src/main/locales 生成 Strings，都写进 app 的
-// com.dzshzx.zeta.i18n。生成的文件和文字表一起提交；检查（scripts/check.sh）重新生成一次，
-// 和提交的对不上就失败。
+// com.dzshzx.zeta.i18n。手机版构建时由 Gradle 任务 :app:generateKtLocales 自动生成到
+// app/build/generated/source/ktlocales/com/dzshzx/zeta/i18n/，生成文件不签入 Git。
 //
-// 用法：在仓根下 go run ./helper/cmd/ktlocales [-root 仓根]（或在 helper/ 下 go run ./cmd/ktlocales）。
+// 用法：在仓根下 go run ./helper/cmd/ktlocales [-root 仓根] [-out 输出目录]（或在 helper/ 下 go run ./cmd/ktlocales）。
 //
 // 文字表对不对（消息能解析、英文的占位和复数、每句都有英文）由 mygo i18n check 核对，这里只读源语言（简体中文）那份的键、
 // 说明和占位，消息解析不了时失败。
@@ -34,7 +34,7 @@ type catalog struct {
 	doc    string
 }
 
-const outDir = "app/src/main/kotlin/com/dzshzx/zeta/i18n"
+const defaultOutDir = "app/src/main/kotlin/com/dzshzx/zeta/i18n"
 
 var catalogs = []catalog{
 	{
@@ -67,17 +67,46 @@ func defaultRoot() string {
 }
 
 func main() {
-	root := flag.String("root", defaultRoot(), "仓根")
-	flag.Parse()
-	for _, c := range catalogs {
-		if err := write(*root, c); err != nil {
-			fmt.Fprintf(os.Stderr, "ktlocales: %s: %v\n", c.dir, err)
-			os.Exit(1)
+	if err := runCLI(os.Args[1:], os.Stderr); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
 		}
+		fmt.Fprintf(os.Stderr, "ktlocales: %v\n", err)
+		os.Exit(1)
 	}
 }
 
-func write(root string, c catalog) error {
+func runCLI(args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("ktlocales", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	root := fs.String("root", defaultRoot(), "仓根")
+	out := fs.String("out", "", "输出目录（未指定时默认写入 <root>/"+defaultOutDir+"）")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return fmt.Errorf("多余的位置参数：%s", strings.Join(fs.Args(), " "))
+	}
+	return run(*root, resolveOutDir(*root, *out))
+}
+
+func resolveOutDir(root, out string) string {
+	if out != "" {
+		return out
+	}
+	return filepath.Join(root, defaultOutDir)
+}
+
+func run(root, targetDir string) error {
+	for _, c := range catalogs {
+		if err := write(root, targetDir, c); err != nil {
+			return fmt.Errorf("%s: %w", c.dir, err)
+		}
+	}
+	return nil
+}
+
+func write(root, targetDir string, c catalog) error {
 	data, err := os.ReadFile(filepath.Join(root, c.dir, source+".json"))
 	if err != nil {
 		return err
@@ -86,7 +115,7 @@ func write(root string, c catalog) error {
 	if err != nil {
 		return err
 	}
-	out := filepath.Join(root, outDir, c.object+".gen.kt")
+	out := filepath.Join(resolveOutDir(root, targetDir), c.object+".gen.kt")
 	code := kotlin(c, keys)
 	if old, err := os.ReadFile(out); err == nil && bytes.Equal(old, code) {
 		return nil

@@ -287,13 +287,6 @@ check_catalogs() {
     return 1
   fi
 }
-check_ktlocales() {
-  local out
-  if ! out=$(go run ./helper/cmd/ktlocales 2>&1); then
-    printf 'check: 手机版的取字代码生成失败：\n%s\n' "$out" >&2
-    return 1
-  fi
-}
 
 # 先并行准备内嵌资产、只读文字表核对及不依赖它们的独立检查，避免空转等待与并发写盘竞争。
 par_start tools/assets.sh
@@ -304,7 +297,7 @@ par_start check_catalogs windows go
 par_start check_catalogs hub go
 par_start check_catalogs helper go
 par_start check_catalogs app
-par_start check_ktlocales
+par_start run_go_test_tmpdir "$go_root/bin/go" test ${go_test_flags[@]+"${go_test_flags[@]}"} -vet=off ./helper/cmd/ktlocales/...
 par_start check_sh_syntax
 par_start check_version_script
 par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/todogate/...
