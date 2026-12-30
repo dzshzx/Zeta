@@ -91,7 +91,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
         val conversation = runtime.conversations.current
         conversation.prepare()
         transport.awaitCall("new")
-        settle(runtime)
+        flushBridge(runtime)
         val convId = runtime.bridge.convIdOf(conversation)!!
         transport.pushChat(
             convId,
@@ -102,8 +102,15 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
             put("title", "详情生命周期测试")
             put("process", true)
         }
-        settle(runtime)
+        flushBridge(runtime)
         return runtime to conversation
+    }
+
+    private fun flushBridge(runtime: ZetaRuntime) {
+        runtime.bridge.flush()
+        shadowOf(Looper.getMainLooper()).idle()
+        runtime.bridge.flush()
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun settle(runtime: ZetaRuntime) {
@@ -659,7 +666,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
                 buildJsonObject { put("extra", JsonArray(listOf(JsonPrimitive("t-cmd")))) },
             )
         }
-        settle(runtime)
+        flushBridge(runtime)
         transport.clearCalls()
 
         val owner = TestOwner()
@@ -764,7 +771,7 @@ class DetailWatchLifecycleTest : ComposeUiTest() {
                 )
             }
         }
-        settle(runtime)
+        flushBridge(runtime)
 
         // 1. Swarm 失败出错误条，点重试恢复
         var pageMode by mutableStateOf("swarm")

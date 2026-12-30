@@ -247,6 +247,7 @@ class ResultCardExitTest : ComposeUiTest(motionScale = 1f) {
 
     @Test
     fun resultCardHostSetsNotTouchableOnExitAndClearsWhenReusingWindow() {
+        compose.mainClock.autoAdvance = false
         val runtime = Fixtures.readyRuntime(app)
         val conversations = runtime.conversations
         conversations.foreground = false

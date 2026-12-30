@@ -19,7 +19,8 @@ internal class FakeWindowInfo(initialFocused: Boolean = true) : WindowInfo {
 internal fun ComposeUiTest.settleOverlayMotion() {
     repeat(12) {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(60))
-        advanceUi(60)
+        compose.mainClock.advanceTimeBy(60)
+        shadowOf(Looper.getMainLooper()).idle()
     }
 }
 
