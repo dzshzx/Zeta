@@ -36,8 +36,8 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) { return answerMobileAgy(l, req) })
 	}
 	id := addBareDevice(t, c)
-	if got := device(t, c, id); got.DefaultHarness != "agy" {
-		t.Fatalf("initial DefaultHarness = %q", got.DefaultHarness)
+	if got := device(t, c, id); got.Settings.DefaultHarness != "agy" {
+		t.Fatalf("initial DefaultHarness = %q", got.Settings.DefaultHarness)
 	}
 	call[map[string]bool](t, c, "device.setharness", map[string]string{"id": id, "harness": "codex"})
 	call[map[string]bool](t, c, "device.setharness", map[string]string{"id": id, "harness": "agy"})
@@ -47,7 +47,7 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 		_, loaded := r.AccountsFor(sessionproto.HarnessAgy).State()
 		return loaded && !r.QuotaFor(sessionproto.HarnessAgy).Refreshing() && r.QuotaFor(sessionproto.HarnessAgy).Shown()
 	})
-	if got := device(t, c, id); got.DefaultHarness != "agy" {
+	if got := device(t, c, id); got.Settings.DefaultHarness != "agy" {
 		t.Fatalf("agy device hint: %+v", got)
 	}
 

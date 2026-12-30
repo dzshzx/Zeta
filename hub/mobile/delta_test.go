@@ -540,8 +540,8 @@ func TestThinkingAppendCarriesPreview(t *testing.T) {
 func TestStateDeltaNextSuggestionSetClearAndDeviceToggle(t *testing.T) {
 	c, d, changed, id := setupDeltaCore(t)
 	dc := newDeltaClient(t, c)
-	if !dc.state.Devices[0].NextSuggestion {
-		t.Fatalf("默认设备状态 next_suggestion 应为 true：%+v", dc.state.Devices[0])
+	if !dc.state.Devices[0].Settings.NextSuggestion {
+		t.Fatalf("默认设备状态 settings.next_suggestion 应为 true：%+v", dc.state.Devices[0])
 	}
 
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
@@ -590,14 +590,14 @@ func TestStateDeltaNextSuggestionSetClearAndDeviceToggle(t *testing.T) {
 	}
 	assertEmptyDeltaJSON(t, c, dc)
 
-	// 3. 通过 harnesscfg.setlocal 切换主机 nextSuggestion 开关，state.delta 应下发 devices.next_suggestion=false
+	// 3. 通过 harnesscfg.setlocal 切换主机 nextSuggestion 开关，state.delta 应下发 devices[].settings.next_suggestion=false
 	call[harnessLocal](t, c, "harnesscfg.setlocal", map[string]any{"backend": id, "nextSuggestion": false})
 	c.Do(func() {})
 	dDev := dc.pull(t, c)
-	if dDev.Full || dDev.Devices == nil || len(*dDev.Devices) != 1 || (*dDev.Devices)[0].NextSuggestion {
+	if dDev.Full || dDev.Devices == nil || len(*dDev.Devices) != 1 || (*dDev.Devices)[0].Settings.NextSuggestion {
 		t.Fatalf("关闭 nextSuggestion 后 state.delta devices 未同步：%+v", dDev)
 	}
-	if dc.state.Devices[0].NextSuggestion {
-		t.Fatalf("ApplyDelta 后设备 next_suggestion 应为 false：%+v", dc.state.Devices[0])
+	if dc.state.Devices[0].Settings.NextSuggestion {
+		t.Fatalf("ApplyDelta 后设备 settings.next_suggestion 应为 false：%+v", dc.state.Devices[0])
 	}
 }

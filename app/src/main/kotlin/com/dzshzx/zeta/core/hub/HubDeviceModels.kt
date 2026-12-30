@@ -25,7 +25,8 @@ sealed interface DeviceCheckResult {
 }
 
 /**
- * 中枢加好的远程设备 [host]（`add` 答的 `device`）；[defaultHarness] 是中枢按探测结果给它定的新对话默认工具（设备的 `default_harness`）。
+ * 中枢加好的远程设备 [host]（`add` 答的 `device`）；[defaultHarness] 是中枢按探测结果给它定的新对话默认工具（设备的
+ * `settings.default_harness`）。
  */
 data class AddedHost(
     val host: RemoteHost,
@@ -265,7 +266,7 @@ internal object HubDevicesDecoder {
         toRemoteHost(wire)?.let { host ->
             AddedHost(
                 host = host,
-                defaultHarness = Harnesses.resolveOrDefault(wire.defaultHarness),
+                defaultHarness = Harnesses.resolveOrDefault(wire.settings.defaultHarness),
             )
         }
 
@@ -358,12 +359,12 @@ internal object HubDevicesDecoder {
                 val desc = HarnessDesc.fromWire(wire) ?: continue
                 descriptions[DeviceHarnessKey(id, desc.name)] = desc
             }
-            item.defaultHarness
+            item.settings.defaultHarness
                 .takeIf { it.isNotEmpty() }
                 ?.let { Harnesses.parseOrNull(it) }
                 ?.let { harnesses[id] = it }
             if (item.settingsReady) {
-                coreSettings[id] = item.toCoreSettingsWire().toDomain()
+                coreSettings[id] = item.settings.toDomain()
             }
         }
         return DecodedDevices(remotes, harnesses, coreSettings, descriptions)

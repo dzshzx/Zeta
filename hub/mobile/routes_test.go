@@ -445,8 +445,8 @@ func TestDeviceProjectsThinkingTranslateSettingsAndKeyRevDelta(t *testing.T) {
 		t.Fatalf("推送思维链翻译设置后应触发 Devices 增量，实际 %+v", delta1)
 	}
 	dev := (*delta1.Devices)[0]
-	if !dev.ThinkingTranslateEnabled || dev.ThinkingTranslateBaseURL != "https://api.example.com/v1" ||
-		dev.ThinkingTranslateModel != "gpt-4o-mini" || !dev.ThinkingTranslateHasKey || dev.ThinkingTranslateKeyRev != 1 {
+	if !dev.Settings.ThinkingTranslateEnabled || dev.Settings.ThinkingTranslateBaseURL != "https://api.example.com/v1" ||
+		dev.Settings.ThinkingTranslateModel != "gpt-4o-mini" || !dev.Settings.ThinkingTranslateHasKey || dev.Settings.ThinkingTranslateKeyRev != 1 {
 		t.Fatalf("Device 投影字段不匹配：%+v", dev)
 	}
 
@@ -456,7 +456,7 @@ func TestDeviceProjectsThinkingTranslateSettingsAndKeyRevDelta(t *testing.T) {
 	c.Do(func() {})
 
 	delta2 := dc.pull(t, c)
-	if delta2.Devices == nil || len(*delta2.Devices) != 1 || (*delta2.Devices)[0].ThinkingTranslateKeyRev != 2 {
+	if delta2.Devices == nil || len(*delta2.Devices) != 1 || (*delta2.Devices)[0].Settings.ThinkingTranslateKeyRev != 2 {
 		t.Fatalf("KeyRev 递增应推送 Devices 增量，实际 %+v", delta2)
 	}
 }
@@ -536,8 +536,8 @@ func TestCoreRouteSyncsHubCoreSettingsOnSetAndGet(t *testing.T) {
 			break
 		}
 	}
-	if devB == nil || !devB.ThinkingTranslateEnabled || devB.ThinkingTranslateBaseURL != "https://new.example.com/v1" ||
-		devB.ThinkingTranslateModel != "gpt-4o-mini" || !devB.ThinkingTranslateHasKey || devB.ThinkingTranslateKeyRev != 2 {
+	if devB == nil || !devB.Settings.ThinkingTranslateEnabled || devB.Settings.ThinkingTranslateBaseURL != "https://new.example.com/v1" ||
+		devB.Settings.ThinkingTranslateModel != "gpt-4o-mini" || !devB.Settings.ThinkingTranslateHasKey || devB.Settings.ThinkingTranslateKeyRev != 2 {
 		t.Fatalf("经 core 路由写入后 Hub 未同步更新 Device B 投影：%+v", devB)
 	}
 
@@ -560,7 +560,7 @@ func TestCoreRouteSyncsHubCoreSettingsOnSetAndGet(t *testing.T) {
 			break
 		}
 	}
-	if devBAfterRead == nil || devBAfterRead.ThinkingTranslateModel != "gpt-4.1-mini" || devBAfterRead.ThinkingTranslateKeyRev != 3 {
+	if devBAfterRead == nil || devBAfterRead.Settings.ThinkingTranslateModel != "gpt-4.1-mini" || devBAfterRead.Settings.ThinkingTranslateKeyRev != 3 {
 		t.Fatalf("经 core 路由读取后 Hub 未同步更新 Device B 投影：%+v", devBAfterRead)
 	}
 }
@@ -616,19 +616,19 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 		t.Fatalf("推送 FastGUI 设置后应触发增量 Devices，实际 %+v", delta1)
 	}
 	dev := (*delta1.Devices)[0]
-	if !dev.FastGUIEnabled || dev.FastGUIActiveID != "ep-1" || dev.FastGUIMaxTurns != 60 || len(dev.FastGUIEndpoints) != 2 {
+	if !dev.Settings.FastGUIEnabled || dev.Settings.FastGUIActiveID != "ep-1" || dev.Settings.FastGUIMaxTurns != 60 || len(dev.Settings.FastGUIEndpoints) != 2 {
 		t.Fatalf("Device FastGUI 投影字段不匹配：%+v", dev)
 	}
-	if ep := dev.FastGUIEndpoints[0]; ep.ID != "ep-1" || ep.Name != "Primary" || ep.BaseURL != "https://vision.example.com/v1" ||
+	if ep := dev.Settings.FastGUIEndpoints[0]; ep.ID != "ep-1" || ep.Name != "Primary" || ep.BaseURL != "https://vision.example.com/v1" ||
 		ep.Model != "vision-pro" || ep.ReasoningEffort != "low" || !ep.HasKey || ep.KeyRev != 1 {
 		t.Fatalf("首套端点投影不匹配：%+v", ep)
 	}
 	// ApplyDelta 合并后的客户端状态同步一致
-	if !dc.state.Devices[0].FastGUIEnabled || dc.state.Devices[0].FastGUIActiveID != "ep-1" || len(dc.state.Devices[0].FastGUIEndpoints) != 2 {
+	if !dc.state.Devices[0].Settings.FastGUIEnabled || dc.state.Devices[0].Settings.FastGUIActiveID != "ep-1" || len(dc.state.Devices[0].Settings.FastGUIEndpoints) != 2 {
 		t.Fatalf("ApplyDelta 后的 Device 状态不匹配：%+v", dc.state.Devices[0])
 	}
 
-	// 验证 JSON 键名精确对齐（含数组元素字段 id/name/base_url/model/reasoning_effort/has_key/key_rev）
+	// 验证 JSON 键名精确对齐：设置位于嵌套 settings 对象下，顶层不再平铺旧键
 	encoded, err := json.Marshal(dev)
 	if err != nil {
 		t.Fatal(err)
@@ -637,12 +637,21 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 	if err := json.Unmarshal(encoded, &obj); err != nil {
 		t.Fatal(err)
 	}
-	if obj["fastgui_enabled"] != true || obj["fastgui_active_id"] != "ep-1" || obj["fastgui_max_turns"] != float64(60) {
-		t.Fatalf("Device 顶层 FastGUI JSON 键异常：%v", obj)
+	for _, legacyFlat := range []string{"default_harness", "auto_title", "next_suggestion", "idle_minutes", "fastgui_enabled", "fastgui_active_id", "fastgui_endpoints", "fastgui_max_turns"} {
+		if _, exists := obj[legacyFlat]; exists {
+			t.Fatalf("Device 顶层不得再平铺设置键 %q：%v", legacyFlat, obj)
+		}
 	}
-	eps, ok := obj["fastgui_endpoints"].([]any)
+	settingsObj, ok := obj["settings"].(map[string]any)
+	if !ok {
+		t.Fatalf("Device 缺少嵌套 settings 对象：%v", obj)
+	}
+	if settingsObj["fastgui_enabled"] != true || settingsObj["fastgui_active_id"] != "ep-1" || settingsObj["fastgui_max_turns"] != float64(60) {
+		t.Fatalf("Device.settings FastGUI JSON 键异常：%v", settingsObj)
+	}
+	eps, ok := settingsObj["fastgui_endpoints"].([]any)
 	if !ok || len(eps) != 2 {
-		t.Fatalf("fastgui_endpoints JSON 类型或长度异常：%v", obj["fastgui_endpoints"])
+		t.Fatalf("fastgui_endpoints JSON 类型或长度异常：%v", settingsObj["fastgui_endpoints"])
 	}
 	ep0 := eps[0].(map[string]any)
 	for _, k := range []string{"id", "name", "base_url", "model", "reasoning_effort", "has_key", "key_rev"} {
@@ -663,10 +672,10 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 		t.Fatalf("fastgui_endpoints[1] allow_failover 应为 true：%v", ep1)
 	}
 
-	// 防御克隆：修改返回 Device.FastGUIEndpoints 不得污染中枢缓存
-	dev.FastGUIEndpoints[0].Name = "Tampered"
-	if fresh := device(t, c, id); fresh.FastGUIEndpoints[0].Name != "Primary" {
-		t.Fatalf("修改 Device.FastGUIEndpoints 污染了中枢缓存：%+v", fresh.FastGUIEndpoints)
+	// 防御克隆：修改返回 Device.Settings.FastGUIEndpoints 不得污染中枢缓存
+	dev.Settings.FastGUIEndpoints[0].Name = "Tampered"
+	if fresh := device(t, c, id); fresh.Settings.FastGUIEndpoints[0].Name != "Primary" {
+		t.Fatalf("修改 Device.Settings.FastGUIEndpoints 污染了中枢缓存：%+v", fresh.Settings.FastGUIEndpoints)
 	}
 
 	// 重复推送等价快照不触发多余 Devices 增量
@@ -682,7 +691,7 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 	d.PushSettings(id, snap2)
 	c.Do(func() {})
 	delta2 := dc.pull(t, c)
-	if delta2.Devices == nil || len(*delta2.Devices) != 1 || (*delta2.Devices)[0].FastGUIEndpoints[0].KeyRev != 2 {
+	if delta2.Devices == nil || len(*delta2.Devices) != 1 || (*delta2.Devices)[0].Settings.FastGUIEndpoints[0].KeyRev != 2 {
 		t.Fatalf("FastGUIEndpoint KeyRev 递增应推送 Devices 增量：%+v", delta2)
 	}
 
@@ -692,7 +701,7 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 	d.PushSettings(id, snap2b)
 	c.Do(func() {})
 	delta2b := dc.pull(t, c)
-	if delta2b.Devices == nil || len(*delta2b.Devices) != 1 || !(*delta2b.Devices)[0].FastGUIEndpoints[0].AllowFailover {
+	if delta2b.Devices == nil || len(*delta2b.Devices) != 1 || !(*delta2b.Devices)[0].Settings.FastGUIEndpoints[0].AllowFailover {
 		t.Fatalf("FastGUIEndpoint AllowFailover 变化应推送 Devices 增量：%+v", delta2b)
 	}
 
@@ -709,7 +718,7 @@ func TestDeviceProjectsFastGUISettingsDeltaAndDefensiveClone(t *testing.T) {
 		t.Fatalf("清空 FastGUI 端点应推送 Devices 增量：%+v", delta3)
 	}
 	cleared := (*delta3.Devices)[0]
-	if cleared.FastGUIEnabled || cleared.FastGUIActiveID != "" || len(cleared.FastGUIEndpoints) != 0 || cleared.FastGUIMaxTurns != 0 {
+	if cleared.Settings.FastGUIEnabled || cleared.Settings.FastGUIActiveID != "" || len(cleared.Settings.FastGUIEndpoints) != 0 || cleared.Settings.FastGUIMaxTurns != 0 {
 		t.Fatalf("清空 FastGUI 后投影异常：%+v", cleared)
 	}
 
@@ -822,7 +831,7 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 		t.Fatalf("save_fastgui_endpoint 未透传 allow_failover 或返回异常：saw=%v reply=%v", sawAllowFailover.Load(), saveReply)
 	}
 	devB := device(t, c, idB)
-	if !devB.FastGUIEnabled || devB.FastGUIActiveID != "ep-a" || len(devB.FastGUIEndpoints) != 1 || devB.FastGUIEndpoints[0].ID != "ep-a" || !devB.FastGUIEndpoints[0].AllowFailover {
+	if !devB.Settings.FastGUIEnabled || devB.Settings.FastGUIActiveID != "ep-a" || len(devB.Settings.FastGUIEndpoints) != 1 || devB.Settings.FastGUIEndpoints[0].ID != "ep-a" || !devB.Settings.FastGUIEndpoints[0].AllowFailover {
 		t.Fatalf("save_fastgui_endpoint 后 Hub 未同步更新 Device B：%+v", devB)
 	}
 
@@ -834,7 +843,7 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 	}); !strings.Contains(errMsg, "bad endpoint") {
 		t.Fatalf("失败写入应返回原错误，实际 %q", errMsg)
 	}
-	if got := device(t, c, idB); got.FastGUIActiveID != "ep-a" || len(got.FastGUIEndpoints) != 1 {
+	if got := device(t, c, idB); got.Settings.FastGUIActiveID != "ep-a" || len(got.Settings.FastGUIEndpoints) != 1 {
 		t.Fatalf("失败写入污染了缓存：%+v", got)
 	}
 
@@ -848,7 +857,7 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 		t.Fatalf("delete_fastgui_endpoint 返回异常：%v", delReply)
 	}
 	devBAfterDel := device(t, c, idB)
-	if devBAfterDel.FastGUIActiveID != "" || len(devBAfterDel.FastGUIEndpoints) != 0 {
+	if devBAfterDel.Settings.FastGUIActiveID != "" || len(devBAfterDel.Settings.FastGUIEndpoints) != 0 {
 		t.Fatalf("delete_fastgui_endpoint 后 Hub 未同步更新 Device B：%+v", devBAfterDel)
 	}
 
@@ -896,7 +905,7 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 	if settingsReadCount.Load() == 0 {
 		t.Fatal("save_fastgui_endpoint 遇并发推送冲突时未走 BeginWrite 触发核实回读")
 	}
-	if devA := device(t, c, idA); devA.FastGUIActiveID != "ep-newer" || len(devA.FastGUIEndpoints) != 2 || devA.FastGUIMaxTurns != 90 {
+	if devA := device(t, c, idA); devA.Settings.FastGUIActiveID != "ep-newer" || len(devA.Settings.FastGUIEndpoints) != 2 || devA.Settings.FastGUIMaxTurns != 90 {
 		t.Fatalf("save_fastgui_endpoint 旧回包回滚了并发推送的新态：%+v", devA)
 	}
 
@@ -933,7 +942,7 @@ func TestCoreRouteFastGUISaveDeleteBeginWriteGuard(t *testing.T) {
 	if settingsReadCount.Load() == 0 {
 		t.Fatal("delete_fastgui_endpoint 遇并发推送冲突时未走 BeginWrite 触发核实回读")
 	}
-	if devA := device(t, c, idA); devA.FastGUIActiveID != "ep-newer" || len(devA.FastGUIEndpoints) != 1 || devA.FastGUIEndpoints[0].KeyRev != 3 {
+	if devA := device(t, c, idA); devA.Settings.FastGUIActiveID != "ep-newer" || len(devA.Settings.FastGUIEndpoints) != 1 || devA.Settings.FastGUIEndpoints[0].KeyRev != 3 {
 		t.Fatalf("delete_fastgui_endpoint 旧回包回滚了并发推送的新态：%+v", devA)
 	}
 }

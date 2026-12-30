@@ -568,14 +568,17 @@ class ThinkingTranslationTest {
                           "target": "me@box",
                           "home": "/home/me",
                           "default_cwd": "/home/me",
-                          "auto_title": true,
-                          "idle_minutes": 15,
-                          "thinking_translate_enabled": true,
-                          "thinking_translate_base_url": "https://api.example.com/v1",
-                          "thinking_translate_model": "gpt-4o-mini",
-                          "thinking_translate_reasoning_effort": "none",
-                          "thinking_translate_has_key": true,
-                          "thinking_translate_key_rev": 7,
+                          "settings": {
+                            "default_harness": "agy",
+                            "auto_title": true,
+                            "idle_minutes": 15,
+                            "thinking_translate_enabled": true,
+                            "thinking_translate_base_url": "https://api.example.com/v1",
+                            "thinking_translate_model": "gpt-4o-mini",
+                            "thinking_translate_reasoning_effort": "none",
+                            "thinking_translate_has_key": true,
+                            "thinking_translate_key_rev": 7
+                          },
                           "settings_ready": true
                         }
                       ]

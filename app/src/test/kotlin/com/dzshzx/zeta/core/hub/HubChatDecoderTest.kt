@@ -1070,7 +1070,7 @@ class HubChatDecoderTest {
         val patch =
             HubDevicesDecoder.decodeSnapshot(
                 ZetaHubProtocol.parseObject(
-                    """{"seq":1,"devices":[{"id":"h1","name":"h1","target":"u@h","home":"/home/u","auto_title":true,"next_suggestion":false,"idle_minutes":10,"settings_ready":true}]}""",
+                    """{"seq":1,"devices":[{"id":"h1","name":"h1","target":"u@h","home":"/home/u","settings":{"default_harness":"agy","auto_title":true,"next_suggestion":false,"idle_minutes":10},"settings_ready":true}]}""",
                 ),
             )
         val cs = patch.coreSettingsByBackend.getValue("h1")

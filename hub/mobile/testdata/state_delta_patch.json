@@ -1,7 +1,8 @@
 {
-  "seq": 4,
-  "base_seq": 3,
+  "seq": 8,
+  "base_seq": 7,
   "full": false,
+  "cursor": "eyJzIjo4fQ",
   "sessions": [
     {
       "backend": "dev-1",
@@ -20,5 +21,35 @@
       "snippet": "",
       "draft": ""
     }
+  ],
+  "conversations": [
+    {
+      "conv_id": "c-8",
+      "backend": "dev-2",
+      "session": "s3",
+      "harness": "agy",
+      "can_switch_harness": false,
+      "title": "后台跑测试",
+      "cwd": "/home/me/notes",
+      "opening": false,
+      "problem": "",
+      "link_problem": "",
+      "connected": true,
+      "busy": false,
+      "blocked": false,
+      "status": "",
+      "model": "",
+      "earlier": 0,
+      "items": [],
+      "process": false,
+      "next_suggestion": "",
+      "earlier_loading": false,
+      "occupant": null,
+      "handing": false,
+      "handoff_problem": ""
+    }
+  ],
+  "removed_conv_ids": [
+    "c-9"
   ]
 }

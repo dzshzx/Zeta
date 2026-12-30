@@ -223,7 +223,7 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	}
 
 	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "agy"})
-	if got := device(t, c, first.ID).DefaultHarness; got != "agy" {
+	if got := device(t, c, first.ID).Settings.DefaultHarness; got != "agy" {
 		t.Fatalf("改默认工具后 = %q, want agy", got)
 	}
 

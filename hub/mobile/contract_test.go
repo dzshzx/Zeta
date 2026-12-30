@@ -52,78 +52,8 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 }
 
 func TestJSONContractFixtures(t *testing.T) {
-	fullState := State{
-		Seq: 3,
-		Devices: []Device{
-			{
-				ID: "dev-1", Name: "box", CustomName: "工作站", Hostname: "box-host",
-				Target: "me@box", Home: "/home/me", DefaultCwd: "/home/me/work",
-				Off: false, HostKey: "AAAAC3NzaC1lZDI1NTE5AAAA", Fingerprint: "SHA256:abc",
-				Key: "zeta", DefaultHarness: "agy",
-				Harnesses: &[]sessionproto.HarnessInfo{{
-					Name:  "agy",
-					Names: sessionproto.HarnessNames{Title: "Antigravity", Short: "Antigravity", CLI: "Antigravity CLI", Command: "agy"},
-					Files: sessionproto.HarnessFiles{Instructions: "AGENTS.md", GlobalRules: "~/.gemini/config/rules/AGENTS.md", ConfigDir: "~/.gemini",
-						Settings: "~/.gemini/settings.json", Agents: "~/.gemini/agents", Skills: "~/.gemini/skills"},
-					Login:                 sessionproto.LoginCodeOrURL,
-					Relay:                 sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
-					RuleExample:           "command(git status)",
-					Caps:                  sessionproto.HarnessCaps{Sandbox: true, AllowAll: true, Effort: sessionproto.EffortPerModel},
-					PermissionModeOptions: []sessionproto.HarnessOption{{Value: "default", Label: "默认"}, {Value: "plan", Label: "计划"}},
-					DefaultMode:           "default",
-					ModeUnset:             sessionproto.HarnessOption{Value: "", Label: "默认模式", LabelCode: "harnessModeUnset"},
-					SubagentModels:        []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "gemini-4-neon", Label: "Gemini 4 Neon"}},
-					Tools:                 []sessionproto.HarnessTool{{Name: "read_file", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
-				}},
-			},
-		},
-		Listed:  "dev-1",
-		Backend: "dev-1",
-		Sessions: []Session{
-			{
-				Backend: "dev-1", ID: "s1", Harness: "agy", Title: "修 Bug", Place: "proj",
-				Updated: 1700000000000, Pinned: true, CanEnd: true, Activity: "answering", Tasks: 1,
-			},
-		},
-		Problem:          "",
-		ForegroundConvID: "c-1",
-		Conversations: []Chat{{
-			ConvID: "c-1", Backend: "dev-1", Session: "s1", Harness: "agy", Title: "修 Bug",
-			Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "gemini-4-neon",
-			Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
-			Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
-			Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*coreapi.SwarmState](nil), AgentTree: SomeField[*ChatAgentTree](nil),
-			Process: true, CanEnd: true,
-			ConfigOptions: SomeSlice[chat.ConfigOption](nil),
-			Commands:      SomeSlice[chat.Command](nil),
-			RawQueued:     SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
-			Composer: SomeField(&Composer{
-				Model: ModelMenu{
-					Available: true, CanOpen: true, Chosen: "gemini-4-neon", ChosenName: "Gemini 4 Neon",
-					Latest: []Choice{{Value: "gemini-4-neon", Name: "Gemini 4 Neon"}}, Older: []Choice{},
-				},
-				Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
-				Speed: chat.SpeedSpec{Active: "priority", Choices: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}}},
-				Mode:  "default", ModeLabel: "默认", Modes: []Choice{{Value: "default", Name: "默认"}},
-				Queued: []Queued{{UUID: "q1", Preview: "接着检查测试"}},
-				Usage: UsageView{
-					Level: "normal", AppliedEffort: "high", ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "80.0%",
-					Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20", Cost: "$0.0100", TurnCount: 1,
-					Turns: []TurnView{{
-						N: 1, Duration: "3 秒", Cost: "$0.0100",
-						Detail: "输入 10 · 缓存读 80（80.0%） · 缓存写 10 · 输出 20",
-					}},
-				},
-			}),
-		}},
-		Side: Side{
-			Background: []BackgroundChat{},
-		},
-	}
-
-	patchSessions := []Session{
-		{Backend: "dev-1", ID: "s1", Harness: "agy", Title: "新标题", Place: "proj", Updated: 1700000001000, CanEnd: true},
-	}
+	fullState := contractFullState()
+	patchDelta := contractDeltaPatch()
 	emptyFullState := State{
 		Seq: 5, Devices: []Device{}, Sessions: []Session{},
 		ForegroundConvID: "", Conversations: []Chat{},
@@ -137,10 +67,8 @@ func TestJSONContractFixtures(t *testing.T) {
 	}{
 		{file: "state_full.json", value: fullState, make: func() any { return new(State) }},
 		{file: "state_delta_empty.json", value: StateDelta{Seq: 3, BaseSeq: 3}, make: func() any { return new(StateDelta) }},
-		{file: "state_delta_patch.json", value: StateDelta{Seq: 4, BaseSeq: 3, Sessions: &patchSessions}, make: func() any { return new(StateDelta) }},
+		{file: "state_delta_patch.json", value: patchDelta, make: func() any { return new(StateDelta) }},
 		{file: "state_delta_full.json", value: StateDelta{Seq: 5, BaseSeq: 0, Full: true, State: &emptyFullState}, make: func() any { return new(StateDelta) }},
-		{file: "state_android.json", value: androidState(), make: func() any { return new(State) }},
-		{file: "state_delta_android.json", value: androidDelta(), make: func() any { return new(StateDelta) }},
 		{file: "error_reply.json", value: ErrorReply{Error: "unknown method: nope"}, make: func() any { return new(ErrorReply) }},
 		{file: "ok_reply.json", value: OKReply{OK: true}, make: func() any { return new(OKReply) }},
 		{file: "action_confirm_reply.json", value: ActionReply{OK: false, Confirm: &hub.ActionConfirm{
@@ -193,17 +121,20 @@ func TestJSONContractFixtures(t *testing.T) {
 			if err := dec.Decode(dst); err != nil {
 				t.Fatalf("strict decode %s into %T: %v", tc.file, dst, err)
 			}
-			if tc.file == "state_android.json" {
+			if tc.file == "state_full.json" {
 				st := dst.(*State)
-				if len(st.Devices) != 1 {
-					t.Fatalf("state_android.json devices len = %d, want 1", len(st.Devices))
+				if len(st.Devices) != 2 {
+					t.Fatalf("state_full.json devices len = %d, want 2", len(st.Devices))
 				}
-				dev := st.Devices[0]
-				if dev.ThinkingTranslateReasoningEffort != "none" {
-					t.Fatalf("state_android.json ThinkingTranslateReasoningEffort = %q, want none", dev.ThinkingTranslateReasoningEffort)
+				dev := st.Devices[1]
+				if !dev.SettingsReady || dev.Settings.DefaultHarness != "agy" {
+					t.Fatalf("state_full.json dev-2 SettingsReady/DefaultHarness 异常：%+v", dev)
 				}
-				if !dev.FastGUIEnabled || dev.FastGUIActiveID != "ep-primary" || dev.FastGUIMaxTurns != 60 || len(dev.FastGUIEndpoints) != 2 {
-					t.Fatalf("state_android.json FastGUI 投影往返不匹配：%+v", dev)
+				if dev.Settings.ThinkingTranslateReasoningEffort != "none" {
+					t.Fatalf("state_full.json ThinkingTranslateReasoningEffort = %q, want none", dev.Settings.ThinkingTranslateReasoningEffort)
+				}
+				if !dev.Settings.FastGUIEnabled || dev.Settings.FastGUIActiveID != "ep-primary" || dev.Settings.FastGUIMaxTurns != 60 || len(dev.Settings.FastGUIEndpoints) != 2 {
+					t.Fatalf("state_full.json FastGUI 投影往返不匹配：%+v", dev.Settings)
 				}
 				wantPrimary := sessionproto.FastGUIEndpoint{
 					ID:              "ep-primary",
@@ -221,15 +152,15 @@ func TestJSONContractFixtures(t *testing.T) {
 					Model:         "local-vision",
 					AllowFailover: true,
 				}
-				if dev.FastGUIEndpoints[0] != wantPrimary || dev.FastGUIEndpoints[1] != wantBackup {
-					t.Fatalf("state_android.json FastGUIEndpoints 往返不匹配：got=%+v", dev.FastGUIEndpoints)
+				if dev.Settings.FastGUIEndpoints[0] != wantPrimary || dev.Settings.FastGUIEndpoints[1] != wantBackup {
+					t.Fatalf("state_full.json FastGUIEndpoints 往返不匹配：got=%+v", dev.Settings.FastGUIEndpoints)
 				}
 			}
 		})
 	}
 }
 
-func androidBackgroundChat() Chat {
+func contractBackgroundChat() Chat {
 	return Chat{
 		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
 		Connected: true, Busy: true,
@@ -241,10 +172,39 @@ func androidBackgroundChat() Chat {
 	}
 }
 
-func androidState() State {
+func contractFullState() State {
 	fraction := float32(0.25)
 	notes := chat.Link{Harness: "agy", Session: "s2", Cwd: "/home/me/notes", Title: "整理笔记", Host: "pc-host"}.String()
-	fg := Chat{
+	basicChat := Chat{
+		ConvID: "c-1", Backend: "dev-1", Session: "s1", Harness: "agy", Title: "修 Bug",
+		Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "gemini-4-neon",
+		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
+		Tasks: SomeSlice[tasks.Task](nil), Todos: SomeSlice[Todo](nil),
+		Artifacts: SomeSlice[coreapi.ArtifactInfo](nil), Swarm: SomeField[*coreapi.SwarmState](nil), AgentTree: SomeField[*ChatAgentTree](nil),
+		Process: true, CanEnd: true,
+		ConfigOptions: SomeSlice[chat.ConfigOption](nil),
+		Commands:      SomeSlice[chat.Command](nil),
+		RawQueued:     SomeSlice([]coreapi.Message{{UUID: "q1", Text: "接着检查测试", Images: []coreapi.Image{}, Files: []string{}}}),
+		Composer: SomeField(&Composer{
+			Model: ModelMenu{
+				Available: true, CanOpen: true, Chosen: "gemini-4-neon", ChosenName: "Gemini 4 Neon",
+				Latest: []Choice{{Value: "gemini-4-neon", Name: "Gemini 4 Neon"}}, Older: []Choice{},
+			},
+			Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
+			Speed: chat.SpeedSpec{Active: "priority", Choices: []chat.MenuChoice{{Value: "default", Name: "标准"}, {Value: "priority", Name: "Fast"}}},
+			Mode:  "default", ModeLabel: "默认", Modes: []Choice{{Value: "default", Name: "默认"}},
+			Queued: []Queued{{UUID: "q1", Preview: "接着检查测试"}},
+			Usage: UsageView{
+				Level: "normal", AppliedEffort: "high", ShowTotals: true, ShowCacheRead: true, ShowCacheWrite: true, CacheHitRate: "80.0%",
+				Input: "10", CacheRead: "80", CacheWrite: "10", Output: "20", Cost: "$0.0100", TurnCount: 1,
+				Turns: []TurnView{{
+					N: 1, Duration: "3 秒", Cost: "$0.0100",
+					Detail: "输入 10 · 缓存读 80（80.0%） · 缓存写 10 · 输出 20",
+				}},
+			},
+		}),
+	}
+	richChat := Chat{
 		ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", CanSwitchHarness: false, Title: "整理笔记", Cwd: "/home/me/notes",
 		Connected: true, Model: "gemini-3-pro",
 		Prompts: SomeSlice[prompt.Prompt](nil), Items: []chat.ItemsChange{},
@@ -296,46 +256,82 @@ func androidState() State {
 		Seq: 7,
 		Devices: []Device{
 			{
+				ID: "dev-1", Name: "box", CustomName: "工作站", Hostname: "box-host",
+				Target: "me@box", Home: "/home/me", DefaultCwd: "/home/me/work",
+				Off: false, HostKey: "AAAAC3NzaC1lZDI1NTE5AAAA", Fingerprint: "SHA256:abc",
+				Key:      "zeta",
+				Settings: sessionproto.CoreSettings{DefaultHarness: "agy"},
+				Harnesses: &[]sessionproto.HarnessInfo{{
+					Name:  "agy",
+					Names: sessionproto.HarnessNames{Title: "Antigravity", Short: "Antigravity", CLI: "Antigravity CLI", Command: "agy"},
+					Files: sessionproto.HarnessFiles{Instructions: "AGENTS.md", GlobalRules: "~/.gemini/config/rules/AGENTS.md", ConfigDir: "~/.gemini",
+						Settings: "~/.gemini/settings.json", Agents: "~/.gemini/agents", Skills: "~/.gemini/skills"},
+					Login:                 sessionproto.LoginCodeOrURL,
+					Relay:                 sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
+					RuleExample:           "command(git status)",
+					Caps:                  sessionproto.HarnessCaps{Sandbox: true, AllowAll: true, Effort: sessionproto.EffortPerModel},
+					PermissionModeOptions: []sessionproto.HarnessOption{{Value: "default", Label: "默认"}, {Value: "plan", Label: "计划"}},
+					DefaultMode:           "default",
+					ModeUnset:             sessionproto.HarnessOption{Value: "", Label: "默认模式", LabelCode: "harnessModeUnset"},
+					SubagentModels:        []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "gemini-4-neon", Label: "Gemini 4 Neon"}},
+					Tools:                 []sessionproto.HarnessTool{{Name: "read_file", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
+				}},
+			},
+			{
 				ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me",
-				Fingerprint: "SHA256:def", DefaultHarness: "agy",
-				ThinkingTranslateEnabled:         true,
-				ThinkingTranslateBaseURL:         "https://api.example.com/v1",
-				ThinkingTranslateModel:           "gpt-4o-mini",
-				ThinkingTranslateReasoningEffort: "none",
-				ThinkingTranslateHasKey:          true,
-				ThinkingTranslateKeyRev:          2,
-				FastGUIEnabled:                   true,
-				FastGUIActiveID:                  "ep-primary",
-				FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
-					{
-						ID:              "ep-primary",
-						Name:            "主力视觉",
-						BaseURL:         "https://vision.example.com/v1",
-						Model:           "vision-pro",
-						ReasoningEffort: "low",
-						HasKey:          true,
-						KeyRev:          2,
+				Fingerprint:   "SHA256:def",
+				SettingsReady: true,
+				Settings: sessionproto.CoreSettings{
+					DefaultHarness:                   "agy",
+					AutoTitle:                        true,
+					NextSuggestion:                   true,
+					IdleMinutes:                      15,
+					ThinkingTranslateEnabled:         true,
+					ThinkingTranslateBaseURL:         "https://api.example.com/v1",
+					ThinkingTranslateModel:           "gpt-4o-mini",
+					ThinkingTranslateReasoningEffort: "none",
+					ThinkingTranslateHasKey:          true,
+					ThinkingTranslateKeyRev:          2,
+					FastGUIEnabled:                   true,
+					FastGUIActiveID:                  "ep-primary",
+					FastGUIEndpoints: []sessionproto.FastGUIEndpoint{
+						{
+							ID:              "ep-primary",
+							Name:            "主力视觉",
+							BaseURL:         "https://vision.example.com/v1",
+							Model:           "vision-pro",
+							ReasoningEffort: "low",
+							HasKey:          true,
+							KeyRev:          2,
+						},
+						{
+							ID:            "ep-backup",
+							Name:          "本地备用",
+							BaseURL:       "http://127.0.0.1:8000/v1",
+							Model:         "local-vision",
+							AllowFailover: true,
+						},
 					},
-					{
-						ID:            "ep-backup",
-						Name:          "本地备用",
-						BaseURL:       "http://127.0.0.1:8000/v1",
-						Model:         "local-vision",
-						AllowFailover: true,
-					},
+					FastGUIMaxTurns: 60,
 				},
-				FastGUIMaxTurns: 60,
 			},
 		},
-		Listed:  "",
-		Backend: "dev-2",
-		Sessions: []Session{{
-			Backend: "dev-2", ID: "s2", Harness: "agy", Title: "整理笔记", Place: "notes", Updated: 1700000002000, CanEnd: true,
-			File: "/home/me/.gemini/antigravity/conversations/s2.pb", Cwd: "/home/me/notes",
-			Preview: "[图片]", PreviewCode: "previewImage", SessionLink: notes,
-		}},
+		Listed:  "dev-1",
+		Backend: "dev-1",
+		Sessions: []Session{
+			{
+				Backend: "dev-1", ID: "s1", Harness: "agy", Title: "修 Bug", Place: "proj",
+				Updated: 1700000000000, Pinned: true, CanEnd: true, Activity: "answering", Tasks: 1,
+			},
+			{
+				Backend: "dev-2", ID: "s2", Harness: "agy", Title: "整理笔记", Place: "notes", Updated: 1700000002000, CanEnd: true,
+				File: "/home/me/.gemini/antigravity/conversations/s2.pb", Cwd: "/home/me/notes",
+				Preview: "[图片]", PreviewCode: "previewImage", SessionLink: notes,
+			},
+		},
+		Problem:          "",
 		ForegroundConvID: "c-7",
-		Conversations:    []Chat{fg, androidBackgroundChat()},
+		Conversations:    []Chat{basicChat, richChat, contractBackgroundChat()},
 		Side: Side{
 			Background:      []BackgroundChat{{Backend: "dev-2", ID: "s3", Title: "后台跑测试", Activity: "background", Tasks: 2, Harness: "agy"}},
 			DraftsForgotten: []string{"s-old"},
@@ -343,7 +339,10 @@ func androidState() State {
 	}
 }
 
-func androidDelta() StateDelta {
+func contractDeltaPatch() StateDelta {
+	patchSessions := []Session{
+		{Backend: "dev-1", ID: "s1", Harness: "agy", Title: "新标题", Place: "proj", Updated: 1700000001000, CanEnd: true},
+	}
 	bg := Chat{
 		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Cwd: "/home/me/notes",
 		Connected: true, Busy: false, Items: []chat.ItemsChange{},
@@ -352,6 +351,7 @@ func androidDelta() StateDelta {
 		Seq:            8,
 		BaseSeq:        7,
 		Cursor:         "eyJzIjo4fQ",
+		Sessions:       &patchSessions,
 		Conversations:  []Chat{bg},
 		RemovedConvIDs: []string{"c-9"},
 	}

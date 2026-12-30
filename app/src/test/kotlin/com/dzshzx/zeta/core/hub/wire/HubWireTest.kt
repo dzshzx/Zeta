@@ -129,49 +129,47 @@ class HubWireTest {
                 readFixture("state_full.json"),
                 "state_full",
             )
-        assertEquals(3L, fullState.seq)
-        assertEquals("c-1", fullState.foregroundConvId)
-        assertEquals("dev-1", fullState.devices?.single()?.id)
-        assertEquals("s1", fullState.sessions?.single()?.id)
-        val fullChat = fullState.conversations!!.single()
-        assertFalse(fullChat.canSwitchHarness)
-        assertTrue(fullChat.commands.isPresent)
-        assertEquals("high", fullChat.composer.valueOrNull()?.appliedEffort)
-        assertFalse(fullChat.composer.valueOrNull()?.canEditLaunch == true)
-        assertEquals(1, fullChat.composer.valueOrNull()?.usage?.turnCount)
-        assertEquals("$0.0100", fullChat.composer.valueOrNull()?.usage?.turns?.single()?.cost)
-        assertTrue(fullChat.agentTree.isPresent)
-        assertNull(fullChat.agentTree.valueOrNull())
-        assertTrue(fullChat.rawQueued.isPresent)
-        assertEquals("q1", fullChat.rawQueued.valueOrNull()?.single()?.uuid)
+        assertEquals(7L, fullState.seq)
+        assertEquals("c-7", fullState.foregroundConvId)
+        assertEquals(2, fullState.devices?.size)
+        assertEquals("dev-1", fullState.devices?.get(0)?.id)
+        assertEquals("agy", fullState.devices?.get(0)?.settings?.defaultHarness)
+        val dev2 = fullState.devices!![1]
+        assertEquals("dev-2", dev2.id)
+        assertTrue(dev2.settingsReady)
+        assertEquals("none", dev2.settings.thinkingTranslateReasoningEffort)
+        assertEquals("ep-primary", dev2.settings.fastguiActiveId)
+        assertEquals(2, fullState.sessions?.size)
+        assertEquals(3, fullState.conversations?.size)
+        val basicChat = fullState.conversations!!.first { it.convId == "c-1" }
+        assertFalse(basicChat.canSwitchHarness)
+        assertTrue(basicChat.commands.isPresent)
+        assertEquals("high", basicChat.composer.valueOrNull()?.appliedEffort)
+        assertFalse(basicChat.composer.valueOrNull()?.canEditLaunch == true)
+        assertEquals(1, basicChat.composer.valueOrNull()?.usage?.turnCount)
+        assertEquals("$0.0100", basicChat.composer.valueOrNull()?.usage?.turns?.single()?.cost)
+        assertTrue(basicChat.agentTree.isPresent)
+        assertNull(basicChat.agentTree.valueOrNull())
+        assertTrue(basicChat.rawQueued.isPresent)
+        assertEquals("q1", basicChat.rawQueued.valueOrNull()?.single()?.uuid)
+        assertEquals(listOf("s-old"), fullState.side?.draftsForgotten)
 
-        val androidState =
-            HubWireJson.decodeString(
-                StateWire.serializer(),
-                readFixture("state_android.json"),
-                "state_android",
-            )
-        assertEquals(7L, androidState.seq)
-        assertEquals(1, androidState.devices?.size)
-        assertEquals("none", androidState.devices!!.single().thinkingTranslateReasoningEffort)
-        assertEquals(2, androidState.conversations?.size)
-        assertEquals(listOf("s-old"), androidState.side?.draftsForgotten)
-
-        val deltaAndroid =
+        val deltaPatch =
             HubWireJson.decodeString(
                 StateDeltaWire.serializer(),
-                readFixture("state_delta_android.json"),
-                "state_delta_android",
+                readFixture("state_delta_patch.json"),
+                "state_delta_patch",
             )
-        assertEquals(8L, deltaAndroid.seq)
-        assertEquals(7L, deltaAndroid.baseSeq)
-        assertFalse(deltaAndroid.full)
-        assertEquals("eyJzIjo4fQ", deltaAndroid.cursor)
-        assertTrue(deltaAndroid.devices.isAbsent)
-        assertTrue(deltaAndroid.sessions.isAbsent)
-        assertTrue(deltaAndroid.foregroundConvId.isAbsent)
-        assertEquals(listOf("c-9"), deltaAndroid.removedConvIds)
-        val deltaChat = deltaAndroid.conversations.valueOrNull()!!.single()
+        assertEquals(8L, deltaPatch.seq)
+        assertEquals(7L, deltaPatch.baseSeq)
+        assertFalse(deltaPatch.full)
+        assertEquals("eyJzIjo4fQ", deltaPatch.cursor)
+        assertTrue(deltaPatch.devices.isAbsent)
+        assertTrue(deltaPatch.sessions.isPresent)
+        assertEquals("新标题", deltaPatch.sessions.valueOrNull()?.single()?.title)
+        assertTrue(deltaPatch.foregroundConvId.isAbsent)
+        assertEquals(listOf("c-9"), deltaPatch.removedConvIds)
+        val deltaChat = deltaPatch.conversations.valueOrNull()!!.single()
         assertEquals("c-8", deltaChat.convId)
         assertFalse(deltaChat.canSwitchHarness)
         assertTrue(deltaChat.commands.isAbsent)
@@ -186,7 +184,7 @@ class HubWireTest {
         val decodedChatPatch =
             HubChatDecoder.decodeDelta(
                 ZetaHubProtocol.decodeDelta(
-                    HubWireJson.parseObject(readFixture("state_delta_android.json")),
+                    HubWireJson.parseObject(readFixture("state_delta_patch.json")),
                 ),
             )
         assertEquals(
@@ -204,17 +202,6 @@ class HubWireTest {
         assertTrue(deltaEmpty.devices.isAbsent)
         assertTrue(deltaEmpty.sessions.isAbsent)
         assertTrue(deltaEmpty.conversations.isAbsent)
-
-        val deltaPatch =
-            HubWireJson.decodeString(
-                StateDeltaWire.serializer(),
-                readFixture("state_delta_patch.json"),
-                "state_delta_patch",
-            )
-        assertEquals(4L, deltaPatch.seq)
-        assertTrue(deltaPatch.sessions.isPresent)
-        assertEquals("新标题", deltaPatch.sessions.valueOrNull()?.single()?.title)
-        assertTrue(deltaPatch.devices.isAbsent)
 
         val deltaFull =
             HubWireJson.decodeString(
@@ -325,7 +312,7 @@ class HubWireTest {
         val added =
             HubDevicesDecoder.decodeAddedHost(
                 HubWireJson.parseObject(
-                    """{"id":"r-1","target":"u@h","home":"/home/u","host_key":"hk","default_harness":"codex"}""",
+                    """{"id":"r-1","target":"u@h","home":"/home/u","host_key":"hk","settings":{"default_harness":"codex"}}""",
                 ),
             )!!
         assertEquals("r-1", added.host.id)
@@ -379,19 +366,27 @@ class HubWireTest {
         val stateWire =
             decodeStrict(
                 StateWire.serializer(),
-                "state_android.json",
-                STATE_ANDROID_IGNORED_PATHS,
+                "state_full.json",
+                STATE_FULL_IGNORED_PATHS,
             )
         assertEquals(7L, stateWire.seq)
-        assertEquals(2, stateWire.conversations?.size)
+        assertEquals(2, stateWire.devices?.size)
+        assertEquals(3, stateWire.conversations?.size)
 
-        val deltaWire =
+        val deltaEmptyWire = decodeStrict(StateDeltaWire.serializer(), "state_delta_empty.json")
+        assertEquals(3L, deltaEmptyWire.seq)
+
+        val deltaPatchWire =
             decodeStrict(
                 StateDeltaWire.serializer(),
-                "state_delta_android.json",
-                STATE_DELTA_ANDROID_IGNORED_PATHS,
+                "state_delta_patch.json",
+                STATE_DELTA_PATCH_IGNORED_PATHS,
             )
-        assertEquals(8L, deltaWire.seq)
+        assertEquals(8L, deltaPatchWire.seq)
+
+        val deltaFullWire = decodeStrict(StateDeltaWire.serializer(), "state_delta_full.json")
+        assertTrue(deltaFullWire.full)
+        assertEquals(5L, deltaFullWire.seq)
 
         val modelsWire = decodeStrict(ModelChoicesWire.serializer(), "harnesscfg_models.json")
         val models =
@@ -461,16 +456,16 @@ class HubWireTest {
         assertEquals(listOf("asks-for-review"), agy.artifactReviewPolicies.map { it.value })
         assertEquals("harnessAgyReviewAsk", agy.artifactReviewPolicies.single().labelCode)
 
-        // 验证 7 项 AGY 原生能力字段从 state_android.json 零损解码
-        val androidChat =
-            HubChatDecoder.decodeSnapshot(parseFixture("state_android.json")).foregroundChat()!!
-        assertEquals("end_turn", androidChat.state.stopReason)
-        assertEquals("plan", androidChat.state.mode.native)
-        assertEquals("mode", androidChat.state.configOptions.single().id)
-        assertEquals("high", androidChat.state.todos?.entries?.single()?.priority)
-        assertEquals("500", androidChat.state.usage.thoughtTokens)
-        assertEquals(500L, androidChat.state.usage.totalThoughtTokens)
-        assertEquals(500L, androidChat.state.usage.turns.single().thoughtTokens)
+        // 验证 7 项 AGY 原生能力字段从合并后的 state_full.json 零损解码
+        val richChat =
+            HubChatDecoder.decodeSnapshot(parseFixture("state_full.json")).foregroundChat()!!
+        assertEquals("end_turn", richChat.state.stopReason)
+        assertEquals("plan", richChat.state.mode.native)
+        assertEquals("mode", richChat.state.configOptions.single().id)
+        assertEquals("high", richChat.state.todos?.entries?.single()?.priority)
+        assertEquals("500", richChat.state.usage.thoughtTokens)
+        assertEquals(500L, richChat.state.usage.totalThoughtTokens)
+        assertEquals(500L, richChat.state.usage.turns.single().thoughtTokens)
     }
 
     @Test
@@ -669,9 +664,15 @@ class HubWireTest {
                 CoreSettingsWire.serializer(),
                 """
                 {
+                  "default_harness": "agy",
+                  "default_harness_set": true,
                   "auto_title": false,
-                  "idle_minutes": 30,
+                  "auto_title_set": true,
                   "next_suggestion": false,
+                  "next_suggestion_set": true,
+                  "default_cwd": "/workspace/app",
+                  "idle_minutes": 30,
+                  "idle_minutes_set": true,
                   "thinking_translate_enabled": true,
                   "thinking_translate_base_url": "https://translate.example.com/v1",
                   "thinking_translate_model": "mini",
@@ -696,6 +697,9 @@ class HubWireTest {
                 """
                     .trimIndent(),
             )
+        assertEquals("agy", strictCore.defaultHarness)
+        assertTrue(strictCore.defaultHarnessSet)
+        assertEquals("/workspace/app", strictCore.defaultCwd)
         assertTrue(strictCore.fastguiEnabled)
         assertEquals("none", strictCore.thinkingTranslateReasoningEffort)
         assertEquals("ep-primary", strictCore.fastguiActiveId)
@@ -710,7 +714,7 @@ class HubWireTest {
         assertTrue(epWire.hasKey)
         assertEquals(2L, epWire.keyRev)
 
-        // parseCoreSettingsReply shares CoreSettingsWire and ignores extra server fields.
+        // parseCoreSettingsReply shares CoreSettingsWire directly.
         val parsed =
             parseCoreSettingsReply(
                 HubWireJson.parseObject(
@@ -740,7 +744,8 @@ class HubWireTest {
         assertEquals("Main", parsed.fastguiEndpoints.single().name)
         assertEquals(45, parsed.fastguiMaxTurns)
 
-        // DeviceWire projects the same FastGUI fields via HubDevicesDecoder.
+        // DeviceWire nests CoreSettingsWire under settings and rejects legacy flat keys in strict
+        // mode.
         val snap =
             HubDevicesDecoder.decodeSnapshot(
                 HubWireJson.parseObject(
@@ -756,13 +761,16 @@ class HubWireTest {
                           "target": "u@h",
                           "home": "/home/u",
                           "settings_ready": true,
-                          "thinking_translate_reasoning_effort": "low",
-                          "fastgui_enabled": true,
-                          "fastgui_active_id": "ep-2",
-                          "fastgui_max_turns": 80,
-                          "fastgui_endpoints": [
-                            {"id": "ep-2", "name": "Backup", "base_url": "https://backup.example.com/v1", "model": "v2", "reasoning_effort": "none", "has_key": false, "key_rev": 0}
-                          ]
+                          "settings": {
+                            "default_harness": "agy",
+                            "thinking_translate_reasoning_effort": "low",
+                            "fastgui_enabled": true,
+                            "fastgui_active_id": "ep-2",
+                            "fastgui_max_turns": 80,
+                            "fastgui_endpoints": [
+                              {"id": "ep-2", "name": "Backup", "base_url": "https://backup.example.com/v1", "model": "v2", "reasoning_effort": "none", "has_key": false, "key_rev": 0}
+                            ]
+                          }
                         }
                       ]
                     }
@@ -778,6 +786,13 @@ class HubWireTest {
         assertEquals(80, devSettings.fastguiMaxTurns)
         assertFalse(devSettings.copy(fastguiActiveId = "").fastguiReady)
         assertFalse(devSettings.copy(fastguiEnabled = false).fastguiReady)
+
+        assertThrows(SerializationException::class.java) {
+            HubWireJson.strictContractJson.decodeFromString(
+                DeviceWire.serializer(),
+                """{"id":"dev-1","fastgui_enabled":true}""",
+            )
+        }
     }
 
     @Test
@@ -853,9 +868,9 @@ class HubWireTest {
     private companion object {
         val STRICT_JSON = HubWireJson.strictContractJson
 
-        val STATE_ANDROID_IGNORED_PATHS = emptySet<String>()
+        val STATE_FULL_IGNORED_PATHS = emptySet<String>()
 
-        val STATE_DELTA_ANDROID_IGNORED_PATHS = emptySet<String>()
+        val STATE_DELTA_PATCH_IGNORED_PATHS = emptySet<String>()
 
         val HARNESSCFG_DEFAULTS_IGNORED_PATHS = emptySet<String>()
 
@@ -866,7 +881,6 @@ class HubWireTest {
 
         val SYSTEM_HARNESSES_IGNORED_PATHS =
             setOf(
-                "harnesses[].mode_unset",
                 "harnesses[].fallback_models",
                 "harnesses[].model_efforts",
             )

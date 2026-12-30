@@ -120,7 +120,7 @@ class RemoteHostsScreenTest : ComposeUiTest() {
                                 put("target", target)
                                 put("home", "/home/me")
                                 put("host_key", hostKey)
-                                put("default_harness", "codex")
+                                put("settings", buildJsonObject { put("default_harness", "codex") })
                             },
                         )
                     }

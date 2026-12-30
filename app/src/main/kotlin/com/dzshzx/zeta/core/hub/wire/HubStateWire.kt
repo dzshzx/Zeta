@@ -52,9 +52,15 @@ internal data class FastGuiEndpointWire(
 
 @Serializable
 internal data class CoreSettingsWire(
+    @SerialName("default_harness") val defaultHarness: String = "",
+    @SerialName("default_harness_set") val defaultHarnessSet: Boolean = false,
     @SerialName("auto_title") val autoTitle: Boolean = true,
-    @SerialName("idle_minutes") val idleMinutes: Int = 10,
+    @SerialName("auto_title_set") val autoTitleSet: Boolean = false,
     @SerialName("next_suggestion") val nextSuggestion: Boolean = true,
+    @SerialName("next_suggestion_set") val nextSuggestionSet: Boolean = false,
+    @SerialName("default_cwd") val defaultCwd: String = "",
+    @SerialName("idle_minutes") val idleMinutes: Int = 10,
+    @SerialName("idle_minutes_set") val idleMinutesSet: Boolean = false,
     @SerialName("thinking_translate_enabled") val thinkingTranslateEnabled: Boolean = false,
     @SerialName("thinking_translate_base_url") val thinkingTranslateBaseUrl: String = "",
     @SerialName("thinking_translate_model") val thinkingTranslateModel: String = "",
@@ -82,41 +88,10 @@ internal data class DeviceWire(
     @SerialName("host_key") val hostKey: String = "",
     val fingerprint: String = "",
     val key: String = "",
-    @SerialName("default_harness") val defaultHarness: String = "",
-    @SerialName("auto_title") val autoTitle: Boolean = true,
-    @SerialName("next_suggestion") val nextSuggestion: Boolean = true,
-    @SerialName("idle_minutes") val idleMinutes: Int = 10,
-    @SerialName("thinking_translate_enabled") val thinkingTranslateEnabled: Boolean = false,
-    @SerialName("thinking_translate_base_url") val thinkingTranslateBaseUrl: String = "",
-    @SerialName("thinking_translate_model") val thinkingTranslateModel: String = "",
-    @SerialName("thinking_translate_reasoning_effort")
-    val thinkingTranslateReasoningEffort: String = "",
-    @SerialName("thinking_translate_has_key") val thinkingTranslateHasKey: Boolean = false,
-    @SerialName("thinking_translate_key_rev") val thinkingTranslateKeyRev: Long = 0L,
-    @SerialName("fastgui_enabled") val fastguiEnabled: Boolean = false,
-    @SerialName("fastgui_active_id") val fastguiActiveId: String = "",
-    @SerialName("fastgui_endpoints") val fastguiEndpoints: List<FastGuiEndpointWire>? = null,
-    @SerialName("fastgui_max_turns") val fastguiMaxTurns: Int = 0,
+    val settings: CoreSettingsWire = CoreSettingsWire(),
     @SerialName("settings_ready") val settingsReady: Boolean = false,
     val unavailable: String = "",
-) {
-    fun toCoreSettingsWire(): CoreSettingsWire =
-        CoreSettingsWire(
-            autoTitle = autoTitle,
-            idleMinutes = idleMinutes,
-            nextSuggestion = nextSuggestion,
-            thinkingTranslateEnabled = thinkingTranslateEnabled,
-            thinkingTranslateBaseUrl = thinkingTranslateBaseUrl,
-            thinkingTranslateModel = thinkingTranslateModel,
-            thinkingTranslateReasoningEffort = thinkingTranslateReasoningEffort,
-            thinkingTranslateHasKey = thinkingTranslateHasKey,
-            thinkingTranslateKeyRev = thinkingTranslateKeyRev,
-            fastguiEnabled = fastguiEnabled,
-            fastguiActiveId = fastguiActiveId,
-            fastguiEndpoints = fastguiEndpoints,
-            fastguiMaxTurns = fastguiMaxTurns,
-        )
-}
+)
 
 @Serializable
 internal data class SessionWire(

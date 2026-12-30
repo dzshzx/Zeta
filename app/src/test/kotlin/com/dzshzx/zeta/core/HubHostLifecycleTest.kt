@@ -7,6 +7,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -393,7 +394,7 @@ class HubHostLifecycleTest {
             writeText(
                 """
                 #!/bin/sh
-                echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                 while IFS= read -r line; do
                   echo "${'$'}line" >> "${rpcLog.path}"
                   id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')

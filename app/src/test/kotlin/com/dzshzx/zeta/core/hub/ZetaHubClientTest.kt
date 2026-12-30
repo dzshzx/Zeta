@@ -211,7 +211,7 @@ class ZetaHubClientTest {
             writeText(
                 """
                 #!/bin/sh
-                echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                 while IFS= read -r line; do
                   id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                   case "${'$'}line" in
@@ -271,7 +271,7 @@ class ZetaHubClientTest {
             writeText(
                 """
                 #!/bin/sh
-                echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                 while IFS= read -r line; do
                   id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                   case "${'$'}line" in
@@ -312,7 +312,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -382,7 +382,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -433,7 +433,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -489,7 +489,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -539,7 +539,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -802,7 +802,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo "zeta: 启动日志一行" >&2
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     read -r line
                     id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/^{"method":"init","id":\([0-9]*\).*/\1/p')
                     echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1}}'
@@ -843,7 +843,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     snaps=0
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
@@ -893,14 +893,15 @@ class ZetaHubClientTest {
     }
 
     @Test
-    fun protocolV2HandshakeSendsProtocolInInitAndSucceeds() {
-        val initLog = File(tempDir, "init-v2.log")
+    fun protocolV3HandshakeSendsProtocolInInitAndSucceeds() {
+        assertEquals(3, ZetaHubProtocol.PROTOCOL_VERSION)
+        val initLog = File(tempDir, "init-v3.log")
         val script =
-            File(tempDir, "v2-ok-hub.sh").apply {
+            File(tempDir, "v3-ok-hub.sh").apply {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -926,7 +927,7 @@ class ZetaHubClientTest {
         assertTrue(client.isRunning)
         assertEquals(3L, client.stateSeq)
         val initLine = initLog.readText().trim()
-        assertTrue("init 必须显式携带 protocol:2（实际：$initLine）", initLine.contains("\"protocol\":2"))
+        assertTrue("init 必须显式携带 protocol:3（实际：$initLine）", initLine.contains("\"protocol\":3"))
         assertTrue(client.call("ping").jsonObject.flag("pong"))
         assertTrue(appExits.isEmpty())
     }
@@ -943,15 +944,19 @@ class ZetaHubClientTest {
     fun helloNonIntegerProtocolEntersTerminalFailureWithoutExitAppOrRespawn() {
         assertHelloProtocolMismatchTerminal(
             name = "string-protocol",
-            helloLine = """echo '{"type":"hello","protocol":"2","pid":'$$'}'""",
+            helloLine = """echo '{"type":"hello","protocol":"3","pid":'$$'}'""",
         )
     }
 
     @Test
-    fun helloWrongProtocolVersionV1AndV99EnterTerminalFailureWithoutExitAppOrRespawn() {
+    fun helloWrongProtocolVersionV1V2AndV99EnterTerminalFailureWithoutExitAppOrRespawn() {
         assertHelloProtocolMismatchTerminal(
             name = "v1-protocol",
             helloLine = """echo '{"type":"hello","protocol":1,"pid":'$$'}'""",
+        )
+        assertHelloProtocolMismatchTerminal(
+            name = "v2-protocol",
+            helloLine = """echo '{"type":"hello","protocol":2,"pid":'$$'}'""",
         )
         assertHelloProtocolMismatchTerminal(
             name = "v99-protocol",
@@ -970,10 +975,10 @@ class ZetaHubClientTest {
                         """
                         #!/bin/sh
                         echo $$ >> "${spawns.path}"
-                        echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                        echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                         read -r line
                         id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                        echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: expected 2"}'
+                        echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: expected 3"}'
                         ${if (exitImmediately) "exit 1" else "exec sleep 30"}
                         """
                             .trimIndent() + "\n",
@@ -1036,7 +1041,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo $$ >> "${spawns.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -1168,7 +1173,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -1216,7 +1221,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo $$ >> "${spawns.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -1287,7 +1292,7 @@ class ZetaHubClientTest {
                     #!/bin/sh
                     trap 'echo term >> "${termFlag.path}"' TERM
                     echo $$ >> "${spawns.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -1396,7 +1401,7 @@ class ZetaHubClientTest {
                     #!/bin/sh
                     trap 'echo term >> "${termFlag.path}"' TERM
                     echo $$ >> "${spawns.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     read -r line
                     id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                     echo '{"type":"reply","id":'${'$'}id',"code":"protocol_mismatch","error":"protocol_mismatch: init mismatch"}'
@@ -1479,7 +1484,7 @@ class ZetaHubClientTest {
                     #!/bin/sh
                     trap 'echo term >> "${termFlag.path}"' TERM
                     echo $$ >> "${spawns.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -1718,7 +1723,7 @@ class ZetaHubClientTest {
                     #!/bin/sh
                     echo $$ >> "${spawns.path}"
                     n=$(wc -l < "${spawns.path}" | tr -d ' ')
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     read -r line
                     id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                     if [ "${'$'}n" -eq 1 ]; then
@@ -1862,7 +1867,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -1903,7 +1908,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo $$ >> "${spawns.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -2055,7 +2060,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -2111,7 +2116,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -2158,7 +2163,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo $$ >> "${spawns.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -2224,7 +2229,7 @@ class ZetaHubClientTest {
                 writeText(
                     """
                     #!/bin/sh
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -2282,7 +2287,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo 1 > "${latestFile.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
@@ -2339,7 +2344,7 @@ class ZetaHubClientTest {
                     """
                     #!/bin/sh
                     echo 1 > "${latestFile.path}"
-                    echo '{"type":"hello","protocol":2,"pid":'$$'}'
+                    echo '{"type":"hello","protocol":${ZetaHubProtocol.PROTOCOL_VERSION},"pid":'$$'}'
                     while IFS= read -r line; do
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in

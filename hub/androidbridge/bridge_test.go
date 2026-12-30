@@ -354,9 +354,9 @@ func TestRegisteredMethodsContract(t *testing.T) {
 	}
 }
 
-func TestProtocolV2HandshakeAndMismatch(t *testing.T) {
-	if Protocol != 2 {
-		t.Fatalf("Protocol = %d, want 2", Protocol)
+func TestProtocolV3HandshakeAndMismatch(t *testing.T) {
+	if Protocol != 3 {
+		t.Fatalf("Protocol = %d, want 3", Protocol)
 	}
 	cases := []struct {
 		name   string
@@ -364,13 +364,14 @@ func TestProtocolV2HandshakeAndMismatch(t *testing.T) {
 	}{
 		{name: "missing_protocol", params: map[string]any{"dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
 		{name: "v1_rejected", params: map[string]any{"protocol": 1, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
-		{name: "v3_rejected", params: map[string]any{"protocol": 3, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
+		{name: "v2_rejected", params: map[string]any{"protocol": 2, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
+		{name: "v4_rejected", params: map[string]any{"protocol": 4, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
 		{name: "v0_rejected", params: map[string]any{"protocol": 0, "dir": t.TempDir(), "device": "Pixel-Test", "lang": "zh-Hans"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h := startHarness(t)
-			if h.hello.Type != "hello" || h.hello.Protocol != 2 || h.hello.PID <= 0 {
+			if h.hello.Type != "hello" || h.hello.Protocol != 3 || h.hello.PID <= 0 {
 				t.Fatalf("unexpected hello: %+v", h.hello)
 			}
 			id := h.allocID()

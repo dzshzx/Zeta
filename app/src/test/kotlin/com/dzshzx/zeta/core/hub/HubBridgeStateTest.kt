@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.wire.ChatWire
+import com.dzshzx.zeta.core.hub.wire.CoreSettingsWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ItemAppendWire
@@ -366,7 +367,7 @@ class HubBridgeStateTest {
                 target = "keep@host",
                 home = "/home/keep",
                 defaultCwd = "/home/keep",
-                defaultHarness = Harnesses.AGY,
+                settings = CoreSettingsWire(defaultHarness = Harnesses.AGY),
             )
         val remoteId = "r-del-01"
         val remoteDevice =
@@ -376,7 +377,7 @@ class HubBridgeStateTest {
                 target = "dev@host",
                 home = "/home/dev",
                 defaultCwd = "/home/dev/work",
-                defaultHarness = Harnesses.AGY,
+                settings = CoreSettingsWire(defaultHarness = Harnesses.AGY),
             )
         transport.setSnapshot(
             StateWire(

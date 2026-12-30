@@ -95,7 +95,7 @@ class HubFormatException(field: String, expected: String) :
     IllegalStateException("zeta-hub field \"$field\" is not $expected")
 
 internal object ZetaHubProtocol {
-    const val PROTOCOL_VERSION = 2
+    const val PROTOCOL_VERSION = 3
     const val CODE_PROTOCOL_MISMATCH = "protocol_mismatch"
 
     val json: Json = HubWireJson.json

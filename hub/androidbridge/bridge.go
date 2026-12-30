@@ -1,6 +1,6 @@
 // Package androidbridge 实现 Android 端通过子进程 stdio JSON-line 管道驱动 hub/mobile 核心的协议层。
 //
-// 启动后首行输出 {"type":"hello","protocol":2,"pid":<pid>}，随后逐行读取 Android 发来的 JSON 请求
+// 启动后首行输出 {"type":"hello","protocol":3,"pid":<pid>}，随后逐行读取 Android 发来的 JSON 请求
 // （init、call、drop_all、drop_key、parse_key、answer、shutdown），
 // 并主动推送状态变更通知（changed）、结构化对话与手机工具事件（event）
 // 及反向回调请求（call: public_key/sign/resolve/list_keys/imported_key）。
@@ -37,7 +37,7 @@ import (
 )
 
 // Protocol 是管道协议版本号，首行 hello 与 init 握手均须显式对齐。
-const Protocol = 2
+const Protocol = 3
 
 // CodeProtocolMismatch 是管道握手协议版本缺失或不匹配时的确定性错误码。
 const CodeProtocolMismatch = "protocol_mismatch"

@@ -99,6 +99,7 @@ internal data class HarnessInfoWire(
     @SerialName("permission_mode_options")
     val permissionModeOptions: List<HarnessOptionWire>? = null,
     @SerialName("default_mode") val defaultMode: String = "",
+    @SerialName("mode_unset") val modeUnset: HarnessOptionWire? = null,
     @SerialName("mode_aliases") val modeAliases: Map<String, String>? = null,
     @SerialName("tool_permission_options")
     val toolPermissionOptions: List<HarnessOptionWire>? = null,

@@ -2,9 +2,22 @@ package coreapi
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+func structParams(v any) (params, error) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, err
+	}
+	var p params
+	if err := json.Unmarshal(b, &p); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
 
 // 这一组是 system.* 方法：这台主机的负载、闲置超时和 CLI 版本。
 
@@ -26,48 +39,9 @@ func (cl *Client) Settings(ctx context.Context) (sessionproto.CoreSettings, erro
 
 // SetSettings 按补丁改这台主机核心持有的主机级设置，返回改后的快照并推送给订阅客户端（system.set_settings）。
 func (cl *Client) SetSettings(ctx context.Context, patch sessionproto.CoreSettingsPatch) (sessionproto.CoreSettings, error) {
-	p := params{}
-	if patch.DefaultHarness != nil {
-		p["default_harness"] = *patch.DefaultHarness
-	}
-	if patch.AutoTitle != nil {
-		p["auto_title"] = *patch.AutoTitle
-	}
-	if patch.NextSuggestion != nil {
-		p["next_suggestion"] = *patch.NextSuggestion
-	}
-	if patch.DefaultCwd != nil {
-		p["default_cwd"] = *patch.DefaultCwd
-	}
-	if patch.IdleMinutes != nil {
-		p["idle_minutes"] = *patch.IdleMinutes
-	}
-	if patch.ThinkingTranslateEnabled != nil {
-		p["thinking_translate_enabled"] = *patch.ThinkingTranslateEnabled
-	}
-	if patch.ThinkingTranslateBaseURL != nil {
-		p["thinking_translate_base_url"] = *patch.ThinkingTranslateBaseURL
-	}
-	if patch.ThinkingTranslateModel != nil {
-		p["thinking_translate_model"] = *patch.ThinkingTranslateModel
-	}
-	if patch.ThinkingTranslateReasoningEffort != nil {
-		p["thinking_translate_reasoning_effort"] = *patch.ThinkingTranslateReasoningEffort
-	}
-	if patch.ThinkingTranslateAPIKey != nil {
-		p["thinking_translate_api_key"] = *patch.ThinkingTranslateAPIKey
-	}
-	if patch.FastGUIEnabled != nil {
-		p["fastgui_enabled"] = *patch.FastGUIEnabled
-	}
-	if patch.FastGUIActiveID != nil {
-		p["fastgui_active_id"] = *patch.FastGUIActiveID
-	}
-	if patch.FastGUIMaxTurns != nil {
-		p["fastgui_max_turns"] = *patch.FastGUIMaxTurns
-	}
-	if patch.IfUnset {
-		p["if_unset"] = true
+	p, err := structParams(patch)
+	if err != nil {
+		return sessionproto.CoreSettings{}, err
 	}
 	return get[sessionproto.CoreSettings](ctx, cl.c, "system.set_settings", p)
 }
@@ -87,25 +61,9 @@ type SaveFastGUIEndpointRequest struct {
 
 // SaveFastGUIEndpoint 在远端主机新增或编辑单套 FastGUI 端点配置，返回最新 CoreSettings 并推送订阅客户端（system.save_fastgui_endpoint）。
 func (cl *Client) SaveFastGUIEndpoint(ctx context.Context, req SaveFastGUIEndpointRequest) (sessionproto.CoreSettings, error) {
-	p := params{
-		"name":     req.Name,
-		"base_url": req.BaseURL,
-		"model":    req.Model,
-	}
-	if req.EndpointID != "" {
-		p["endpoint_id"] = req.EndpointID
-	}
-	if req.ReasoningEffort != "" {
-		p["reasoning_effort"] = req.ReasoningEffort
-	}
-	if req.APIKey != nil {
-		p["api_key"] = *req.APIKey
-	}
-	if req.Activate {
-		p["activate"] = true
-	}
-	if req.AllowFailover {
-		p["allow_failover"] = true
+	p, err := structParams(req)
+	if err != nil {
+		return sessionproto.CoreSettings{}, err
 	}
 	return get[sessionproto.CoreSettings](ctx, cl.c, "system.save_fastgui_endpoint", p)
 }
@@ -136,21 +94,9 @@ type FastGUITestResult struct {
 
 // TestFastGUI 在远端主机上测试 FastGUI 端点连通性与思考配置（system.test_fastgui）。
 func (cl *Client) TestFastGUI(ctx context.Context, req FastGUITestRequest) (FastGUITestResult, error) {
-	p := params{}
-	if req.EndpointID != "" {
-		p["endpoint_id"] = req.EndpointID
-	}
-	if req.BaseURL != nil {
-		p["base_url"] = *req.BaseURL
-	}
-	if req.APIKey != nil {
-		p["api_key"] = *req.APIKey
-	}
-	if req.Model != nil {
-		p["model"] = *req.Model
-	}
-	if req.ReasoningEffort != nil {
-		p["reasoning_effort"] = *req.ReasoningEffort
+	p, err := structParams(req)
+	if err != nil {
+		return FastGUITestResult{}, err
 	}
 	return get[FastGUITestResult](ctx, cl.c, "system.test_fastgui", p)
 }
@@ -172,12 +118,9 @@ type ThinkingTranslateResult struct {
 
 // TranslateThinking 请求远端主机翻译单块思维链正文（system.translate_thinking）。
 func (cl *Client) TranslateThinking(ctx context.Context, req ThinkingTranslateRequest) (ThinkingTranslateResult, error) {
-	p := params{"text": req.Text}
-	if req.Lang != "" {
-		p["lang"] = req.Lang
-	}
-	if req.Manual {
-		p["manual"] = true
+	p, err := structParams(req)
+	if err != nil {
+		return ThinkingTranslateResult{}, err
 	}
 	return get[ThinkingTranslateResult](ctx, cl.c, "system.translate_thinking", p)
 }
@@ -199,18 +142,9 @@ type ThinkingTranslateTestResult struct {
 
 // TestThinkingTranslate 在远端主机上测试思维链翻译端点连通性与配置（system.test_thinking_translate）。
 func (cl *Client) TestThinkingTranslate(ctx context.Context, req ThinkingTranslateTestRequest) (ThinkingTranslateTestResult, error) {
-	p := params{}
-	if req.BaseURL != nil {
-		p["base_url"] = *req.BaseURL
-	}
-	if req.APIKey != nil {
-		p["api_key"] = *req.APIKey
-	}
-	if req.Model != nil {
-		p["model"] = *req.Model
-	}
-	if req.ReasoningEffort != nil {
-		p["reasoning_effort"] = *req.ReasoningEffort
+	p, err := structParams(req)
+	if err != nil {
+		return ThinkingTranslateTestResult{}, err
 	}
 	return get[ThinkingTranslateTestResult](ctx, cl.c, "system.test_thinking_translate", p)
 }
