@@ -5,7 +5,6 @@ import android.app.Notification
 import android.graphics.Rect
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
@@ -31,7 +30,6 @@ import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -40,7 +38,6 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowPowerManager
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class TurnAlertsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

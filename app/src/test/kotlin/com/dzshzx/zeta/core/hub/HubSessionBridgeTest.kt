@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
@@ -43,13 +42,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class HubSessionBridgeTest {
     @get:Rule val tempDirRule = TestDir("zeta-hub-session-bridge")

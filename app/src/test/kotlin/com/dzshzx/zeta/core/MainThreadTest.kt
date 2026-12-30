@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import android.os.Looper
-import com.dzshzx.zeta.RobolectricTests
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
@@ -9,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -17,7 +15,6 @@ import org.robolectric.annotation.Config
 
 /** Robolectric 里测试跑在主线程上，主线程的消息要手动放（idle）：用它摆出“主线程忙着、没空执行”的情形。 */
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class MainThreadTest {
     private fun <T> fromWorker(call: () -> T): Result<T> {

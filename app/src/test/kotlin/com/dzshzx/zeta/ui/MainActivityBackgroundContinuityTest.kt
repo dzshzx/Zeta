@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.FocusParam
 import com.dzshzx.zeta.core.NoticeTestDriver
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -14,7 +13,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -23,7 +21,6 @@ import org.robolectric.annotation.Config
 
 /** `post-v4.0.2` `87a9f5c` 防回归：关闭 [MainActivity] 绝不中断仍在后台进行的对话或撤掉保活超级岛。 */
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class MainActivityBackgroundContinuityTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

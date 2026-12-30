@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.hub.HubSessionDecoder
 import com.dzshzx.zeta.core.hub.wire.SessionWire
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -12,14 +11,12 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class SessionListTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

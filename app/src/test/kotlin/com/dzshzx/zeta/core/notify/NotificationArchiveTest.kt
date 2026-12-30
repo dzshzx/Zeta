@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core.notify
 import android.app.Notification
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.TestDir
 import java.io.File
@@ -21,11 +20,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-@Category(RobolectricTests::class)
 @RunWith(RobolectricTestRunner::class)
 class NotificationArchiveTest {
     @get:Rule val tempDir = TestDir("notify-archive-")

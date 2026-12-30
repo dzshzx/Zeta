@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Settings
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -12,13 +11,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class ApkCheckTest {
     private val debug = "b350fad0e6e35e4e717875cc3131e47b96d98482a3f1c9451295217435f91746"

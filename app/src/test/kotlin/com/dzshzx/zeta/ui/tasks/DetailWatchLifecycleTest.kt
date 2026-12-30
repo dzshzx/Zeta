@@ -15,7 +15,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TaskOutput
@@ -56,10 +55,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.robolectric.Shadows.shadowOf
 
-@Category(RobolectricTests::class)
 class DetailWatchLifecycleTest : ComposeUiTest() {
     private val transports = mutableListOf<InMemoryHubTransport>()
 

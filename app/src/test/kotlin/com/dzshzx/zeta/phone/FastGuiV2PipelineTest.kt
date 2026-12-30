@@ -11,7 +11,6 @@ import android.os.HandlerThread
 import android.os.Looper
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.PhoneHost
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ZetaRuntime
@@ -35,7 +34,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
@@ -43,7 +41,6 @@ import org.robolectric.annotation.Config
 
 /** Wave 2 Robolectric 单元测试：GPU 降采样、慢 App 记忆、等待去重、滚动合树、stickyVision、run_steps 与回收池集成。 */
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class FastGuiV2PipelineTest {
     private val app: Application

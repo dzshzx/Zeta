@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.conv.replyJson
 import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.hub.HubChatDecoder
@@ -19,13 +18,11 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class AgyNativeAndColdStartTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

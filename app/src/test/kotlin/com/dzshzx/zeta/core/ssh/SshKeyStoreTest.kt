@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.ssh
 
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
@@ -13,13 +12,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 class SshKeyStoreTest {
     @Test
     fun deleteImportedKeyResetsAffectedHostsToAuto() {

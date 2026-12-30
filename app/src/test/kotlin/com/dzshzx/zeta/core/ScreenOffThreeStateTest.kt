@@ -6,7 +6,6 @@ import android.app.KeyguardManager
 import android.content.Intent
 import android.os.PowerManager
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.hub.HubChatState
@@ -24,7 +23,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -32,7 +30,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class ScreenOffThreeStateTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

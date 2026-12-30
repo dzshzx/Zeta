@@ -151,6 +151,11 @@ class DiagnosticsScreenMotionTest : ComposeUiTest(motionScale = 1f) {
         assertEquals(0, outerBacks)
         assertEquals(0, diagBacks)
 
+        awaitNodes(hasText(Fixtures.vps.name), present = false)
+        compose.onNodeWithText("/tmp/err.log").assertExists()
+        assertEquals(0, outerBacks)
+        assertEquals(0, diagBacks)
+
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         advanceUi(32L)
         compose.onNodeWithText("/tmp/err.log").assertExists()

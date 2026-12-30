@@ -26,14 +26,12 @@ import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.ui.overlay.SnapshotNotifier
 import java.time.ZoneId
 import java.util.TimeZone
 import org.junit.Rule
-import org.junit.experimental.categories.Category
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
@@ -57,7 +55,6 @@ private val TestZone: ZoneId = ZoneId.of("Asia/Shanghai")
  * 使用 Robolectric 支持的最高版本；真机系统能力（root、无障碍、悬浮窗、虚拟屏、CLI 进程）不在此层模拟，见 [Fixtures]。
  */
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
 abstract class ComposeUiTest(motionScale: Float = 0f) {
     private val setup =

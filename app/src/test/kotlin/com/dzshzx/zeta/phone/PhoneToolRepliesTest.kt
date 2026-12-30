@@ -2,7 +2,6 @@ package com.dzshzx.zeta.phone
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
@@ -22,13 +21,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class PhoneToolRepliesTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

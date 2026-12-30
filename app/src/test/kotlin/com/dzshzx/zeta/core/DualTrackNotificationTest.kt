@@ -4,7 +4,6 @@ import android.Manifest
 import android.app.Application
 import android.app.Notification
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,7 +12,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
@@ -29,7 +27,6 @@ import org.robolectric.annotation.Config
  * 3. 标准降级轨道：不设 `EXTRA_REQUEST_PROMOTED_ONGOING`。
  */
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class DualTrackNotificationTest {
     private val app: Application

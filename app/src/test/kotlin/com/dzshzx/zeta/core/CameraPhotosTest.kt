@@ -3,21 +3,18 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.RobolectricTests
 import java.io.File
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /** 附件菜单「拍照」的照片文件：交给相机的地址输入栏读得到，没拍成的、没人再读的旧照片会删掉。 */
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class CameraPhotosTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()

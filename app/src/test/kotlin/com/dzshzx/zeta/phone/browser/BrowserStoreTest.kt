@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.phone.browser
 
 import android.os.Bundle
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.SecretBox
 import java.io.File
 import org.junit.Assert.assertArrayEquals
@@ -10,12 +9,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-@Category(RobolectricTests::class)
 @RunWith(RobolectricTestRunner::class)
 class BrowserStoreTest {
     @get:Rule val folder = TemporaryFolder()

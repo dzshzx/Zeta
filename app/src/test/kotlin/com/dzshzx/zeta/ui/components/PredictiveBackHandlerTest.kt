@@ -9,7 +9,6 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.createTestNavInput
 import kotlinx.coroutines.Job
@@ -20,9 +19,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 
-@Category(RobolectricTests::class)
 class PredictiveBackHandlerTest : ComposeUiTest() {
     private data class HierarchicalDispatcher(
         val root: NavigationEventDispatcher,

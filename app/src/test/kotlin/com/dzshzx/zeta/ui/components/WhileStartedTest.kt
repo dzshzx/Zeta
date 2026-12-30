@@ -9,13 +9,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.ui.ComposeUiTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.junit.experimental.categories.Category
 
-@Category(RobolectricTests::class)
 class WhileStartedTest : ComposeUiTest() {
     @Test
     fun followsOnlyWhileTheScreenIsStarted() {

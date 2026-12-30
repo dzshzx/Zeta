@@ -6,7 +6,6 @@ import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
-import com.dzshzx.zeta.RobolectricTests
 import com.dzshzx.zeta.core.joinThreadsNamed
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
@@ -24,7 +23,6 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -32,7 +30,6 @@ import org.robolectric.shadows.ShadowSystemClock
 
 /** 真的 [VirtualScreen] 配一个假的辅助进程：睡和醒的每条路都要按先后通知到，包括绕过 [AgentDisplaySlot] 的全屏查看。 */
 @RunWith(RobolectricTestRunner::class)
-@Category(RobolectricTests::class)
 @Config(sdk = [37])
 class VirtualScreenPowerTest {
     /** 按先后记下发给辅助进程的命令和两个通知。 */
