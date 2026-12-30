@@ -447,7 +447,7 @@ if [[ -z $skip_gradle ]]; then
       if (kind == "app_pages") app_pages_ran++
       else if (kind == "conv_bridge") conv_bridge_ran++
       split(substr($0, RSTART, RLENGTH), f, "\"")
-      if (f[6] + 0 > 60) slow = slow sprintf("  %s.%s：%s 秒\n", f[4], f[2], f[6])
+      if (f[6] + 0 > 30) slow = slow sprintf("  %s.%s：%s 秒\n", f[4], f[2], f[6])
     }
     kind != "" && $0 ~ /^[[:space:]]*<skipped([[:space:]]|\/|>|$)/ {
       guard_skipped++
@@ -458,7 +458,7 @@ if [[ -z $skip_gradle ]]; then
         exit 1
       }
       if (slow != "") {
-        printf "check: 这些单元测试用例超过 60 秒（先查是不是在白等，见 app/build.gradle.kts 的测试任务）：\n%s", slow > "/dev/stderr"
+        printf "check: 这些单元测试用例超过 30 秒（先查是不是在白等，见 app/build.gradle.kts 的测试任务）：\n%s", slow > "/dev/stderr"
         exit 1
       }
       if (app_pages_ran == 0 || conv_bridge_ran == 0 || guard_skipped > 0) {

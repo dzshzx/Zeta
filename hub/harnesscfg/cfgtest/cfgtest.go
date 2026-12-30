@@ -1,5 +1,5 @@
 // Package cfgtest 是测试用的 coreapi.Caller：在本机的临时 HOME 里起一个真的 zeta-helper serve（从仓根的 helper/
-// 源码编，先经 client/testinput 读取 helper/ 源码树让 go test 缓存感知变更），经它的标准输入输出收发 config.* 请求。
+// 源码编，先读取 go.mod/go.sum 并经 client/testinput 读取 helper/ 与 tools/fake-agy/ 源码树让 go test 缓存感知变更），经它的标准输入输出收发 config.* 请求。
 // PATH 最前面放假 agy 程序（tools/fake-agy），不碰本机真的 agy。只给测试用。
 package cfgtest
 
@@ -53,10 +53,24 @@ func helper() (string, error) {
 			buildErr = err
 			return
 		}
-		// 打开一遍 helper 源码：编它的是子进程，go test 的缓存看不见
-		if err := testinput.Tree(src); err != nil {
-			buildErr = err
-			return
+		repoRoot := filepath.Dir(src)
+		for _, p := range []string{
+			filepath.Join(repoRoot, "go.mod"),
+			filepath.Join(repoRoot, "go.sum"),
+		} {
+			if _, err := os.ReadFile(p); err != nil {
+				buildErr = err
+				return
+			}
+		}
+		for _, tree := range []string{
+			src,
+			filepath.Join(repoRoot, "tools", "fake-agy"),
+		} {
+			if err := testinput.Tree(tree); err != nil {
+				buildErr = err
+				return
+			}
 		}
 		dir, err := os.MkdirTemp("", "cfgtest-")
 		if err != nil {
@@ -70,7 +84,6 @@ func helper() (string, error) {
 			buildErr = fmt.Errorf("编不出 zeta-helper：%v\n%s", err, out)
 			return
 		}
-		repoRoot := filepath.Dir(src)
 		agyName := "agy"
 		if runtime.GOOS == "windows" {
 			agyName += ".exe"
