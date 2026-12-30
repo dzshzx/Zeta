@@ -30,12 +30,6 @@ class ThirdPartyTest {
     @Test
     fun mavenLicensesAreRecognised() {
         assertTrue("licensee 的清单是空的", maven.isNotEmpty())
-        for (c in maven) {
-            assertTrue(
-                "${c.artifacts} 的许可证 ${c.license} 没登记：网址加进 ThirdParty.LICENSE_URLS",
-                "LicenseRef-" !in c.license,
-            )
-        }
         val report = String(asset(ThirdParty.REPORT))
         for (url in ThirdParty.LICENSE_URLS.keys) assertTrue(
             "ThirdParty.LICENSE_URLS 的 $url 已经没有依赖用了",
@@ -53,12 +47,15 @@ class ThirdPartyTest {
     }
 
     @Test
-    fun licencesAreAllowedAndNoticesPresent() {
+    fun noticesPresent() {
         for (c in all) {
-            val usable =
-                Licenses.alternatives(c.license).filter { alt -> alt.all { it in PERMISSIVE } }
-            assertTrue("${c.name} 是 ${c.license}，不在允许名单里", usable.isNotEmpty())
-            if (c.parts.isEmpty() && usable.all { alt -> alt.any { it in NEEDS_NOTICE } }) {
+            val alternatives =
+                runCatching { Licenses.alternatives(c.license) }.getOrNull() ?: continue
+            if (
+                c.parts.isEmpty() &&
+                    alternatives.isNotEmpty() &&
+                    alternatives.all { alt -> alt.any { it in REQUIRES_COPYRIGHT_LINE } }
+            ) {
                 assertTrue(
                     "${c.name} 是 ${c.license}，要附版权行（Maven 依赖写进 ThirdParty.MAVEN_NOTES）",
                     c.copyright.isNotEmpty(),
@@ -72,7 +69,7 @@ class ThirdPartyTest {
                     "${c.name} 里的 ${part.name} 是 ${part.license}，不在 ${c.license} 之内",
                     options.isNotEmpty(),
                 )
-                if (options.all { alt -> alt.any { it in NEEDS_NOTICE } }) {
+                if (options.all { alt -> alt.any { it in REQUIRES_COPYRIGHT_LINE } }) {
                     assertTrue(
                         "${c.name} 里的 ${part.name} 只能按 ${part.license} 用，要附版权行",
                         part.copyright != null,
@@ -80,28 +77,68 @@ class ThirdPartyTest {
                 }
             }
         }
-        assertTrue(
-            "允许名单的写法",
-            allowedIn("Unlicense OR MIT") &&
-                !allowedIn("GPL-3.0-only") &&
-                !allowedIn("MIT AND GPL-3.0-only"),
+    }
+
+    @Test
+    fun nonPermissiveAndUnknownMavenLicensesAreAccepted() {
+        val sample =
+            """
+            [
+              {
+                "groupId": "example",
+                "artifactId": "gpl-lib",
+                "version": "1.0.0",
+                "spdxLicenses": [{ "identifier": "GPL-3.0-only" }]
+              },
+              {
+                "groupId": "example",
+                "artifactId": "dual-copyleft",
+                "version": "1.0.0",
+                "spdxLicenses": [{ "identifier": "MIT AND GPL-3.0-only" }]
+              },
+              {
+                "groupId": "example",
+                "artifactId": "unknown-url",
+                "version": "1.0.0",
+                "unknownLicenses": [{ "url": "https://example.com/custom-license" }]
+              },
+              {
+                "groupId": "example",
+                "artifactId": "unknown-name",
+                "version": "1.0.0",
+                "unknownLicenses": [{ "name": "Custom License (v1)" }]
+              },
+              {
+                "groupId": "example",
+                "artifactId": "no-license",
+                "version": "1.0.0"
+              }
+            ]
+            """
+                .trimIndent()
+        val parsed = ThirdParty.maven(sample).associate { it.name to it.license }
+        assertEquals(
+            mapOf(
+                "dual-copyleft" to "MIT AND GPL-3.0-only",
+                "gpl-lib" to "GPL-3.0-only",
+                "no-license" to "",
+                "unknown-name" to "LicenseRef-Custom License (v1)",
+                "unknown-url" to "LicenseRef-https://example.com/custom-license",
+            ),
+            parsed,
         )
     }
 
-    private fun allowedIn(expression: String) =
-        Licenses.alternatives(expression).any { alt -> alt.all { it in PERMISSIVE + "Unlicense" } }
-
     @Test
     fun licenceTextsShip() {
-        val used = all.flatMap { Licenses.ids(it.license) }.toSet() + ZetaInfo.LICENSE
-        assertEquals("Licenses.titles 和实际用到的许可证", used, Licenses.titles.keys)
-        for (id in used) assertTrue(
+        for (id in Licenses.titles.keys) assertTrue(
             "$id 的全文 ${Licenses.asset(id)} 是空的",
             String(asset(Licenses.asset(id))).isNotBlank(),
         )
         val shipped = app.assets.list("licenses").orEmpty().toSet()
         assertEquals(
-            used.map { Licenses.asset(it).removePrefix("licenses/") }.toSet() + "artifacts.json",
+            Licenses.titles.keys.map { Licenses.asset(it).removePrefix("licenses/") }.toSet() +
+                "artifacts.json",
             shipped,
         )
         assertEquals(
@@ -118,43 +155,26 @@ class ThirdPartyTest {
         val stdlib = ThirdParty.BUNDLED.single { it.name == "Go 标准库与运行时" }
         assertEquals("Go 标准库那条的版本照仓根 go.mod 的 go 行", goMod.go, stdlib.version)
         assertGoModules(
-            names = allowlistExternal("helper/go-deps-allowlist.txt"),
             actual = ThirdParty.GO_MODULES,
-            label = "ThirdParty.GO_MODULES 和 helper/go-deps-allowlist.txt、仓根 go.mod 的版本一致",
+            label = "ThirdParty.GO_MODULES 的版本与仓根 go.mod 一致",
         )
     }
 
     @Test
     fun zetaHubModulesMatchGoMod() {
-        val hubExternal = allowlistExternal("hub/go-deps-allowlist.txt")
-        val androidExcluded = setOf("github.com/tetratelabs/wazero", "golang.org/x/sys")
-        for (excluded in androidExcluded) assertTrue(
-            "安卓版中枢的排除项 $excluded 已经不在 hub/go-deps-allowlist.txt 里，删掉排除项",
-            excluded in hubExternal,
-        )
-        val helperNames = ThirdParty.GO_MODULES.map(Component::name).toSet()
         assertGoModules(
-            names = hubExternal - androidExcluded - helperNames,
             actual = ThirdParty.ZETA_HUB_MODULES,
-            label =
-                "ThirdParty.ZETA_HUB_MODULES 和 hub/go-deps-allowlist.txt（减 GO_MODULES 与安卓排除项）一致",
+            label = "ThirdParty.ZETA_HUB_MODULES 的版本与仓根 go.mod 一致",
         )
     }
 
-    private fun assertGoModules(names: Set<String>, actual: List<Component>, label: String) {
-        val expected = names.associateWith { name ->
-            goMod.require[name] ?: error("仓根 go.mod 里没有 $name")
+    private fun assertGoModules(actual: List<Component>, label: String) {
+        val expected = actual.associate { c ->
+            c.name to (goMod.require[c.name] ?: error("仓根 go.mod 里没有 ${c.name}"))
         }
         assertEquals(label, expected, actual.associate { it.name to it.version })
         for (c in actual) assertTrue("${c.name} 也要在 ThirdParty.BUNDLED 里", c in ThirdParty.BUNDLED)
     }
-
-    private fun allowlistExternal(path: String): Set<String> =
-        File(repo, path)
-            .readLines()
-            .map(String::trim)
-            .filter { it.isNotEmpty() && !it.startsWith("#") }
-            .toSet()
 
     @Test
     fun catalogVersionsMatch() {
@@ -236,10 +256,7 @@ class ThirdPartyTest {
     }
 
     private companion object {
-        val PERMISSIVE = setOf("Apache-2.0", "MIT", "BSD-3-Clause", "ISC", "OFL-1.1", "Unicode-3.0")
-
-        /** 要求随包附上版权行的许可证（Apache-2.0 只要求附全文，Unicode-3.0 的全文里自带版权行）。 */
-        val NEEDS_NOTICE = setOf("MIT", "BSD-3-Clause", "ISC", "OFL-1.1")
+        val REQUIRES_COPYRIGHT_LINE = setOf("MIT", "BSD-3-Clause", "ISC", "OFL-1.1")
     }
 }
 

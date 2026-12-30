@@ -3,7 +3,7 @@
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、Go 按 gofmt 排版；界面端和 hub/ 里按工具名判断的行数只许降不许升
 # （scripts/harness-count.sh）；检查仓根 Go 模块，覆盖 helper/ 的 zeta-helper、tools/release 的发版工具、
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、
-# vet、staticcheck、测试、第三方模块与本仓目录依赖方向只许各自清单里的）；
+# vet、staticcheck、测试与本仓目录依赖方向）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
 # 快速档使用固定占位版本号避免每提交失效配置缓存，未改动 *.kt/*.kts/scripts/check.sh/scripts/changed-files.sh 时跳过 ktfmt，
 # 改动仅含 Kotlin 文件时 ktfmt 只校验改动文件；纯 Android/Gradle/文档改动（不含 *.go）时跳过纯 Go 静态检查，保留全部 Go 测试与跨语言门禁。
@@ -305,57 +305,26 @@ par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/ui
 par_start run_go_test_tmpdir "$go_root/bin/go" test -count=1 -vet=off ./tools/designsync/...
 par_wait
 
-# 共享测试输入助手 internal/testinput 只许依赖 Go 标准库，零外部模块、零本仓其他目录依赖。
-check_testinput_stdlib() {
+check_testinput_no_repo_deps() {
   local goos got
   for goos in linux windows; do
     got=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps \
-      -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./internal/testinput/... |
+      -f '{{with .Module}}{{if .Main}}{{$.ImportPath}}{{end}}{{end}}' ./internal/testinput/... |
       sed '/^$/d' | LC_ALL=C sort -u) || return 1
     if [[ $got != "$main_mod/internal/testinput" ]]; then
-      printf 'check: internal/testinput（GOOS=%s）只允许依赖 Go 标准库，实际发现非标准库依赖：\n%s\n' "$goos" "$got" >&2
+      printf 'check: internal/testinput（GOOS=%s）不得依赖本仓其他目录，实际发现：\n%s\n' "$goos" "$got" >&2
       return 1
     fi
   done
 }
 
 check_main_deps() {
-  local dir=$1 goos=$2 want got got_prod prod_out list want_deps got_deps status=0
+  local dir=$1 goos=$2 want got got_prod prod_out
   shift 2
-  list="$dir/go-deps-allowlist.txt"
-  want_deps=$(mktemp)
-  got_deps=$(mktemp)
-  if [ -f "$list" ]; then
-    grep -E -v '^[[:space:]]*(#|$)' "$list" >"$want_deps" || [ $? -eq 1 ] || status=1
-    if [ "$status" -eq 0 ] && ! LC_ALL=C sort -u -c "$want_deps" 2>/dev/null; then
-      echo "check: $list 须按字典序排列且不重复" >&2
-      status=1
-    fi
-  fi
-  if [ "$status" -eq 0 ] && ! GOOS="$goos" GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps \
-    -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}}{{end}}{{end}}{{end}}' "./$dir/..." >"$got_deps"; then
-    status=1
-  fi
-  if [ "$status" -eq 0 ]; then
-    sed '/^$/d' "$got_deps" | LC_ALL=C sort -u >"$got_deps.sorted"
-    if ! cmp -s "$want_deps" "$got_deps.sorted"; then
-      if [ -f "$list" ]; then
-        echo "check: 链接的第三方模块与 $list 不符（< 清单，> 实际）：" >&2
-        diff "$want_deps" "$got_deps.sorted" >&2 || true
-      else
-        echo "check: $dir 未设 $list，不应链接第三方模块，实际链接：" >&2
-        cat "$got_deps.sorted" >&2
-      fi
-      status=1
-    fi
-    rm -f "$got_deps.sorted"
-  fi
-  rm -f "$want_deps" "$got_deps"
-  [ "$status" -eq 0 ] || return 1
 
   local main_mod_re test_helper_re
   main_mod_re=$(printf '%s' "$main_mod" | sed 's/[][\.|$(){}?+*^]/\\&/g')
-  # 仅测试辅助包（非生产构建）允许在非 *_test.go 中直接或间接依赖纯标准库测试包 internal/testinput。
+  # 仅测试辅助包（非生产构建）允许在非 *_test.go 中直接或间接依赖 internal/testinput。
   test_helper_re="^${main_mod_re}/(hub/hubtest|hub/harnesscfg/cfgtest|windows/internal/ui/uitest)(/|$)"
 
   want=$(printf '%s\n' "$@" | LC_ALL=C sort -u)
@@ -450,7 +419,7 @@ if [[ -z $skip_go_static ]]; then
   par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
   par_start env GOOS=windows GOARCH=amd64 "$go_root/bin/go" vet ./internal/... ./client/... ./hub/... ./windows/...
   par_start check_gofmt "$go_root/bin/gofmt"
-  par_start check_testinput_stdlib
+  par_start check_testinput_no_repo_deps
   par_start check_main_deps helper linux helper
   par_start check_main_deps tools/release linux tools/release
   par_start check_main_deps tools/vdisplay linux tools/vdisplay

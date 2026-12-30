@@ -8465,7 +8465,7 @@
   "@aboutLibraries": {
     "description": "「开源许可」页上 Maven 依赖那一组的标题。"
   },
-  "aboutLibrariesFooter": "{count, plural, other {共 {count} 项，于构建时根据本版本打包的依赖自动生成；仅收录通过许可证审核的组件。}}",
+  "aboutLibrariesFooter": "{count, plural, other {共 {count} 项，于构建时根据本版本打包的依赖自动生成。}}",
   "@aboutLibrariesFooter": {
     "description": "「开源许可」页依赖库清单下面的说明；count 是清单里有几项。",
     "placeholders": {

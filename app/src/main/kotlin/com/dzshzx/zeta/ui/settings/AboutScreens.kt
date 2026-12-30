@@ -162,7 +162,11 @@ private fun ComponentRow(component: Component, onClick: () -> Unit) {
 @Composable
 internal fun ComponentScreen(component: Component, onBack: () -> Unit) {
     val context = LocalContext.current
-    val ids = Licenses.ids(component.license)
+    val ids = runCatching {
+        Licenses.ids(component.license)
+    }
+        .getOrElse { listOfNotNull(component.license.takeIf(String::isNotBlank)) }
+        .filter { it in Licenses.titles }
     val texts = ids.map { rememberAssetText(Licenses.asset(it)) }
     MiuixPage(title = component.name, onBack = onBack) {
         item(key = "info") {

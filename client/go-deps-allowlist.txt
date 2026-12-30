@@ -1,3 +1,0 @@
-# 客户端共用的 Go 代码（client/）链接的模块：直连设备的 SSH（x/crypto）、zstd 流式解压（klauspost/compress）。scripts/check.sh 的 check_main_deps 按本清单核对，多一个都失败
-github.com/klauspost/compress
-golang.org/x/crypto

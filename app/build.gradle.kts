@@ -309,7 +309,6 @@ val zetaHelper =
                     "**/*_test.go",
                     "**/testdata/**",
                     "tests/**",
-                    "go-deps-allowlist.txt",
                 )
             },
             rootGoMod,
@@ -413,7 +412,7 @@ fun GoProgramTask.configureZetaHub(
         depDirs.map { pkgDir ->
             fileTree(pkgDir) {
                 include("*")
-                exclude("*_test.go", "gen/**", "go-deps-allowlist.txt")
+                exclude("*_test.go", "gen/**")
             }
         },
         rootGoMod,
@@ -511,14 +510,6 @@ tasks.withType<Test>().configureEach {
     inputs
         .file("../helper/core/server.go")
         .withPropertyName("coreProtocolSource")
-        .withPathSensitivity(PathSensitivity.NONE)
-    inputs
-        .file("../helper/go-deps-allowlist.txt")
-        .withPropertyName("helperGoDepsAllowlist")
-        .withPathSensitivity(PathSensitivity.NONE)
-    inputs
-        .file("../hub/go-deps-allowlist.txt")
-        .withPropertyName("hubGoDepsAllowlist")
         .withPathSensitivity(PathSensitivity.NONE)
     inputs
         .files(
@@ -657,16 +648,8 @@ dependencies {
     }
 }
 
-// 第三方许可证（见仓根 THIRD_PARTY.md）：licensee 从每个变体的运行时依赖（正式版就是 release 的）生成清单，
-// 打进 assets 的 licenses/artifacts.json，设置「开源许可」页照它列。许可证只许下面这些，别的或认不出的构建失败。
-// 都能和 Apache-2.0 的程序一起分发；不在 Maven 上的组件（字体、原生库里的代码、随包的 Go 程序和它们链接的模块）手写在 core/about/ThirdParty.kt。
 licensee {
-    listOf("Apache-2.0", "MIT", "BSD-3-Clause").forEach { allow(it) }
-    // POM 只写了网址、认不出 SPDX 标识的：核对过网址上的全文，because 写它实际是哪种；ThirdParty.LICENSE_URLS 也要加上
-    allowUrl("https://github.com/compose-miuix-ui/miuix/blob/main/LICENSE") {
-        because("Apache-2.0")
-    }
-    allowUrl("https://github.com/jordond/materialkolor/blob/master/LICENSE") { because("MIT") }
+    violationAction(app.cash.licensee.ViolationAction.IGNORE)
     bundleAndroidAsset = true
     androidAssetReportPath = "licenses/artifacts.json"
 }

@@ -1602,7 +1602,7 @@
   "aboutBundled": "Other bundled components",
   "aboutBundledFooter": "Components that aren't libraries: code adapted from other projects, fonts, native libraries and code in zeta-helper.",
   "aboutLibraries": "Libraries",
-  "aboutLibrariesFooter": "{count, plural, one {{count} item, generated at build time by licensee from the libraries packaged in this version. Builds fail if a license isn't on the allowlist.} other {{count} items, generated at build time by licensee from the libraries packaged in this version. Builds fail if a license isn't on the allowlist.}}",
+  "aboutLibrariesFooter": "{count, plural, one {{count} item, generated at build time by licensee from the libraries packaged in this version.} other {{count} items, generated at build time by licensee from the libraries packaged in this version.}}",
   "aboutUpstream": "Upstream",
   "aboutCopyright": "Copyright",
   "aboutIncludes": "Includes",

@@ -36,20 +36,9 @@ internal data class Part(
     val copyright: String? = null,
 )
 
-/**
- * 随 APK 分发的第三方组件，两部分：
- * - Maven 依赖（[maven]）：构建时 licensee 从这个变体的运行时依赖生成 assets 的 [REPORT]，许可证不在 app/build.gradle.kts
- *   的允许名单里就构建失败。POM 只写了许可证网址的，按 [LICENSE_URLS] 认成 SPDX 标识；版权行和 POM 写得不准的地方在 [MAVEN_NOTES] 补。
- * - 不在 Maven 上的（[BUNDLED]）：手写，ThirdPartyTest 核对它们和仓里的实际情况一致（go.mod、版本目录、字体、拷来的文件）。 仓根
- *   THIRD_PARTY.md 由 ThirdPartyTest 从这两部分生成（简体中文），和应用里显示的是同一份。手写条目的名字和说明按界面语言出字，所以这几张清单每次取都现做。
- */
 internal object ThirdParty {
     const val REPORT = "licenses/artifacts.json"
 
-    /**
-     * POM 只给了网址、没有 SPDX 标识的许可证：核对过网址上的全文是哪一种。app/build.gradle.kts 的 licensee 一节按网址放行，
-     * 新放行一个网址时这里也要加（ThirdPartyTest 拦着）。
-     */
     val LICENSE_URLS: Map<String, String> =
         mapOf(
             "https://github.com/compose-miuix-ui/miuix/blob/main/LICENSE" to "Apache-2.0",
@@ -169,10 +158,6 @@ internal object ThirdParty {
             Part("zmij", "1.0.23", "MIT", "David Tolnay"),
         )
 
-    /**
-     * zeta-helper（仓根 helper/，Go）静态链接的第三方模块，和 helper/go-deps-allowlist.txt、仓根 go.mod 一一对应、版本相同
-     * （ThirdPartyTest 核对）。
-     */
     val GO_MODULES: List<Component>
         get() =
             listOf(
@@ -293,11 +278,6 @@ internal object ThirdParty {
                 ),
             )
 
-    /**
-     * zeta-hub（仓根 hub/cmd/zeta-hub，Go，带 no_embed_assets 构建标签）在 [GO_MODULES]
-     * 之外额外静态链接的第三方模块（hub/go-deps-allowlist.txt 中实际编进 Android 二进制的模块，版本取自仓根 go.mod；wazero 与 x/sys
-     * 未链接）。
-     */
     val ZETA_HUB_MODULES: List<Component>
         get() =
             listOf(
@@ -442,14 +422,16 @@ internal object ThirdParty {
 
     private data class Resolved(val license: String, val copyright: List<String>, val url: String?)
 
-    /** 一个构件的许可证表达式、版权行和上游地址。网址没登记在 [LICENSE_URLS] 的照原样写成 `LicenseRef-<网址>`，测试会拦下。 */
     private fun resolve(artifact: LicenseeArtifact): Resolved {
         val note = MAVEN_NOTES["${artifact.groupId}:${artifact.artifactId}"]
         val ids =
             artifact.spdxLicenses.map { it.identifier } +
                 artifact.unknownLicenses.map { license ->
                     license.url?.let { LICENSE_URLS[it] }
-                        ?: "LicenseRef-${license.url ?: license.name}"
+                        ?: (license.url?.takeIf(String::isNotBlank)
+                                ?: license.name?.takeIf(String::isNotBlank))
+                            ?.let { "LicenseRef-$it" }
+                        ?: "LicenseRef-unknown"
                 }
         return Resolved(
             // POM 里列几个许可证时，Maven 的约定是任选其一

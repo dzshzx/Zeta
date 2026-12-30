@@ -17,8 +17,7 @@ helper_build_id() {
     helper go.mod go.sum tools/build-helper.sh \
     ':(exclude)*_test.go' \
     ':(exclude)*/testdata/*' \
-    ':(exclude)helper/tests/*' \
-    ':(exclude)helper/go-deps-allowlist.txt' 2>/dev/null || true)
+    ':(exclude)helper/tests/*' 2>/dev/null || true)
   printf '%s\n' "${id:-0}"
 }
 
@@ -43,8 +42,7 @@ if [[ ${1:-} == --sources ]]; then
       find helper -type f \
         ! -name '*_test.go' \
         ! -path '*/testdata/*' \
-        ! -path 'helper/tests/*' \
-        ! -path 'helper/go-deps-allowlist.txt'
+        ! -path 'helper/tests/*'
     } | LC_ALL=C sort
   )
   exit 0
