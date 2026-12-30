@@ -137,7 +137,7 @@ func TestAgyAccountsAndQuotaWatch(t *testing.T) {
 	c.ok("quota.watch", `"harness":"agy"`)
 	c.stashed("quota.snapshot")
 
-	usagePayload := `{"harness":"agy","response":{"rate_limits_available":true,"rate_limits":{"limits":[{"kind":"session_scoped","group":"session","percent":25,"resets_at":"2030-01-01T00:00:00Z","is_active":true,"scope":{"model":{"display_name":"Gemini"}}}]}}}`
+	usagePayload := `{"harness":"agy","response":{"subscription":"antigravity","windows":[{"kind":"session_scoped","group":"session","scope":"Gemini","limitId":"gemini","windowMinutes":300,"used":0.25,"resetsAt":"2030-01-01T00:00:00Z","active":true}]}}`
 	other.ok("quota.usage", strings.TrimSuffix(strings.TrimPrefix(usagePayload, "{"), "}"))
 	c.call("quota.get", `"harness":"agy"`)
 	pushes := c.stashed("quota.snapshot")

@@ -9,11 +9,11 @@ RPC 方法、参数结构与状态机以源码为准（`helper/corehandlers.go`�
   - `helper/harnesscfg`：管理 Antigravity 与 Codex 的配置、权限、MCP、插件、技能与默认项；其叶子包 `helper/harnesscfg/agyparse` 仅依赖本仓底层无状态/文件安全叶子包（`atomicfile`、`filelock`、`internal/fsutil`、`sessionproto`），隔离 Antigravity 路径、Git 工作区、MCP、模型与配置解析。
   - `helper/sessionstore`：提供与具体工具无关的会话存储中性类型与通用读取/导出辅助，具体会话记录读写分别由 `helper/agystore` 与 `helper/codexstore` 提供。
   - `helper/switchcli`：提供 `zeta-helper switch` 统一多工具（`agy` / `codex`）账号与中转冷切换入口。
-  - `helper/bridgeproto`：核心/托管进程与 `agybridge` / `codexbridge` 之间的强类型中性 NDJSON 总线协议（`bus_protocol: 2`），详述见 [总线协议](bridge-protocol.md)。
+  - `helper/bridgeproto`：核心/托管进程与 `agybridge` / `codexbridge` 之间的强类型中性 NDJSON 总线协议（`bus_protocol: 3`），详述见 [总线协议](bridge-protocol.md)。
 
 ## 协议兼容性
 
-- **协议只往前改（Core v11 / AndroidBridge v2 / Bus v2）**：允许删除或改变字段和语义，不保留只为旧版本服务的分支。破坏性更新须在提交和发版说明中显式标明，同一版只递增一次 `helper/core.Protocol`（现为 `11`，`helper/serve.go` 的 `serveProtocol` 与 `client/hostlink/serve.go` 的 `Protocol` 同源对齐）。核心在 `core_hello` 报协议号，客户端必须先完成 `core.client` 握手并显式携带一致协议号，未握手或版本不一致时返回 `code: "protocol_mismatch"` 终态拒连并提示更新。Android 端与中枢 `hub/androidbridge` 同样执行双向 **Protocol v2** 握手（`hello` 与 `init` 均须携带 `protocol: 2`，失配返回 `code: "protocol_mismatch"`）。用户数据通过显式版本迁移完整承接。
+- **协议只往前改（Core v11 / AndroidBridge v2 / Bus v3）**：允许删除或改变字段和语义，不保留只为旧版本服务的分支。破坏性更新须在提交和发版说明中显式标明，同一版只递增一次 `helper/core.Protocol`（现为 `11`，`helper/serve.go` 的 `serveProtocol` 与 `client/hostlink/serve.go` 的 `Protocol` 同源对齐）。核心在 `core_hello` 报协议号，客户端必须先完成 `core.client` 握手并显式携带一致协议号，未握手或版本不一致时返回 `code: "protocol_mismatch"` 终态拒连并提示更新。Android 端与中枢 `hub/androidbridge` 同样执行双向 **Protocol v2** 握手（`hello` 与 `init` 均须携带 `protocol: 2`，失配返回 `code: "protocol_mismatch"`）。用户数据通过显式版本迁移完整承接。
 - **公共协议类型放 `helper/sessionproto`**：只放类型、常量与纯函数，不依赖核心其余包，供核心与 Go 客户端共用，不各写一份。
 - **回复中发送与排队元数据（`conv.send` / `conv.state`）**：
   - `conv.send` 的 `busy_mode` 可选值：`after_step`（默认，当前步骤完成后发送）、`interrupt`（立即打断当前轮并重开新轮）、`after_turn`（暂扣在核心会话层，整轮 `result` 后再开启新轮）。

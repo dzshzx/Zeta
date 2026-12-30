@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	codexacct "github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -994,13 +995,9 @@ func (b *bridge) updateThreadName(name string) {
 }
 
 func (b *bridge) onRateLimitsUpdated(raw json.RawMessage) {
-	info, err := codexacct.FormatRateLimitEventInfo(raw)
-	if err != nil || len(info) == 0 {
+	update, err := codexacct.ParseRateLimitUpdate(raw)
+	if err != nil || update.IsEmpty() {
 		return
 	}
-	infoRaw, err := json.Marshal(info)
-	if err != nil {
-		return
-	}
-	b.emitBus(bridgeproto.Header{}, bridgeproto.RateLimitBody{Info: infoRaw})
+	b.emitBus(bridgeproto.Header{}, accounts.RateLimitBodyFromUpdate(update))
 }

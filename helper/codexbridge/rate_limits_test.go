@@ -54,7 +54,7 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	})
 	ev2 := h.waitBus(func(ev busEvent) bool {
 		rl, ok := ev.Body.(bridgeproto.RateLimitBody)
-		return ok && json.Valid(rl.Info) && containsScope(rl.Info, "GPT-5.3-Codex-Spark")
+		return ok && containsScope(rl, "GPT-5.3-Codex-Spark")
 	})
 	rl2 := ev2.Body.(bridgeproto.RateLimitBody)
 
@@ -71,17 +71,17 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	sink.Now = func() time.Time { return now }
 
-	sink.RateLimit(rl1.Info)
+	sink.RateLimit(rl1)
 	if watchTriggers != 1 {
 		t.Fatalf("默认桶推送后 watchTriggers = %d, want 1", watchTriggers)
 	}
 	now = now.Add(time.Second)
-	sink.RateLimit(rl2.Info)
+	sink.RateLimit(rl2)
 	if watchTriggers != 2 {
 		t.Fatalf("Spark 桶推送后 watchTriggers = %d, want 2", watchTriggers)
 	}
 	now = now.Add(time.Second)
-	sink.RateLimit(rl2.Info)
+	sink.RateLimit(rl2)
 	if watchTriggers != 2 {
 		t.Fatalf("同值重复推送不应触发 QuotaWatch：watchTriggers = %d", watchTriggers)
 	}
@@ -123,21 +123,9 @@ func TestRateLimitsUpdatedDrivesMultiBucketQuotaSink(t *testing.T) {
 	}
 }
 
-func containsScope(raw []byte, want string) bool {
-	var p struct {
-		Limits []struct {
-			Scope *struct {
-				Model *struct {
-					DisplayName string `json:"display_name"`
-				} `json:"model"`
-			} `json:"scope"`
-		} `json:"limits"`
-	}
-	if json.Unmarshal(raw, &p) != nil {
-		return false
-	}
-	for _, r := range p.Limits {
-		if r.Scope != nil && r.Scope.Model != nil && r.Scope.Model.DisplayName == want {
+func containsScope(rl bridgeproto.RateLimitBody, want string) bool {
+	for _, w := range rl.Windows {
+		if w.Scope == want {
 			return true
 		}
 	}

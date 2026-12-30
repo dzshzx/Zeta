@@ -8,7 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// LifecycleKind 是强类型中性总线（bus_protocol: 2）中影响进程与对话生命周期的帧种类。
+// LifecycleKind 是强类型中性总线（bus_protocol: 3）中影响进程与对话生命周期的帧种类。
 type LifecycleKind uint8
 
 const (

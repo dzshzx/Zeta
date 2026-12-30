@@ -67,15 +67,15 @@ type RateLimitWindow struct {
 // AppServerQueryFunc 执行一次隔离的 `codex app-server` 只读查询；单元测试可替换。
 var AppServerQueryFunc = queryCodexAppServer
 
-// QueryUsageJSON 通过隔离的 `codex app-server` 查询账号与限额（account/read + account/rateLimits/read），
-// 返回符合 accounts.ParseUsage 输入格式的 JSON；未登录、使用 API Key 或 CLI 不可用时优雅降级。
-func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
+// QueryUsage 通过隔离的 `codex app-server` 查询账号与限额（account/read + account/rateLimits/read），
+// 直接返回强类型 accounts.Snapshot；未登录、使用 API Key 或 CLI 不可用时优雅降级。
+func QueryUsage(ctx context.Context, home string) (accounts.Snapshot, error) {
 	if CurrentRelay(home) != "" {
-		return nil, locales.Err("errNoSubscription")
+		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
 	st := ReadAuthStatus(home)
 	if !st.LoggedIn || st.Mode == AuthAPIKey {
-		return nil, locales.Err("errNoSubscription")
+		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
 	stamp := NewQuotaStore(home).LoginStamp()
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
@@ -83,47 +83,57 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 
 	snap, err := AppServerQueryFunc(ctx, home)
 	if err != nil {
-		return nil, err
+		return accounts.Snapshot{}, err
 	}
 	if stamp == "" || (snap.AccountID != "" && !snap.matchesAccount(stamp)) {
-		return nil, locales.Err("errNoSubscription")
+		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
 	if snap.Email != "" || snap.PlanType != "" {
 		SaveCurrentMeta(home, stamp, snap.Email, formatPlanType(snap.PlanType))
 	}
-	return formatUsageSnapshot(snap, stamp)
+	return buildUsageSnapshot(snap, stamp)
 }
 
 func (snap AppServerSnapshot) matchesAccount(stamp string) bool {
 	return stamp != "" && slotstore.AccountKey(snap.AccountID, "") == stamp && (snap.AccountType == "" || snap.AccountType == "chatgpt")
 }
 
-// formatUsageSnapshot 将 AppServerSnapshot 归一化为 accounts.ParseUsage 兼容的 JSON 载荷。
-func formatUsageSnapshot(snap AppServerSnapshot, stamp string) (json.RawMessage, error) {
-	// formatUsageSnapshot 仅在既无窗口也无启用的额外额度时判定无订阅额度。
-	rows := buildUsageRows(snap, true)
+// buildUsageSnapshot 将 AppServerSnapshot 直接构造为强类型 accounts.Snapshot；
+// 既无窗口也无启用的额外额度时判定无订阅额度。
+func buildUsageSnapshot(snap AppServerSnapshot, stamp string) (accounts.Snapshot, error) {
+	windows := buildUsageWindows(snap, true)
 	extra := buildUsageExtra(snap.Credits)
-	if len(rows) == 0 && (extra == nil || !extra.Enabled) {
-		return nil, locales.Err("errNoSubscription")
+	if len(windows) == 0 && (extra == nil || !extra.Enabled) {
+		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
-	return accounts.MarshalQuota("codex", formatPlanType(snap.PlanType), rows, extra, stamp, snap.ResetCredits)
+	if windows == nil {
+		windows = []accounts.Window{}
+	}
+	return accounts.Snapshot{
+		AccountKey:   stamp,
+		ResetCredits: snap.ResetCredits,
+		Windows:      windows,
+		Extra:        extra,
+		Subscription: "codex",
+		Plan:         formatPlanType(snap.PlanType),
+	}, nil
 }
 
-// FormatUsageAndMetaFromRaw 一次解析 account/read 与 account/rateLimits/read 原始 JSON，
-// 同时返回 accounts.ParseUsage 兼容的载荷与规范化后的邮箱、套餐名。
-func FormatUsageAndMetaFromRaw(stamp string, accountRaw, rateLimitsRaw json.RawMessage) (formatted json.RawMessage, email, plan string, err error) {
+// UsageAndMetaFromRaw 一次解析 account/read 与 account/rateLimits/read 原始 JSON，
+// 直接返回强类型 accounts.Snapshot 与规范化后的邮箱、套餐名。
+func UsageAndMetaFromRaw(stamp string, accountRaw, rateLimitsRaw json.RawMessage) (out accounts.Snapshot, email, plan string, err error) {
 	snap, err := parseRawUsageSnapshot(accountRaw, rateLimitsRaw)
 	if err != nil {
-		return nil, "", "", err
+		return accounts.Snapshot{}, "", "", err
 	}
 	if stamp != "" && !snap.matchesAccount(stamp) {
-		return nil, "", "", locales.Err("errNoSubscription")
+		return accounts.Snapshot{}, "", "", locales.Err("errNoSubscription")
 	}
-	formatted, err = formatUsageSnapshot(snap, stamp)
+	out, err = buildUsageSnapshot(snap, stamp)
 	if err != nil {
-		return nil, "", "", err
+		return accounts.Snapshot{}, "", "", err
 	}
-	return formatted, strings.TrimSpace(snap.Email), formatPlanType(snap.PlanType), nil
+	return out, strings.TrimSpace(snap.Email), formatPlanType(snap.PlanType), nil
 }
 
 func parseRawUsageSnapshot(accountRaw, rateLimitsRaw json.RawMessage) (AppServerSnapshot, error) {
@@ -139,34 +149,24 @@ func parseRawUsageSnapshot(accountRaw, rateLimitsRaw json.RawMessage) (AppServer
 	return snap, nil
 }
 
-// FormatRateLimitEventInfo 将 codex app-server `account/rateLimits/updated` 通知的参数转为
-// `accounts.ApplyEvent` 可消费的 `rate_limit_info` JSON（采用多桶 limits 载荷、不设置外层 status）。
-// 通知里不含有效窗口与积分余额时返回 nil, nil。
-func FormatRateLimitEventInfo(rateLimitsRaw json.RawMessage) (json.RawMessage, error) {
+// ParseRateLimitUpdate 将 codex app-server `account/rateLimits/updated` 通知的参数直接转为
+// 强类型 `accounts.RateLimitUpdate`（不设置外层 Blocked 标记，保留既有被拒态）。
+// 通知里不含有效窗口与积分余额时返回零值且无错误。
+func ParseRateLimitUpdate(rateLimitsRaw json.RawMessage) (accounts.RateLimitUpdate, error) {
 	var snap AppServerSnapshot
 	if err := applyRateLimitsResult(&snap, rateLimitsRaw); err != nil {
-		return nil, err
+		return accounts.RateLimitUpdate{}, err
 	}
-	rows := buildUsageRows(snap, false)
+	windows := buildUsageWindows(snap, false)
 	extra := buildUsageExtra(snap.Credits)
-	if len(rows) == 0 && extra == nil {
-		return nil, nil
+	if len(windows) == 0 && extra == nil {
+		return accounts.RateLimitUpdate{}, nil
 	}
-	payload := map[string]any{}
-	if len(rows) > 0 {
-		payload["limits"] = rows
-	}
-	if extra != nil {
-		payload["extra_usage"] = extra
-	}
-	if plan := formatPlanType(snap.PlanType); plan != "" {
-		payload["plan_name"] = plan
-	}
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return nil, err
-	}
-	return json.RawMessage(b), nil
+	return accounts.RateLimitUpdate{
+		Windows: windows,
+		Extra:   extra,
+		Plan:    formatPlanType(snap.PlanType),
+	}, nil
 }
 
 func applyRateLimitsResult(snap *AppServerSnapshot, raw json.RawMessage) error {
@@ -265,15 +265,15 @@ func pickCreditsSnapshot(top *RateLimitBucket, byID map[string]*RateLimitBucket)
 	return fallback
 }
 
-func buildUsageExtra(c *CreditsSnapshot) *accounts.UsageExtra {
+func buildUsageExtra(c *CreditsSnapshot) *accounts.Extra {
 	if c == nil {
 		return nil
 	}
 	if !c.HasCredits {
-		return &accounts.UsageExtra{Enabled: false}
+		return &accounts.Extra{Enabled: false}
 	}
 	if c.Unlimited {
-		return &accounts.UsageExtra{
+		return &accounts.Extra{
 			Enabled:   true,
 			Unlimited: true,
 			Currency:  accounts.CurrencyCredits,
@@ -284,7 +284,7 @@ func buildUsageExtra(c *CreditsSnapshot) *accounts.UsageExtra {
 			return extra
 		}
 	}
-	return &accounts.UsageExtra{
+	return &accounts.Extra{
 		Enabled:  true,
 		Currency: accounts.CurrencyCredits,
 	}
@@ -390,7 +390,7 @@ func formatPlanType(raw string) string {
 	}
 }
 
-func buildUsageRows(snap AppServerSnapshot, markActive bool) []accounts.UsageRow {
+func buildUsageWindows(snap AppServerSnapshot, markActive bool) []accounts.Window {
 	buckets := snap.Buckets
 	if len(buckets) == 0 && (snap.Primary != nil || snap.Secondary != nil) {
 		buckets = []RateLimitBucket{{
@@ -402,60 +402,59 @@ func buildUsageRows(snap AppServerSnapshot, markActive bool) []accounts.UsageRow
 	} else if len(buckets) > 1 {
 		buckets = sortBuckets(buckets)
 	}
-	var rows []accounts.UsageRow
+	var windows []accounts.Window
 	for _, b := range buckets {
 		limitID := canonicalBucketID(b.LimitID)
 		scope := bucketScope(limitID, b.LimitName)
 		if b.Primary != nil {
-			rows = append(rows, windowToOutRow(*b.Primary, "session", 18000, scope, limitID))
+			windows = append(windows, windowToAccountWindow(*b.Primary, "session", 300, scope, limitID))
 		}
 		if b.Secondary != nil {
-			rows = append(rows, windowToOutRow(*b.Secondary, "weekly", 604800, scope, limitID))
+			windows = append(windows, windowToAccountWindow(*b.Secondary, "weekly", 10080, scope, limitID))
 		}
 	}
 	if markActive {
-		markDefaultActive(rows)
+		markDefaultActive(windows)
 	}
-	return rows
+	return windows
 }
 
-func markDefaultActive(rows []accounts.UsageRow) {
-	if len(rows) == 0 {
+func markDefaultActive(windows []accounts.Window) {
+	if len(windows) == 0 {
 		return
 	}
 	bestDefault, bestWeekly := -1, -1
-	for i := range rows {
-		if rows[i].Kind == "weekly_all" && rows[i].ScopeName() == "" {
-			rows[i].Active = true
+	for i := range windows {
+		if windows[i].Kind == "weekly_all" && windows[i].Scope == "" {
+			windows[i].Active = true
 			return
 		}
-		if rows[i].ScopeName() == "" && bestDefault < 0 {
+		if windows[i].Scope == "" && bestDefault < 0 {
 			bestDefault = i
 		}
-		if rows[i].Group == "weekly" && bestWeekly < 0 {
+		if windows[i].Group == "weekly" && bestWeekly < 0 {
 			bestWeekly = i
 		}
 	}
 	if bestDefault >= 0 {
-		rows[bestDefault].Active = true
+		windows[bestDefault].Active = true
 		return
 	}
 	if bestWeekly >= 0 {
-		rows[bestWeekly].Active = true
+		windows[bestWeekly].Active = true
 		return
 	}
-	rows[0].Active = true
+	windows[0].Active = true
 }
 
-func windowToOutRow(w RateLimitWindow, fallbackGroup string, defaultSec int, scope, limitID string) accounts.UsageRow {
-	winSec := defaultSec
+func windowToAccountWindow(w RateLimitWindow, fallbackGroup string, defaultMins int, scope, limitID string) accounts.Window {
+	winMins := defaultMins
 	if w.WindowDurationMins > 0 {
-		winSec = w.WindowDurationMins * 60
+		winMins = w.WindowDurationMins
 	}
-	kind, group := classifyWindow(winSec, fallbackGroup, scope != "")
+	kind, group := classifyWindow(winMins*60, fallbackGroup, scope != "")
 	// Codex 接口 usedPercent 固定按 1% 整数步进回报，显式标为步长 1。
-	return accounts.NewUsageRow(kind, group, scope, winSec, w.UsedPercent, formatResetAt(w.ResetsAt)).
-		WithMeta(limitID, 1)
+	return accounts.NewPercentWindow(kind, group, scope, limitID, winMins, 1, w.UsedPercent, parseResetAt(w.ResetsAt))
 }
 
 func classifyWindow(sec int, fallbackGroup string, scoped bool) (kind, group string) {
@@ -480,37 +479,37 @@ func classifyWindow(sec int, fallbackGroup string, scoped bool) (kind, group str
 	return "session", "session"
 }
 
-func formatUnixReset(sec int64) string {
+func parseUnixReset(sec int64) time.Time {
 	if sec <= 0 {
-		return ""
+		return time.Time{}
 	}
 	if sec > 1e12 {
 		sec /= 1000
 	}
 	t := time.Unix(sec, 0).UTC()
 	if t.Year() <= 1971 {
-		return ""
+		return time.Time{}
 	}
-	return t.Format(time.RFC3339)
+	return t
 }
 
-func formatResetAt(v any) string {
+func parseResetAt(v any) time.Time {
 	switch x := v.(type) {
 	case string:
 		s := strings.TrimSpace(x)
 		if t, err := time.Parse(time.RFC3339Nano, s); err == nil && t.Year() > 1971 {
-			return t.UTC().Format(time.RFC3339)
+			return t.UTC()
 		}
-		return ""
+		return time.Time{}
 	case float64:
 		if x <= 0 {
-			return ""
+			return time.Time{}
 		}
-		return formatUnixReset(int64(x))
+		return parseUnixReset(int64(x))
 	case int64:
-		return formatUnixReset(x)
+		return parseUnixReset(x)
 	default:
-		return ""
+		return time.Time{}
 	}
 }
 

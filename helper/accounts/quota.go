@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
@@ -25,6 +26,13 @@ const (
 )
 
 var severityNames = []string{"normal", "warning", "critical"}
+
+func (s Severity) String() string {
+	if s < Normal || s > Critical {
+		return severityNames[Normal]
+	}
+	return severityNames[s]
+}
 
 func (s Severity) MarshalText() ([]byte, error) {
 	if s < Normal || s > Critical {
@@ -60,6 +68,17 @@ func SeverityOf(used float64) Severity {
 	return Normal
 }
 
+// ClampPercent 将百分比钳位到 [0, 100]（NaN 归零），保留原始浮点精度不做小数位截断。
+func ClampPercent(p float64) float64 {
+	if math.IsNaN(p) || p <= 0 {
+		return 0
+	}
+	if p >= 100 {
+		return 100
+	}
+	return p
+}
+
 // Window 是订阅额度的一个窗口：5 小时、每周、每周里按模型分的……账号的套餐有哪些就有哪些，种类和次序都照服务器给的。
 type Window struct {
 	// 次数与比例互斥。次数为零仍有读数，Unavailable 表示两者都没有。
@@ -89,6 +108,47 @@ type Window struct {
 	// 不另带 args：Window 要能用 == 比较（Event 据此判断变没变）。
 	Label     string `json:"label"`
 	LabelCode string `json:"labelCode,omitempty"`
+}
+
+// NewPercentWindow 构造一条百分比型额度窗口，钳位百分比到 [0, 100]、补全默认元数据并生成展示标签。
+func NewPercentWindow(kind, group, scope, limitID string, windowMinutes int, step, percent float64, resetsAt time.Time) Window {
+	used := ClampPercent(percent) / 100
+	w := Window{
+		Kind:          kind,
+		Group:         group,
+		Scope:         scope,
+		LimitID:       limitID,
+		WindowMinutes: windowMinutes,
+		Step:          step,
+		Used:          used,
+		ResetsAt:      resetsAt,
+		Severity:      SeverityOf(used),
+	}
+	return NormalizeWindow(w)
+}
+
+// NormalizeWindow 规整单个额度窗口的时区、默认 LimitID/WindowMinutes、紧张程度与标签。
+func NormalizeWindow(w Window) Window {
+	if !w.ResetsAt.IsZero() {
+		w.ResetsAt = w.ResetsAt.UTC()
+	}
+	w.LimitID = cmp.Or(strings.TrimSpace(w.LimitID), inferLimitID(w.Kind, w.Group, w.Scope))
+	if w.WindowMinutes <= 0 {
+		w.WindowMinutes = defaultWindowMinutes(w.Kind, w.Group)
+	}
+	if w.Remaining == nil && !w.Unavailable {
+		if sev := SeverityOf(w.Used); sev > w.Severity {
+			w.Severity = sev
+		}
+	} else {
+		w.Used = 0
+		w.Step = 0
+		if w.Remaining != nil && *w.Remaining == 0 {
+			w.Severity = Critical
+		}
+	}
+	w.setLabel()
+	return w
 }
 
 // MarshalJSON 在 RPC 和额度缓存里明确区分零用量与没有比例的窗口。
@@ -134,6 +194,15 @@ func (w *Window) setLabel() {
 	}
 }
 
+// Equal 比较两个额度窗口的全部导出字段是否语义相同。
+func (w Window) Equal(other Window) bool {
+	return w.Kind == other.Kind && w.Group == other.Group && w.Scope == other.Scope &&
+		w.LimitID == other.LimitID && w.WindowMinutes == other.WindowMinutes && w.Step == other.Step &&
+		equalPtr(w.Remaining, other.Remaining) && w.Unavailable == other.Unavailable &&
+		w.Used == other.Used && w.ResetsAt.Equal(other.ResetsAt) && w.Severity == other.Severity &&
+		w.Active == other.Active && w.Label == other.Label && w.LabelCode == other.LabelCode
+}
+
 // ExtraWindow 是额外用量的按日/按周子限额窗口（extra_usage.daily / weekly）。
 type ExtraWindow struct {
 	UsedMin  *float64  `json:"usedMinor,omitempty"`
@@ -151,6 +220,32 @@ func (w *ExtraWindow) Equal(other *ExtraWindow) bool {
 		equalPtr(w.LimitMin, other.LimitMin) &&
 		equalPtr(w.Used, other.Used) &&
 		w.ResetsAt.Equal(other.ResetsAt)
+}
+
+// CurrencyCredits 是积分余额型额外额度的币种名。
+const CurrencyCredits = "credits"
+
+// IsCredits 判断币种是否为积分（忽略大小写与首尾空白）。
+func IsCredits(currency string) bool {
+	return strings.EqualFold(strings.TrimSpace(currency), CurrencyCredits)
+}
+
+// NewCreditsExtra 构造积分余额型 Extra；balance 为 NaN、Inf 或负数时返回 nil。
+func NewCreditsExtra(balance float64) *Extra {
+	if math.IsNaN(balance) || math.IsInf(balance, 0) || balance < 0 {
+		return nil
+	}
+	rounded := math.Round(balance)
+	if rounded == 0 {
+		rounded = 0
+	}
+	dp := 0
+	return &Extra{
+		Enabled:       true,
+		BalanceMin:    &rounded,
+		Currency:      CurrencyCredits,
+		DecimalPlaces: &dp,
+	}
 }
 
 // Extra 是额外用量（超出套餐后按量付费或积分余额）。金额按 Currency 的最小单位计（默认 2 位小数，美元是分；若服务端给了
@@ -198,6 +293,14 @@ func equalPtr[T comparable](a, b *T) bool {
 	return *a == *b
 }
 
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
 // Snapshot 是一个账号的订阅额度。
 type Snapshot struct {
 	// AccountKey 是当前账号的匿名标识，供账号列表与额度读数核对归属。
@@ -221,6 +324,27 @@ type Snapshot struct {
 	BlockedUntil time.Time `json:"blockedUntil,omitzero"`
 	// UpdatedAt 是收到这份数的时刻。
 	UpdatedAt time.Time `json:"updatedAt"`
+}
+
+// NormalizeSnapshot 规整快照内各窗口的元数据与标签，避免原地修改调用方传入的切片或 Extra 指针。
+func NormalizeSnapshot(s *Snapshot) {
+	if s == nil {
+		return
+	}
+	if len(s.Windows) > 0 {
+		wins := make([]Window, len(s.Windows))
+		for i, w := range s.Windows {
+			wins[i] = NormalizeWindow(w)
+		}
+		s.Windows = wins
+	}
+	if s.Extra != nil {
+		cp := *s.Extra
+		s.Extra = &cp
+	}
+	if !s.BlockedUntil.IsZero() {
+		s.BlockedUntil = s.BlockedUntil.UTC()
+	}
 }
 
 // At 是按 now 看的额度：过了重置时刻的窗口从零算起，过了解除时刻的拒绝不再算数。
@@ -252,271 +376,372 @@ func (s Snapshot) At(now time.Time) Snapshot {
 	return out
 }
 
-// usage 是控制请求 get_usage 的应答（control_response 的 response.response）。
-type usage struct {
-	ResetCredits *int   `json:"reset_credits"`
-	LoginStamp   string `json:"login_stamp"`
-	Available    *bool  `json:"rate_limits_available"`
-	Subscription string `json:"subscription_type"`
-	Limits       *struct {
-		// Rows 是服务器的额度行；没有时（只拿到了响应头里的数）退回固定的几项。
-		Rows           *[]usageRow   `json:"limits"`
-		FiveHour       *usageWindow  `json:"five_hour"`
-		SevenDay       *usageWindow  `json:"seven_day"`
-		SevenDayOpus   *usageWindow  `json:"seven_day_opus"`
-		SevenDaySonnet *usageWindow  `json:"seven_day_sonnet"`
-		ModelScoped    []usageWindow `json:"model_scoped"`
-		Extra          *usageExtra   `json:"extra_usage"`
-		Spend          *usageSpend   `json:"spend"`
-	} `json:"rate_limits"`
+// RateLimitUpdate 是强类型的实时额度/限流增量更新，供 ApplyRateLimit 并入已有 Snapshot。
+// 只更新携带的窗口、额外额度、套餐名或被拒状态；未携带字段（含其他额度桶与既有 Blocked 标记）保持不变。
+type RateLimitUpdate struct {
+	Windows      []Window  `json:"windows,omitempty"`
+	Extra        *Extra    `json:"extra,omitempty"`
+	Plan         string    `json:"plan,omitempty"`
+	Blocked      *bool     `json:"blocked,omitempty"`
+	BlockedUntil time.Time `json:"blockedUntil,omitzero"`
 }
 
-type usageExtra struct {
-	Enabled           bool              `json:"is_enabled"`
-	UsedCredits       *float64          `json:"used_credits"`
-	Monthly           *float64          `json:"monthly_limit"`
-	BalanceCredits    *float64          `json:"balance_credits"`
-	Unlimited         bool              `json:"unlimited"`
-	Currency          string            `json:"currency"`
-	Utilization       *float64          `json:"utilization"`
-	DecimalPlaces     *int              `json:"decimal_places"`
-	DisabledReason    string            `json:"disabled_reason"`
-	UserDisabled      bool              `json:"user_disabled"`
-	SpendLimitReached bool              `json:"spend_limit_reached"`
-	Daily             *usageExtraWindow `json:"daily"`
-	Weekly            *usageExtraWindow `json:"weekly"`
+// IsEmpty 报告本次增量更新是否不含任何有效字段。
+func (u RateLimitUpdate) IsEmpty() bool {
+	return len(u.Windows) == 0 && u.Extra == nil && u.Plan == "" && u.Blocked == nil
 }
 
-type usageSpendMoney struct {
-	AmountMinor *float64 `json:"amount_minor"`
-	Currency    string   `json:"currency"`
-	Exponent    *int     `json:"exponent"`
+// ApplyRateLimit 将强类型增量更新 u 并入 prev（nil 表示尚无快照）：
+// 只更新 u 携带的窗口与额外额度，保留其他桶与按模型分窗口；无实质变化时 changed 为 false。
+func ApplyRateLimit(prev *Snapshot, u RateLimitUpdate, now time.Time) (next Snapshot, changed bool) {
+	base := Snapshot{UpdatedAt: now}
+	if prev != nil {
+		base = *prev
+	}
+	windows := base.Windows
+	cloned := false
+	hasWindow := false
+	for _, w := range u.Windows {
+		w = NormalizeWindow(w)
+		hasWindow = true
+		windows, cloned = mergeWindow(windows, w, cloned)
+	}
+	extraChanged := false
+	nextExtra := base.Extra
+	if u.Extra != nil {
+		mergedExtra := carryBalance(u.Extra, base.Extra)
+		if !base.Extra.Equal(mergedExtra) {
+			nextExtra = mergedExtra
+			extraChanged = true
+		}
+	}
+	hasExtra := u.Extra != nil && u.Extra.Enabled
+	clearedUnavailable := (hasWindow || hasExtra) && base.Unavailable
+
+	blockedChanged := false
+	nextBlocked := base.Blocked
+	nextBlockedUntil := base.BlockedUntil
+	if u.Blocked != nil {
+		nextBlocked = *u.Blocked
+		nextBlockedUntil = time.Time{}
+		if nextBlocked && !u.BlockedUntil.IsZero() {
+			nextBlockedUntil = u.BlockedUntil.UTC()
+		}
+		blockedChanged = nextBlocked != base.Blocked || !nextBlockedUntil.Equal(base.BlockedUntil)
+	}
+
+	planChanged := base.Plan == "" && u.Plan != ""
+	if !cloned && !extraChanged && !clearedUnavailable && !blockedChanged && !planChanged {
+		return base, false
+	}
+	base.Windows = windows
+	base.Extra = nextExtra
+	if clearedUnavailable {
+		base.Unavailable = false
+	}
+	if planChanged {
+		base.Plan = u.Plan
+	}
+	if u.Blocked != nil {
+		base.Blocked = nextBlocked
+		base.BlockedUntil = nextBlockedUntil
+	}
+	base.UpdatedAt = now
+	return base, true
 }
 
-type usageSpend struct {
-	Used           *usageSpendMoney `json:"used"`
-	Limit          *usageSpendMoney `json:"limit"`
-	Cap            *usageSpendMoney `json:"cap"`
-	Balance        *usageSpendMoney `json:"balance"`
-	Percent        *float64         `json:"percent"`
-	Enabled        bool             `json:"enabled"`
-	DisabledReason string           `json:"disabled_reason"`
+// RateLimitBodyFromUpdate 将强类型增量更新转换为 bridgeproto v3 的 RateLimitBody。
+func RateLimitBodyFromUpdate(u RateLimitUpdate) bridgeproto.RateLimitBody {
+	body := bridgeproto.RateLimitBody{
+		Plan:         u.Plan,
+		Blocked:      clonePtr(u.Blocked),
+		BlockedUntil: u.BlockedUntil,
+	}
+	if len(u.Windows) > 0 {
+		body.Windows = make([]bridgeproto.RateLimitWindow, len(u.Windows))
+		for i, w := range u.Windows {
+			body.Windows[i] = bridgeproto.RateLimitWindow{
+				Remaining:     clonePtr(w.Remaining),
+				Unavailable:   w.Unavailable,
+				Kind:          w.Kind,
+				Group:         w.Group,
+				Scope:         w.Scope,
+				LimitID:       w.LimitID,
+				WindowMinutes: w.WindowMinutes,
+				Step:          w.Step,
+				Used:          w.Used,
+				ResetsAt:      w.ResetsAt,
+				Severity:      w.Severity.String(),
+				Active:        w.Active,
+			}
+		}
+	}
+	if u.Extra != nil {
+		body.Extra = extraToBus(u.Extra)
+	}
+	return body
 }
 
-type usageExtraWindow struct {
-	UsedCredits *float64 `json:"used_credits"`
-	Limit       *float64 `json:"limit"`
-	Utilization *float64 `json:"utilization"`
-	ResetsAt    string   `json:"resets_at"`
+// RateLimitUpdateFromBody 将 bridgeproto v3 的 RateLimitBody 还原为强类型 RateLimitUpdate。
+func RateLimitUpdateFromBody(b bridgeproto.RateLimitBody) RateLimitUpdate {
+	u := RateLimitUpdate{
+		Plan:         b.Plan,
+		Blocked:      clonePtr(b.Blocked),
+		BlockedUntil: b.BlockedUntil,
+	}
+	if len(b.Windows) > 0 {
+		u.Windows = make([]Window, len(b.Windows))
+		for i, rw := range b.Windows {
+			var sev Severity
+			if rw.Severity != "" {
+				_ = sev.UnmarshalText([]byte(rw.Severity))
+			}
+			u.Windows[i] = NormalizeWindow(Window{
+				Remaining:     clonePtr(rw.Remaining),
+				Unavailable:   rw.Unavailable,
+				Kind:          rw.Kind,
+				Group:         rw.Group,
+				Scope:         rw.Scope,
+				LimitID:       rw.LimitID,
+				WindowMinutes: rw.WindowMinutes,
+				Step:          rw.Step,
+				Used:          rw.Used,
+				ResetsAt:      rw.ResetsAt,
+				Severity:      sev,
+				Active:        rw.Active,
+			})
+		}
+	}
+	if b.Extra != nil {
+		u.Extra = extraFromBus(b.Extra)
+	}
+	return u
 }
 
-type usageRow struct {
-	Remaining   *int64 `json:"remaining,omitempty"`
-	Unavailable bool   `json:"unavailable,omitempty"`
-
-	Kind           string   `json:"kind"`
-	Group          string   `json:"group"`
-	LimitID        string   `json:"limit_id"`
-	WindowSeconds  int      `json:"window_seconds"`
-	Percent        *float64 `json:"percent"`
-	PercentPrecise *float64 `json:"percent_precise"`
-	Step           *float64 `json:"step"`
-	Severity       string   `json:"severity"`
-	ResetsAt       string   `json:"resets_at"`
-	Active         bool     `json:"is_active"`
-	Scope          *struct {
-		Model *struct {
-			DisplayName string `json:"display_name"`
-		} `json:"model"`
-		Surface *struct {
-			DisplayName string `json:"display_name"`
-		} `json:"surface"`
-	} `json:"scope"`
+func extraToBus(e *Extra) *bridgeproto.RateLimitExtra {
+	return &bridgeproto.RateLimitExtra{
+		Enabled:       e.Enabled,
+		UsedMinor:     clonePtr(e.UsedMin),
+		LimitMinor:    clonePtr(e.LimitMin),
+		BalanceMinor:  clonePtr(e.BalanceMin),
+		Unlimited:     e.Unlimited,
+		Currency:      e.Currency,
+		Used:          clonePtr(e.Used),
+		DecimalPlaces: clonePtr(e.DecimalPlaces),
+	}
 }
 
-type usageWindow struct {
+func extraFromBus(e *bridgeproto.RateLimitExtra) *Extra {
+	return &Extra{
+		Enabled:       e.Enabled,
+		UsedMin:       clonePtr(e.UsedMinor),
+		LimitMin:      clonePtr(e.LimitMinor),
+		BalanceMin:    clonePtr(e.BalanceMinor),
+		Unlimited:     e.Unlimited,
+		Currency:      e.Currency,
+		Used:          clonePtr(e.Used),
+		DecimalPlaces: clonePtr(e.DecimalPlaces),
+	}
+}
+
+// ErrNotUsage 是交来的 JSON 不是认得的额度结构。
+var ErrNotUsage = errors.New("不是额度的应答")
+
+var snapshotKeys = []string{
+	"windows", "extra", "subscription", "plan", "planCode",
+	"unavailable", "blocked", "blockedUntil", "accountKey", "resetCredits", "updatedAt",
+}
+
+// UnmarshalSnapshot 解析经总线或核心 RPC 传输的强类型 Snapshot JSON；非额度对象返回 ErrNotUsage。
+func UnmarshalSnapshot(raw []byte) (Snapshot, error) {
+	obj, ok := parseJSONObject(raw)
+	if !ok || !hasAnyKey(obj, snapshotKeys) {
+		return Snapshot{}, ErrNotUsage
+	}
+	var s Snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return Snapshot{}, ErrNotUsage
+	}
+	s.ResetKey = ""
+	NormalizeSnapshot(&s)
+	return s, nil
+}
+
+// UnmarshalRateLimitUpdate 解析经核心 RPC（quota.event）提交的强类型 RateLimitUpdate JSON。
+func UnmarshalRateLimitUpdate(raw []byte) (RateLimitUpdate, error) {
+	if _, ok := parseJSONObject(raw); !ok {
+		return RateLimitUpdate{}, ErrNotUsage
+	}
+	var u RateLimitUpdate
+	if err := json.Unmarshal(raw, &u); err != nil {
+		return RateLimitUpdate{}, ErrNotUsage
+	}
+	return u, nil
+}
+
+func hasAnyKey(obj map[string]json.RawMessage, keys []string) bool {
+	for _, k := range keys {
+		if _, ok := obj[k]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseQuotaPayload 供 `zeta-helper usage record`（helper/usagestats/record.go）从 stdin 读取外部额度 JSON。
+// 优先识别强类型 Snapshot，并对历史 CLI stdin 格式（rate_limits / unifiedWindows）做最小兼容；
+// 非额度 JSON 返回 ErrNotUsage。内部额度链路不经此函数。
+func ParseQuotaPayload(raw []byte, now time.Time) (Snapshot, error) {
+	obj, ok := parseJSONObject(raw)
+	if !ok {
+		return Snapshot{}, ErrNotUsage
+	}
+	if infoRaw, has := obj["rate_limit_info"]; has {
+		inner, ok := parseJSONObject(infoRaw)
+		if !ok {
+			return Snapshot{}, ErrNotUsage
+		}
+		raw, obj = infoRaw, inner
+	}
+	if hasAnyKey(obj, snapshotKeys) {
+		if snap, err := UnmarshalSnapshot(raw); err == nil {
+			if snap.UpdatedAt.IsZero() {
+				snap.UpdatedAt = now
+			}
+			return snap, nil
+		}
+	}
+	if avail, has := obj["rate_limits_available"]; has && !isJSONNull(avail) {
+		var in struct {
+			Available    *bool  `json:"rate_limits_available"`
+			Subscription string `json:"subscription_type"`
+			Limits       *struct {
+				FiveHour *cliWindow `json:"five_hour"`
+				SevenDay *cliWindow `json:"seven_day"`
+			} `json:"rate_limits"`
+		}
+		if json.Unmarshal(raw, &in) != nil || in.Available == nil {
+			return Snapshot{}, ErrNotUsage
+		}
+		s := Snapshot{Subscription: in.Subscription, Unavailable: !*in.Available, UpdatedAt: now}
+		if l := in.Limits; l != nil {
+			appendCLIWindow(&s.Windows, l.FiveHour, "session", "session", "five_hour", reading.FiveHourMinutes)
+			appendCLIWindow(&s.Windows, l.SevenDay, "weekly_all", "weekly", reading.Window, reading.WeeklyMinutes)
+		}
+		return s, nil
+	}
+	if !isCLIEventObject(obj) {
+		return Snapshot{}, ErrNotUsage
+	}
+	var ev struct {
+		Status         string   `json:"status"`
+		ResetsAt       *float64 `json:"resetsAt"`
+		UsingOverage   bool     `json:"isUsingOverage"`
+		UnifiedWindows *struct {
+			FiveHour *cliEventWindow `json:"five_hour"`
+			SevenDay *cliEventWindow `json:"seven_day"`
+		} `json:"unifiedWindows"`
+	}
+	if json.Unmarshal(raw, &ev) != nil {
+		return Snapshot{}, ErrNotUsage
+	}
+	var u RateLimitUpdate
+	if uw := ev.UnifiedWindows; uw != nil {
+		appendCLIEventWindow(&u.Windows, uw.FiveHour, "session", "session", "five_hour", reading.FiveHourMinutes)
+		appendCLIEventWindow(&u.Windows, uw.SevenDay, "weekly_all", "weekly", reading.Window, reading.WeeklyMinutes)
+	}
+	if ev.Status != "" {
+		blocked := ev.Status == "rejected" && !ev.UsingOverage
+		u.Blocked = &blocked
+		if blocked {
+			u.BlockedUntil = unixSeconds(ev.ResetsAt)
+		}
+	}
+	snap, _ := ApplyRateLimit(nil, u, now)
+	return snap, nil
+}
+
+type cliWindow struct {
 	Utilization        *float64 `json:"utilization"`
 	UtilizationPrecise *float64 `json:"utilization_precise"`
 	ResetsAt           string   `json:"resets_at"`
-	DisplayName        string   `json:"display_name"`
 }
 
-// ErrNotUsage 是交来的 JSON 不是 get_usage 的应答。
-var ErrNotUsage = errors.New("不是额度的应答")
-
-// ParseUsage 读 get_usage 的应答（control_response 里 response.response 那个对象）。有服务器的额度行时照它显示：
-// 有哪些窗口、叫什么、多紧张都是服务器定的；没有时退回固定的 /usage 窗口项。
-func ParseUsage(raw []byte, now time.Time) (Snapshot, error) {
-	snap, _, err := ParseStampedUsage(raw, now)
-	return snap, err
+type cliEventWindow struct {
+	Utilization *float64 `json:"utilization"`
+	ResetsAt    *float64 `json:"resetsAt"`
+	Status      string   `json:"status"`
 }
 
-// ParseStampedUsage 同时返回桥接查询时的账号标识，避免换号后把旧额度写入新账号。
-func ParseStampedUsage(raw []byte, now time.Time) (Snapshot, string, error) {
-	var u usage
-	if err := json.Unmarshal(raw, &u); err != nil || u.Available == nil {
-		return Snapshot{}, "", ErrNotUsage
-	}
-	s := Snapshot{ResetCredits: u.ResetCredits, Subscription: u.Subscription, Unavailable: !*u.Available, UpdatedAt: now}
-	l := u.Limits
-	if l == nil {
-		return s, u.LoginStamp, nil
-	}
-	if l.Rows != nil {
-		s.Windows = serverRows(*l.Rows)
-	} else {
-		s.Windows = fixedWindows(l.FiveHour, l.SevenDay, l.SevenDayOpus, l.SevenDaySonnet, l.ModelScoped)
-	}
-	label(s.Windows)
-	s.Extra = parseExtra(l.Extra, l.Spend)
-	return s, u.LoginStamp, nil
-}
-
-func parseExtra(e *usageExtra, sp *usageSpend) *Extra {
-	if e == nil && sp == nil {
-		return nil
-	}
-	out := &Extra{}
-	if e != nil {
-		out.Enabled = e.Enabled
-		out.UsedMin = e.UsedCredits
-		out.LimitMin = e.Monthly
-		out.BalanceMin = e.BalanceCredits
-		out.Unlimited = e.Unlimited
-		out.Currency = e.Currency
-		out.DecimalPlaces = e.DecimalPlaces
-		out.DisabledReason = e.DisabledReason
-		out.UserDisabled = e.UserDisabled
-		out.SpendLimitReached = e.SpendLimitReached
-		out.Daily = parseExtraWindow(e.Daily)
-		out.Weekly = parseExtraWindow(e.Weekly)
-		if e.Utilization != nil {
-			v := *e.Utilization / 100
-			out.Used = &v
-		}
-	}
-	if sp != nil {
-		mergeSpendIntoExtra(out, sp)
-	}
-	return out
-}
-
-func mergeSpendIntoExtra(out *Extra, sp *usageSpend) {
-	if sp.Enabled {
-		out.Enabled = true
-	}
-	if out.DisabledReason == "" {
-		out.DisabledReason = sp.DisabledReason
-	}
-	if out.UsedMin == nil && sp.Used != nil {
-		out.UsedMin = sp.Used.AmountMinor
-	}
-	if out.LimitMin == nil {
-		switch {
-		case sp.Limit != nil && sp.Limit.AmountMinor != nil:
-			out.LimitMin = sp.Limit.AmountMinor
-		case sp.Cap != nil && sp.Cap.AmountMinor != nil:
-			out.LimitMin = sp.Cap.AmountMinor
-		}
-	}
-	if out.BalanceMin == nil && sp.Balance != nil {
-		out.BalanceMin = sp.Balance.AmountMinor
-	}
-	for _, m := range []*usageSpendMoney{sp.Balance, sp.Limit, sp.Cap, sp.Used} {
-		if m == nil {
-			continue
-		}
-		if out.Currency == "" && m.Currency != "" {
-			out.Currency = m.Currency
-		}
-		if out.DecimalPlaces == nil && m.Exponent != nil {
-			out.DecimalPlaces = m.Exponent
-		}
-	}
-	if out.Used == nil && out.LimitMin != nil && *out.LimitMin > 0 {
-		switch {
-		case sp.Percent != nil:
-			v := *sp.Percent / 100
-			out.Used = &v
-		case out.UsedMin != nil:
-			v := *out.UsedMin / *out.LimitMin
-			out.Used = &v
-		}
-	}
-}
-
-func parseExtraWindow(w *usageExtraWindow) *ExtraWindow {
+func appendCLIWindow(dst *[]Window, w *cliWindow, kind, group, id string, winMins int) {
 	if w == nil {
-		return nil
+		return
 	}
-	out := &ExtraWindow{
-		UsedMin:  w.UsedCredits,
-		LimitMin: w.Limit,
-		ResetsAt: parseTime(w.ResetsAt),
+	pct, step := w.Utilization, 1.0
+	if w.UtilizationPrecise != nil {
+		pct, step = w.UtilizationPrecise, 0.1
 	}
-	if w.Utilization != nil {
-		v := *w.Utilization / 100
-		out.Used = &v
+	if pct != nil {
+		*dst = append(*dst, NewPercentWindow(kind, group, "", id, winMins, step, *pct, parseRFC3339(w.ResetsAt)))
 	}
-	return out
 }
 
-func serverRows(rows []usageRow) []Window {
-	var out []Window
-	for _, r := range rows {
-		pct, step := resolveRowPercent(r)
-		if pct == nil && r.Remaining == nil && !r.Unavailable {
-			continue
-		}
-		w := Window{
-			Kind:          r.Kind,
-			Group:         r.Group,
-			Step:          step,
-			Remaining:     r.Remaining,
-			Unavailable:   r.Unavailable,
-			ResetsAt:      parseTime(r.ResetsAt),
-			Active:        r.Active,
-			WindowMinutes: windowMinutesFromRow(r),
-		}
-		if r.Scope != nil {
-			switch {
-			case r.Scope.Model != nil:
-				w.Scope = r.Scope.Model.DisplayName
-			case r.Scope.Surface != nil:
-				w.Scope = r.Scope.Surface.DisplayName
-			}
-		}
-		w.LimitID = cmp.Or(strings.TrimSpace(r.LimitID), inferLimitID(w.Kind, w.Group, w.Scope))
-		if pct != nil {
-			w.Used = *pct / 100
-			w.Severity = parseSeverity(r.Severity, w.Used)
-		} else if w.Remaining != nil && *w.Remaining == 0 {
-			w.Severity = Critical
-		}
-		out = append(out, w)
+func appendCLIEventWindow(dst *[]Window, w *cliEventWindow, kind, group, id string, winMins int) {
+	if w == nil || w.Utilization == nil {
+		return
 	}
-	return out
+	nw := NewPercentWindow(kind, group, "", id, winMins, 1, *w.Utilization*100, unixSeconds(w.ResetsAt))
+	switch w.Status {
+	case "rejected":
+		nw.Severity = Critical
+	case "allowed_warning":
+		nw.Severity = max(nw.Severity, Warning)
+	}
+	*dst = append(*dst, nw)
 }
 
-func resolveRowPercent(r usageRow) (pct *float64, step float64) {
-	if r.PercentPrecise != nil {
-		pct = r.PercentPrecise
-		step = 0.1
-	} else if r.Percent != nil {
-		pct = r.Percent
-		step = 1
+func isCLIEventObject(obj map[string]json.RawMessage) bool {
+	if uw, has := obj["unifiedWindows"]; has && !isJSONNull(uw) {
+		_, ok := parseJSONObject(uw)
+		return ok
 	}
-	if r.Step != nil {
-		step = *r.Step
+	if status, has := obj["status"]; has && !isJSONNull(status) {
+		var s string
+		return json.Unmarshal(status, &s) == nil && (s == "allowed" || s == "allowed_warning" || s == "rejected")
 	}
-	return pct, step
+	return false
 }
 
-func windowMinutesFromRow(r usageRow) int {
-	if r.WindowSeconds > 0 {
-		return r.WindowSeconds / 60
+func parseJSONObject(raw []byte) (map[string]json.RawMessage, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, false
 	}
-	return defaultWindowMinutes(r.Kind, r.Group)
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(trimmed, &obj) != nil || obj == nil {
+		return nil, false
+	}
+	return obj, true
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func parseRFC3339(s string) time.Time {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t.UTC()
+}
+
+func unixSeconds(v *float64) time.Time {
+	if v == nil || *v <= 0 || math.IsNaN(*v) || math.IsInf(*v, 0) {
+		return time.Time{}
+	}
+	return time.UnixMilli(int64(*v * 1000)).UTC()
 }
 
 func defaultWindowMinutes(kind, group string) int {
@@ -559,255 +784,6 @@ func NormalizeIDToken(s string) string {
 		}
 	}
 	return strings.TrimRight(b.String(), "_")
-}
-
-func parseSeverity(raw string, used float64) Severity {
-	switch raw {
-	case "critical":
-		return Critical
-	case "warning":
-		return Warning
-	case "normal":
-		return Normal
-	default:
-		return SeverityOf(used)
-	}
-}
-
-func fixedWindows(five, seven, opus, sonnet *usageWindow, scoped []usageWindow) []Window {
-	var out []Window
-	add := func(u *usageWindow, kind, group, scope, limitID string, winMins int) {
-		if u == nil {
-			return
-		}
-		var pct *float64
-		step := 1.0
-		if u.UtilizationPrecise != nil {
-			pct = u.UtilizationPrecise
-			step = 0.1
-		} else if u.Utilization != nil {
-			pct = u.Utilization
-		}
-		if pct == nil {
-			return
-		}
-		used := *pct / 100
-		out = append(out, Window{
-			Kind:          kind,
-			Group:         group,
-			Scope:         scope,
-			LimitID:       limitID,
-			WindowMinutes: winMins,
-			Step:          step,
-			Used:          used,
-			ResetsAt:      parseTime(u.ResetsAt),
-			Severity:      SeverityOf(used),
-		})
-	}
-	add(five, "session", "session", "", "five_hour", reading.FiveHourMinutes)
-	add(seven, "weekly_all", "weekly", "", reading.Window, reading.WeeklyMinutes)
-	add(opus, "weekly_scoped", "weekly", "Opus", "seven_day_opus", reading.WeeklyMinutes)
-	add(sonnet, "weekly_scoped", "weekly", "Sonnet", "seven_day_sonnet", reading.WeeklyMinutes)
-	for _, m := range scoped {
-		if m.DisplayName == "" || slices.ContainsFunc(out, func(w Window) bool { return w.Scope == m.DisplayName }) {
-			continue
-		}
-		add(&m, "weekly_scoped", "weekly", m.DisplayName, "seven_day_"+NormalizeIDToken(m.DisplayName), reading.WeeklyMinutes)
-	}
-	return out
-}
-
-func parseTime(s string) time.Time {
-	t, err := time.Parse(time.RFC3339Nano, s)
-	if err != nil {
-		return time.Time{}
-	}
-	return t.UTC()
-}
-
-// rateLimitInfo 是 stream-json 里 rate_limit_event 的 rate_limit_info：
-//   - 固定窗口格式发出 unifiedWindows（five_hour / seven_day 为 0～1 比例）与顶层 status（rejected 表示请求被拒）；
-//   - Codex 等多桶工具发出 limits（与 get_usage 的 rate_limits.limits 同构，可携带多桶及 Scope），外层 status 可为空。
-type rateLimitInfo struct {
-	Status         string   `json:"status"`
-	ResetsAt       *float64 `json:"resetsAt"`
-	UsingOverage   bool     `json:"isUsingOverage"`
-	Plan           string   `json:"plan_name"`
-	UnifiedWindows *struct {
-		FiveHour *eventWindow `json:"five_hour"`
-		SevenDay *eventWindow `json:"seven_day"`
-	} `json:"unifiedWindows"`
-	Limits []usageRow  `json:"limits"`
-	Extra  *usageExtra `json:"extra_usage"`
-}
-
-type eventWindow struct {
-	Utilization *float64 `json:"utilization"`
-	ResetsAt    *float64 `json:"resetsAt"`
-	Status      string   `json:"status"`
-}
-
-// ApplyEvent 把一条 rate_limit_event 的 rate_limit_info 并进 prev（nil 是还没有数）：只更新事件里带的窗口，别的
-// （其他桶、按模型分的窗口、额外用量）照旧。没有变化时 changed 为 false。
-func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, changed bool, err error) {
-	var ev rateLimitInfo
-	if err := json.Unmarshal(info, &ev); err != nil {
-		return Snapshot{}, false, ErrNotUsage
-	}
-	base := Snapshot{UpdatedAt: now}
-	if prev != nil {
-		base = *prev
-	}
-	windows := base.Windows
-	cloned := false
-	hasWindow := false
-	if u := ev.UnifiedWindows; u != nil {
-		for _, it := range []struct {
-			w           *eventWindow
-			kind, group string
-			limitID     string
-			winMins     int
-		}{
-			{u.FiveHour, "session", "session", "five_hour", reading.FiveHourMinutes},
-			{u.SevenDay, "weekly_all", "weekly", reading.Window, reading.WeeklyMinutes},
-		} {
-			if w, ok := eventToWindow(it.w, it.kind, it.group, it.limitID, it.winMins); ok {
-				hasWindow = true
-				windows, cloned = mergeWindow(windows, w, cloned)
-			}
-		}
-	}
-	if len(ev.Limits) > 0 {
-		for _, w := range serverRows(ev.Limits) {
-			w.setLabel()
-			hasWindow = true
-			windows, cloned = mergeWindow(windows, w, cloned)
-		}
-	}
-	extraChanged := false
-	nextExtra := base.Extra
-	if ev.Extra != nil {
-		parsedExtra := carryBalance(parseExtra(ev.Extra, nil), base.Extra)
-		if !base.Extra.Equal(parsedExtra) {
-			nextExtra = parsedExtra
-			extraChanged = true
-		}
-	}
-	hasExtra := ev.Extra != nil && ev.Extra.Enabled
-	clearedUnavailable := (hasWindow || hasExtra) && base.Unavailable
-	if !cloned && !extraChanged && !clearedUnavailable && ev.Status == "" {
-		return base, false, nil
-	}
-	base.Windows = windows
-	base.Extra = nextExtra
-	if clearedUnavailable {
-		base.Unavailable = false
-	}
-	if base.Plan == "" && ev.Plan != "" {
-		base.Plan = ev.Plan
-	}
-	if ev.Status != "" {
-		base.Blocked = ev.Status == "rejected" && !ev.UsingOverage
-		base.BlockedUntil = time.Time{}
-		if base.Blocked {
-			base.BlockedUntil = seconds(ev.ResetsAt)
-		}
-	}
-	base.UpdatedAt = now
-	return base, true, nil
-}
-
-func eventToWindow(w *eventWindow, kind, group, limitID string, winMins int) (Window, bool) {
-	if w == nil || w.Utilization == nil {
-		return Window{}, false
-	}
-	used := *w.Utilization
-	sev := SeverityOf(used)
-	switch w.Status {
-	case "rejected":
-		sev = Critical
-	case "allowed_warning":
-		sev = max(sev, Warning)
-	}
-	nw := Window{
-		Kind:          kind,
-		Group:         group,
-		LimitID:       limitID,
-		WindowMinutes: winMins,
-		Step:          1,
-		Used:          used,
-		ResetsAt:      seconds(w.ResetsAt),
-		Severity:      sev,
-	}
-	nw.setLabel()
-	return nw, true
-}
-
-// ParseQuotaPayload 统一解析 get_usage 应答、rate_limit_event 整行或裸 rate_limit_info JSON 为 Snapshot。
-// 非额度 JSON（如普通消息、null、数组或空对象）返回 ErrNotUsage。
-func ParseQuotaPayload(raw []byte, now time.Time) (Snapshot, error) {
-	obj, ok := parseJSONObject(raw)
-	if !ok {
-		return Snapshot{}, ErrNotUsage
-	}
-	if infoRaw, has := obj["rate_limit_info"]; has {
-		inner, ok := parseJSONObject(infoRaw)
-		if !ok {
-			return Snapshot{}, ErrNotUsage
-		}
-		raw, obj = infoRaw, inner
-	}
-	if avail, has := obj["rate_limits_available"]; has && !isJSONNull(avail) {
-		return ParseUsage(raw, now)
-	}
-	if !isQuotaEventObject(obj) {
-		return Snapshot{}, ErrNotUsage
-	}
-	snap, _, err := ApplyEvent(nil, raw, now)
-	return snap, err
-}
-
-func parseJSONObject(raw []byte) (map[string]json.RawMessage, bool) {
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, false
-	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(trimmed, &obj) != nil || obj == nil {
-		return nil, false
-	}
-	return obj, true
-}
-
-func isJSONNull(raw json.RawMessage) bool {
-	trimmed := bytes.TrimSpace(raw)
-	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
-}
-
-func isQuotaEventObject(obj map[string]json.RawMessage) bool {
-	if uw, has := obj["unifiedWindows"]; has && !isJSONNull(uw) {
-		_, ok := parseJSONObject(uw)
-		return ok
-	}
-	if limits, has := obj["limits"]; has && !isJSONNull(limits) {
-		trimmed := bytes.TrimSpace(limits)
-		return len(trimmed) > 0 && trimmed[0] == '['
-	}
-	if extra, has := obj["extra_usage"]; has && !isJSONNull(extra) {
-		_, ok := parseJSONObject(extra)
-		return ok
-	}
-	if status, has := obj["status"]; has && !isJSONNull(status) {
-		var s string
-		if json.Unmarshal(status, &s) != nil {
-			return false
-		}
-		switch s {
-		case "allowed", "allowed_warning", "rejected":
-			return true
-		}
-	}
-	return false
 }
 
 // SnapshotReadingEntries 将快照中的有效额度窗口转换为结构化 reading.Entry 列表。
@@ -868,28 +844,6 @@ func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
 	return append(windows, w), true
 }
 
-// Equal 比较两个额度窗口的全部导出字段是否语义相同。
-func (w Window) Equal(other Window) bool {
-	return w.Kind == other.Kind && w.Group == other.Group && w.Scope == other.Scope &&
-		w.LimitID == other.LimitID && w.WindowMinutes == other.WindowMinutes && w.Step == other.Step &&
-		equalPtr(w.Remaining, other.Remaining) && w.Unavailable == other.Unavailable &&
-		w.Used == other.Used && w.ResetsAt.Equal(other.ResetsAt) && w.Severity == other.Severity &&
-		w.Active == other.Active && w.Label == other.Label && w.LabelCode == other.LabelCode
-}
-
-func seconds(v *float64) time.Time {
-	if v == nil || *v <= 0 || math.IsNaN(*v) || math.IsInf(*v, 0) {
-		return time.Time{}
-	}
-	return time.UnixMilli(int64(*v * 1000)).UTC()
-}
-
-func label(windows []Window) {
-	for i := range windows {
-		windows[i].setLabel()
-	}
-}
-
 func carryBalance(next, prev *Extra) *Extra {
 	if prev == nil {
 		return next
@@ -900,7 +854,7 @@ func carryBalance(next, prev *Extra) *Extra {
 		}
 		return nil
 	}
-	if next.BalanceMin != nil || prev.BalanceMin == nil || IsCredits(prev.Currency) != IsCredits(next.Currency) {
+	if !next.Enabled || next.BalanceMin != nil || prev.BalanceMin == nil || IsCredits(prev.Currency) != IsCredits(next.Currency) {
 		return next
 	}
 	out := *next

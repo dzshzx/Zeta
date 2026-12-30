@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -148,11 +149,11 @@ type Harness struct {
 	AutoApproves func(mode string, configPerms map[string]string, meta *bridgeproto.ConfigPermissionsMeta) bool
 	// DefaultSpeed 是这种工具设置里新对话的默认速度档，没设时为空；没有速度档的工具为 nil
 	DefaultSpeed func() string
-	// Quota 收下这种工具给的这台主机的订阅额度（核心里接到额度存储，quota.get 读的那份）：输出里的 rate_limit_event、
+	// Quota 收下这种工具给的这台主机的订阅额度（核心里接到额度存储，quota.get 读的那份）：输出里的强类型 rate_limit、
 	// 起进程时顺便问的 get_usage。nil 时这些不管，起进程时也不问额度
 	Quota Quota
-	// QueryQuota 不经对话进程、由核心直接问一次订阅额度（conv.quota 在还没起进程时用），答的同 get_usage 的应答
-	QueryQuota func() (json.RawMessage, error)
+	// QueryQuota 不经对话进程、由核心直接问一次订阅额度（conv.quota 在还没起进程时用）；无登录时返回 nil, nil
+	QueryQuota func() (*accounts.Snapshot, error)
 	// AllowAllLocked：设置里已经全部放行，各对话的「本对话全部放行」开着且关不掉；进程还没报时用它
 	AllowAllLocked func() bool
 	// Artifacts 列出会话 session 的可见产物；ReadArtifact 读其中一份的正文
@@ -172,15 +173,15 @@ type Harness struct {
 
 // Quota 是订阅额度的去处，几个对话共用一份。方法在各对话自己的 goroutine 上调用，几个对话可能同时调。
 type Quota interface {
-	// RateLimit 收下输出里一条 rate_limit_event 的 rate_limit_info（原样）。
-	RateLimit(info json.RawMessage)
+	// RateLimit 收下总线传来的强类型限流事件。
+	RateLimit(ev bridgeproto.RateLimitBody)
 	// ClaimQuery：刚起或刚接上进程，要不要顺便问一次 get_usage；返回 true 时算作问过了。
 	// 由它定多久问一次（取额度的接口会限流），对话只管问。
 	ClaimQuery() bool
 	// QueryDropped：ClaimQuery 答了 true 的那次没等到应答，进程的连接先结束了；这次不算问过。
 	QueryDropped()
-	// Usage 收下 get_usage 的应答（control_response 的 response.response，原样）。
-	Usage(response json.RawMessage)
+	// Usage 收下一次强类型订阅额度快照。
+	Usage(snap accounts.Snapshot)
 	// Subscribed 是这台主机有订阅额度可问：在用中转（非账号目标）或在用的登录已经结束时为假，conv.quota 不问。
 	Subscribed() bool
 }

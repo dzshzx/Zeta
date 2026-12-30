@@ -63,8 +63,8 @@ var (
 
 	_ interface {
 		Get() (*accounts.Snapshot, error)
-		Usage([]byte, time.Time) (accounts.Snapshot, bool, error)
-		Event([]byte, time.Time) (accounts.Snapshot, bool, error)
+		Usage(accounts.Snapshot, time.Time) (accounts.Snapshot, bool, error)
+		Event(accounts.RateLimitUpdate, time.Time) (accounts.Snapshot, bool, error)
 		LoginStamp() string
 	} = slotstore.QuotaStore{}
 )
@@ -209,12 +209,12 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 	t.Cleanup(func() { AppServerQueryFunc = orig })
 	AppServerQueryFunc = func(context.Context, string) (AppServerSnapshot, error) { return snap, nil }
 
-	raw, err := QueryUsageJSON(context.Background(), home)
+	quotaSnap, err := QueryUsage(context.Background(), home)
 	if err != nil {
-		t.Fatalf("QueryUsageJSON: %v", err)
+		t.Fatalf("QueryUsage: %v", err)
 	}
 	qs := NewQuotaStore(home)
-	saved, fresh, err := qs.Usage(raw, time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
+	saved, fresh, err := qs.Usage(quotaSnap, time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC))
 	if err != nil || !fresh || saved.Plan != "ChatGPT Pro 200" {
 		t.Fatalf("Usage = %+v fresh=%v err=%v", saved, fresh, err)
 	}
@@ -224,16 +224,16 @@ func TestAppServerQueryQuotaAndAPIKeyLogin(t *testing.T) {
 	}
 
 	writeAuthFile(t, home, `{"auth_mode":"api_key","OPENAI_API_KEY":"sk-dummy-only"}`)
-	if _, err := QueryUsageJSON(context.Background(), home); err == nil {
-		t.Fatal("API Key 模式 QueryUsageJSON 应返回错误")
+	if _, err := QueryUsage(context.Background(), home); err == nil {
+		t.Fatal("API Key 模式 QueryUsage 应返回错误")
 	}
 
-	out, email, plan, err := FormatUsageAndMetaFromRaw("",
+	out, email, plan, err := UsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@b.com","planType":"plus"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":12.5,"windowDurationMins":300},"planType":"plus"}}`),
 	)
-	if err != nil || !strings.Contains(string(out), `"ChatGPT Plus"`) || email != "a@b.com" || plan != "ChatGPT Plus" {
-		t.Fatalf("FormatUsageAndMetaFromRaw = %s email=%q plan=%q (%v)", out, email, plan, err)
+	if err != nil || out.Plan != "ChatGPT Plus" || email != "a@b.com" || plan != "ChatGPT Plus" {
+		t.Fatalf("UsageAndMetaFromRaw = %+v email=%q plan=%q (%v)", out, email, plan, err)
 	}
 
 	home2 := t.TempDir()
@@ -413,20 +413,20 @@ func TestCodexEmailFromJWTPayloadAndSingleSlotMeta(t *testing.T) {
 		t.Fatalf("无槽位 SaveCurrentMeta 回填失败：%+v (%v)", listed2.Current, err)
 	}
 
-	_, email, plan, err := FormatUsageAndMetaFromRaw("",
+	_, email, plan, err := UsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"from-rpc@example.com","planType":"plus"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
 	)
 	if err != nil || email != "from-rpc@example.com" || plan != "ChatGPT Plus" {
-		t.Fatalf("FormatUsageAndMetaFromRaw = (%q, %q, %v)", email, plan, err)
+		t.Fatalf("UsageAndMetaFromRaw = (%q, %q, %v)", email, plan, err)
 	}
-	if _, email2, plan2, err := FormatUsageAndMetaFromRaw("",
+	if _, email2, plan2, err := UsageAndMetaFromRaw("",
 		nil,
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"pro"}}`),
 	); err != nil || email2 != "" || plan2 != "ChatGPT Pro 200" {
-		t.Fatalf("FormatUsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
+		t.Fatalf("UsageAndMetaFromRaw(rateLimits-only) = (%q, %q, %v)", email2, plan2, err)
 	}
-	if _, _, plan3, err := FormatUsageAndMetaFromRaw("",
+	if _, _, plan3, err := UsageAndMetaFromRaw("",
 		json.RawMessage(`{"account":{"type":"chatgpt","email":"a@example.com","planType":"unknown"}}`),
 		json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300},"planType":"prolite"}}`),
 	); err != nil || plan3 != "ChatGPT Pro 100" {

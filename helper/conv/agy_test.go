@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -16,14 +17,14 @@ import (
 
 type fakeAgyQuota struct {
 	subscribed bool
-	usages     []string
+	usages     []accounts.Snapshot
 }
 
-func (q *fakeAgyQuota) RateLimit(json.RawMessage) {}
-func (q *fakeAgyQuota) ClaimQuery() bool          { return false }
-func (q *fakeAgyQuota) QueryDropped()             {}
-func (q *fakeAgyQuota) Subscribed() bool          { return q.subscribed }
-func (q *fakeAgyQuota) Usage(raw json.RawMessage) { q.usages = append(q.usages, string(raw)) }
+func (q *fakeAgyQuota) RateLimit(bridgeproto.RateLimitBody) {}
+func (q *fakeAgyQuota) ClaimQuery() bool                    { return false }
+func (q *fakeAgyQuota) QueryDropped()                       {}
+func (q *fakeAgyQuota) Subscribed() bool                    { return q.subscribed }
+func (q *fakeAgyQuota) Usage(snap accounts.Snapshot)        { q.usages = append(q.usages, snap) }
 
 func toolOf(d *Deps, name string) *Harness {
 	if d.Harnesses == nil {
@@ -345,9 +346,9 @@ func TestAgyAutoDetectSessionAndDirectQuota(t *testing.T) {
 			return sessionproto.HarnessCodex
 		}
 		agyTool(d).Quota = q
-		agyTool(d).QueryQuota = func() (json.RawMessage, error) {
+		agyTool(d).QueryQuota = func() (*accounts.Snapshot, error) {
 			queried++
-			return json.RawMessage(`{"rate_limits_available":true,"windows":[]}`), nil
+			return &accounts.Snapshot{Subscription: "antigravity", Windows: []accounts.Window{}}, nil
 		}
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "cwd": "/w"})

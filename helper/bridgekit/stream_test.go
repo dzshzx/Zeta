@@ -32,7 +32,7 @@ func TestEmitterAndReadLines(t *testing.T) {
 		t.Fatalf("unexpected session_id injection: %v / %v", f0, f1)
 	}
 
-	input := "\n  {\"bus_protocol\":2,\"harness\":\"agy\",\"kind\":\"status_update\"} \n\n{\"bus_protocol\":2,\"harness\":\"codex\",\"kind\":\"turn_result\"}\n"
+	input := "\n  {\"bus_protocol\":3,\"harness\":\"agy\",\"kind\":\"status_update\"} \n\n{\"bus_protocol\":3,\"harness\":\"codex\",\"kind\":\"turn_result\"}\n"
 	var read []string
 	eofCalled := false
 	ReadLines(strings.NewReader(input), func(line []byte) {

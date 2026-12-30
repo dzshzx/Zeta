@@ -1,17 +1,17 @@
-# 内部总线协议（`bridgeproto` v2）与桥接边界
+# 内部总线协议（`bridgeproto` v3）与桥接边界
 
-核心（`helper/conv` / `helper/host`）与各 CLI 桥接进程（`helper/agybridge`、`helper/codexbridge`）之间统一使用强类型中性 NDJSON 总线协议 `helper/bridgeproto`（`bus_protocol: 2`）。本包仅依赖 Go 标准库，零依赖具体 CLI 桥接、存储或迁移实现；完整帧结构见 `helper/bridgeproto/protocol.go`、`types.go`、`frames.go`，行为由 `helper/bridgeproto/bridgeproto_test.go` 与 `helper/tests/contract/` 锁定。本文只记协议契约要点、7 项原生能力映射与进程归属边界。
+核心（`helper/conv` / `helper/host`）与各 CLI 桥接进程（`helper/agybridge`、`helper/codexbridge`）之间统一使用强类型中性 NDJSON 总线协议 `helper/bridgeproto`（`bus_protocol: 3`）。本包仅依赖 Go 标准库，零依赖具体 CLI 桥接、存储或迁移实现；完整帧结构见 `helper/bridgeproto/protocol.go`、`types.go`、`frames.go`，行为由 `helper/bridgeproto/bridgeproto_test.go` 与 `helper/tests/contract/` 锁定。本文只记协议契约要点、7 项原生能力映射与进程归属边界。
 
-## 总线契约（`bus_protocol: 2`）
+## 总线契约（`bus_protocol: 3`）
 
-- **强制帧头与 fail-closed 校验**：每条 NDJSON 帧顶层为扁平 `Header` + `payload`，强制携带 `bus_protocol: 2`、显式 `harness`（仅认 `"agy"` / `"codex"`，空值或未知工具立即报错，不做静默回退）与强类型 `kind`；支持 `out.jsonl` 持久化落盘、按 `seq` 续接以及崩溃截断尾行恢复。
+- **强制帧头与 fail-closed 校验**：每条 NDJSON 帧顶层为扁平 `Header` + `payload`，强制携带 `bus_protocol: 3`、显式 `harness`（仅认 `"agy"` / `"codex"`，空值或未知工具立即报错，不做静默回退）与强类型 `kind`；支持 `out.jsonl` 持久化落盘、按 `seq` 续接以及崩溃截断尾行恢复。
 - **扁平观测摘要**：`Header` 直接同步 `session_id`、`turn_id`、`parent_agent_id`、`request_id`、`command_uuid`、`lifecycle_state`、`context_note`、`mode`、`task_id`、`tool_call_id`、`task_count`、`cancel_reason`、`prompt_agent_id`、`mcp_server` 等轻量字段。`host.Tracker` 通过 `ParseHeader` 零开销观测会话号、忙闲边界、模式、待确认请求与后台任务计数，直接跳过高频 `content_delta`，无需解码大体积 `payload`。
 - **入站帧（`host/conv -> bridge`）**：`user_prompt`、`bash_command`、`control_request`、`permission_response`、`elicitation_response`。
 - **出站帧（`bridge -> host/conv`）**：
   - 会话与动态配置：`session_init`、`config_options_updated`、`commands_updated`、`session_title_changed`、`conversation_reset`、`compact_boundary`、`notice`。
   - 轮次与流式正文：`status_update`、`command_lifecycle`、`turn_bound`、`message_start`、`content_delta`、`content_block_stop`、`assistant_message`、`user_replay`、`turn_result`。
   - 工具与计划：`tool_call`、`tool_update`、`tool_result`、`plan_update`。
-  - 用量与限流：`usage_update`、`rate_limit`。
+  - 用量与限流：`usage_update`、`rate_limit`（v3 起改为强类型 `windows`/`extra`/`plan`/`blocked`/`blocked_until` 字段；`control_request(get_usage)` 应答直接携带强类型额度 `Snapshot`，不再经假 JSON 往返）。
   - 交互审批与征询：`permission_request`、`elicitation_request`、`elicitation_complete`、`prompt_cancel`、`control_response`。
   - 子代理与后台任务：`task_started`、`task_progress`、`task_completed`、`background_tasks_changed`。
 

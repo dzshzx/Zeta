@@ -1,9 +1,9 @@
-// Package bridgeproto 定义 Zeta 强类型中性 NDJSON 总线协议（bus_protocol: 2）。
+// Package bridgeproto 定义 Zeta 强类型中性 NDJSON 总线协议（bus_protocol: 3）。
 //
 // 本包仅依赖 Go 标准库，零依赖具体 CLI 桥接、存储或迁移实现，供 agybridge、codexbridge、
 // host 与 conv 共同使用：
 //   - 每条 NDJSON 帧都包含可直接被 host.Tracker 快速观测的扁平 Header，以及强类型 Payload；
-//   - 强制携带 bus_protocol: 2 与显式 harness（无空值回退）；
+//   - 强制携带 bus_protocol: 3 与显式 harness（无空值回退）；
 //   - 无损承载 Antigravity（ACP）全部 7 项原生能力及 Codex 全部事件与审批/控制语义；
 //   - 支持 out.jsonl 持久化写入、按序号续接以及崩溃截断尾行恢复。
 package bridgeproto
@@ -15,7 +15,7 @@ import (
 )
 
 // ProtocolVersion 是当前强类型中性总线协议版本号（写入每帧的 bus_protocol 字段）。
-const ProtocolVersion = 2
+const ProtocolVersion = 3
 
 // 显式工具标识（无空值回退）。
 const (
@@ -145,7 +145,7 @@ type Header struct {
 	MCPServer      string `json:"mcp_server,omitempty"`
 }
 
-// Validate 校验帧头必需字段（bus_protocol == 2、显式合法 harness 与非空 kind）。
+// Validate 校验帧头必需字段（bus_protocol == 3、显式合法 harness 与非空 kind）。
 func (h Header) Validate() error {
 	if h.BusProtocol != ProtocolVersion {
 		return fmt.Errorf("%w: got %d, want %d", ErrUnsupportedProtocol, h.BusProtocol, ProtocolVersion)

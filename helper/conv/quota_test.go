@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -46,14 +47,14 @@ type fakeQuota struct {
 	relay   bool
 	claims  int
 	dropped int
-	infos   []string
-	usages  []string
+	events  []bridgeproto.RateLimitBody
+	usages  []accounts.Snapshot
 }
 
-func (q *fakeQuota) RateLimit(info json.RawMessage) {
+func (q *fakeQuota) RateLimit(ev bridgeproto.RateLimitBody) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.infos = append(q.infos, string(info))
+	q.events = append(q.events, ev)
 }
 
 func (q *fakeQuota) ClaimQuery() bool {
@@ -69,16 +70,16 @@ func (q *fakeQuota) Subscribed() bool {
 	return !q.relay
 }
 
-func (q *fakeQuota) Usage(response json.RawMessage) {
+func (q *fakeQuota) Usage(snap accounts.Snapshot) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.usages = append(q.usages, string(response))
+	q.usages = append(q.usages, snap)
 }
 
-func (q *fakeQuota) got() (infos, usages []string) {
+func (q *fakeQuota) got() (events []bridgeproto.RateLimitBody, usages []accounts.Snapshot) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	return slices.Clone(q.infos), slices.Clone(q.usages)
+	return slices.Clone(q.events), slices.Clone(q.usages)
 }
 
 func TestRateLimitEventToQuota(t *testing.T) {
@@ -88,15 +89,28 @@ func TestRateLimitEventToQuota(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	info := `{"status":"allowed_warning","unifiedWindows":{"five_hour":{"utilization":0.81,"resetsAt":1795057510,"status":"allowed_warning"}}}`
+	ev1 := bridgeproto.RateLimitBody{
+		Windows: []bridgeproto.RateLimitWindow{{
+			Kind:          "session",
+			Group:         "session",
+			LimitID:       "five_hour",
+			WindowMinutes: 300,
+			Step:          1,
+			Used:          0.81,
+			ResetsAt:      time.Unix(1795057510, 0).UTC(),
+			Severity:      "warning",
+		}},
+		Blocked: new(false),
+	}
+	ev2 := bridgeproto.RateLimitBody{Blocked: new(false)}
 	h.feed(c, l, initLine("s1"),
-		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1"}, bridgeproto.RateLimitBody{Info: json.RawMessage(info)}),
-		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1", ParentAgentID: "toolu_1"}, bridgeproto.RateLimitBody{Info: json.RawMessage(`{"status":"allowed"}`)}),
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1"}, ev1),
+		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1", ParentAgentID: "toolu_1"}, ev2),
 		busOutHdr(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s1"}, bridgeproto.RateLimitBody{}))
 	h.feed(c, l, answerLines("m1", "回答")...)
-	infos, usages := q.got()
-	if !reflect.DeepEqual(infos, []string{info, `{"status":"allowed"}`}) || usages != nil {
-		t.Fatalf("交给额度存储的：%q，get_usage %q", infos, usages)
+	events, usages := q.got()
+	if !reflect.DeepEqual(events, []bridgeproto.RateLimitBody{ev1, ev2}) || usages != nil {
+		t.Fatalf("交给额度存储的：%+v，get_usage %+v", events, usages)
 	}
 }
 
@@ -115,10 +129,10 @@ func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 	if order := requestOrder(l); slices.Index(order, "initialize") > slices.Index(order, "get_usage") {
 		t.Fatalf("请求的先后：%v", order)
 	}
-	usage := `{"subscription_type":"max","rate_limits_available":true,"rate_limits":null}`
+	usage := `{"subscription":"antigravity","windows":[]}`
 	h.respond(c, l, asks[0]["request_id"].(string), usage, "")
-	if _, usages := q.got(); !reflect.DeepEqual(usages, []string{usage}) {
-		t.Fatalf("交给额度存储的应答：%q", usages)
+	if _, usages := q.got(); len(usages) != 1 || usages[0].Subscription != "antigravity" {
+		t.Fatalf("交给额度存储的应答：%+v", usages)
 	}
 
 	h.call(2, "conv.open", map[string]any{"conv": "b", "cwd": "/w"})
@@ -138,7 +152,7 @@ func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 	ask := l.lines("control_request/get_usage")[0]
 	h.respond(c, l, ask["request_id"].(string), "", "no subscription")
 	if _, usages := q.got(); len(usages) != 1 {
-		t.Fatalf("出错的应答也交了：%q", usages)
+		t.Fatalf("出错的应答也交了：%+v", usages)
 	}
 }
 
@@ -233,7 +247,7 @@ func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
 	l := h.link(1)
 	h.settle(c)
 	ask := l.lines("control_request/get_usage")[0]
-	h.respond(c, l, ask["request_id"].(string), `{"subscription_type":"max","rate_limits_available":true,"rate_limits":null}`, "")
+	h.respond(c, l, ask["request_id"].(string), `{"subscription":"antigravity","windows":[]}`, "")
 	h.call(1, "conv.end", map[string]any{"conv": "a"})
 	if n := q.droppedCount(); n != 1 {
 		t.Fatalf("答过以后结束也报了没问成：%d 次", n)

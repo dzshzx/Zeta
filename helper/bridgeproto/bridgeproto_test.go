@@ -77,8 +77,8 @@ func TestRoundTripAllSevenAgyCapabilitiesZeroLoss(t *testing.T) {
 		if err != nil {
 			t.Fatalf("EncodeFrame: %v", err)
 		}
-		if !bytes.Contains(raw, []byte(`"bus_protocol":2`)) || !bytes.Contains(raw, []byte(`"harness":"agy"`)) {
-			t.Fatalf("missing bus_protocol=2 or harness=agy: %s", raw)
+		if !bytes.Contains(raw, []byte(`"bus_protocol":3`)) || !bytes.Contains(raw, []byte(`"harness":"agy"`)) {
+			t.Fatalf("missing bus_protocol=3 or harness=agy: %s", raw)
 		}
 		hdr, err := ParseHeader(raw)
 		if err != nil {
@@ -686,7 +686,27 @@ func TestRoundTripCodexAndAllRemainingFrameKinds(t *testing.T) {
 		},
 		{
 			Header{Harness: HarnessCodex, SessionID: "th-2"},
-			RateLimitBody{Info: json.RawMessage(`{"primary":{"usedPercent":42}}`)},
+			RateLimitBody{
+				Windows: []RateLimitWindow{{
+					Kind:          "session",
+					Group:         "session",
+					LimitID:       "codex",
+					WindowMinutes: 300,
+					Step:          1,
+					Used:          0.42,
+					ResetsAt:      time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC),
+					Severity:      "normal",
+				}},
+				Extra: &RateLimitExtra{
+					Enabled:       true,
+					BalanceMinor:  new(500.0),
+					Currency:      "credits",
+					DecimalPlaces: new(0),
+				},
+				Plan:         "ChatGPT Pro 200",
+				Blocked:      new(true),
+				BlockedUntil: time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC),
+			},
 		},
 		{
 			Header{Harness: HarnessCodex, SessionID: "th-2"},
@@ -812,15 +832,16 @@ func TestValidationAndErrorHandling(t *testing.T) {
 		{"json_array", "[]", ErrInvalidJSON},
 		{"missing_protocol", `{"harness":"agy","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrUnsupportedProtocol},
 		{"v1_protocol", `{"bus_protocol":1,"harness":"agy","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrUnsupportedProtocol},
-		{"future_protocol", `{"bus_protocol":3,"harness":"agy","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrUnsupportedProtocol},
-		{"missing_harness", `{"bus_protocol":2,"kind":"turn_result","payload":{"outcome":"completed"}}`, ErrMissingHarness},
-		{"blank_harness", `{"bus_protocol":2,"harness":"   ","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrMissingHarness},
-		{"legacy_claude_harness", `{"bus_protocol":2,"harness":"claude","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrInvalidHarness},
-		{"missing_kind", `{"bus_protocol":2,"harness":"agy","payload":{}}`, ErrMissingKind},
-		{"unknown_kind", `{"bus_protocol":2,"harness":"agy","kind":"future_event_v9","payload":{"foo":"bar"}}`, ErrUnknownFrameKind},
-		{"missing_payload_object", `{"bus_protocol":2,"harness":"agy","kind":"turn_result"}`, ErrInvalidPayload},
-		{"bad_payload_type", `{"bus_protocol":2,"harness":"agy","kind":"turn_result","payload":"oops"}`, ErrInvalidPayload},
-		{"bad_field_type", `{"bus_protocol":2,"harness":"agy","kind":"turn_result","payload":{"duration_ms":"nan"}}`, ErrInvalidPayload},
+		{"v2_protocol", `{"bus_protocol":2,"harness":"agy","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrUnsupportedProtocol},
+		{"future_protocol", `{"bus_protocol":4,"harness":"agy","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrUnsupportedProtocol},
+		{"missing_harness", `{"bus_protocol":3,"kind":"turn_result","payload":{"outcome":"completed"}}`, ErrMissingHarness},
+		{"blank_harness", `{"bus_protocol":3,"harness":"   ","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrMissingHarness},
+		{"legacy_claude_harness", `{"bus_protocol":3,"harness":"claude","kind":"turn_result","payload":{"outcome":"completed"}}`, ErrInvalidHarness},
+		{"missing_kind", `{"bus_protocol":3,"harness":"agy","payload":{}}`, ErrMissingKind},
+		{"unknown_kind", `{"bus_protocol":3,"harness":"agy","kind":"future_event_v9","payload":{"foo":"bar"}}`, ErrUnknownFrameKind},
+		{"missing_payload_object", `{"bus_protocol":3,"harness":"agy","kind":"turn_result"}`, ErrInvalidPayload},
+		{"bad_payload_type", `{"bus_protocol":3,"harness":"agy","kind":"turn_result","payload":"oops"}`, ErrInvalidPayload},
+		{"bad_field_type", `{"bus_protocol":3,"harness":"agy","kind":"turn_result","payload":{"duration_ms":"nan"}}`, ErrInvalidPayload},
 	}
 	for _, tc := range badLines {
 		t.Run(tc.name, func(t *testing.T) {
@@ -832,7 +853,7 @@ func TestValidationAndErrorHandling(t *testing.T) {
 	}
 
 	// 未知帧在 DecodeLenient 下保留 UnknownBody；在 strict Decode 下返回 UnknownKindError 同时返回已解析 Frame。
-	unkLine := `{"bus_protocol":2,"harness":"agy","seq":99,"kind":"future_widget","payload":{"x":1}}`
+	unkLine := `{"bus_protocol":3,"harness":"agy","seq":99,"kind":"future_widget","payload":{"x":1}}`
 	f, body, err := Decode([]byte(unkLine))
 	if !errors.Is(err, ErrUnknownFrameKind) || body != nil || f.Seq != 99 || f.Kind != "future_widget" {
 		t.Fatalf("strict Decode unknown kind got frame=%+v body=%v err=%v", f, body, err)
@@ -891,7 +912,7 @@ func TestStreamWriterReplayAndCrashResume(t *testing.T) {
 	}
 
 	// 追加一行模拟崩溃导致的半截尾行（无换行符）。
-	corrupted := append(append([]byte(nil), buf.Bytes()...), []byte(`{"bus_protocol":2,"harness":"agy","seq":4,"kind":"content_delta","pay`)...)
+	corrupted := append(append([]byte(nil), buf.Bytes()...), []byte(`{"bus_protocol":3,"harness":"agy","seq":4,"kind":"content_delta","pay`)...)
 
 	// 未开 RecoverTruncatedTail 时报错。
 	if _, err := ReplayLog(bytes.NewReader(corrupted), ReplayOptions{}, nil); !errors.Is(err, ErrInvalidJSON) {
@@ -1041,7 +1062,7 @@ func TestEncodeMarshalByteEquivalenceAndNoHTMLEscape(t *testing.T) {
 }
 
 func TestDecodeIsolatesReturnedPayloadFromInputBuffer(t *testing.T) {
-	line := []byte(`{"bus_protocol":2,"harness":"agy","seq":42,"kind":"future_event","payload":{"msg":"hello"}}`)
+	line := []byte(`{"bus_protocol":3,"harness":"agy","seq":42,"kind":"future_event","payload":{"msg":"hello"}}`)
 	wantPayload := `{"msg":"hello"}`
 
 	f, body, err := DecodeLenient(line)
@@ -1064,7 +1085,7 @@ func TestDecodeIsolatesReturnedPayloadFromInputBuffer(t *testing.T) {
 	}
 
 	// 已知帧解码也必须与输入缓冲解耦。
-	knownLine := []byte(`{"bus_protocol":2,"harness":"agy","seq":43,"kind":"content_delta","payload":{"block_index":0,"block_kind":"text","delta":"abc"}}`)
+	knownLine := []byte(`{"bus_protocol":3,"harness":"agy","seq":43,"kind":"content_delta","payload":{"block_index":0,"block_kind":"text","delta":"abc"}}`)
 	kf, kbody, err := Decode(knownLine)
 	if err != nil {
 		t.Fatalf("Decode: %v", err)
@@ -1082,14 +1103,14 @@ func TestDecodeIsolatesReturnedPayloadFromInputBuffer(t *testing.T) {
 
 func TestDecodeHeaderAndBody(t *testing.T) {
 	// 按需跳过时既不解载荷也不克隆 Payload，哪怕 payload 损坏也仅返回已校验帧头。
-	deltaLine := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s1","kind":"content_delta","payload":"not-an-object"}`)
+	deltaLine := []byte(`{"bus_protocol":3,"harness":"agy","session_id":"s1","kind":"content_delta","payload":"not-an-object"}`)
 	f, body, err := DecodeHeaderAndBody(deltaLine, func(k FrameKind) bool { return k == KindToolCall })
 	if err != nil || body != nil || f.Kind != KindContentDelta || f.SessionID != "s1" || f.Payload != nil {
 		t.Fatalf("skip path got f=%+v body=%T err=%v", f, body, err)
 	}
 
 	// 需要载荷时单遍解码且返回独立 Body（不克隆 Frame.Payload）。
-	toolLine := []byte(`{"bus_protocol":2,"harness":"codex","session_id":"s2","kind":"tool_call","payload":{"tool_call_id":"tc1","name":"exec","raw_input":{"cmd":"ls"}}}`)
+	toolLine := []byte(`{"bus_protocol":3,"harness":"codex","session_id":"s2","kind":"tool_call","payload":{"tool_call_id":"tc1","name":"exec","raw_input":{"cmd":"ls"}}}`)
 	tf, tbody, err := DecodeHeaderAndBody(toolLine, func(k FrameKind) bool { return k == KindToolCall })
 	if err != nil {
 		t.Fatalf("tool_call decode failed: %v", err)
@@ -1107,7 +1128,7 @@ func TestDecodeHeaderAndBody(t *testing.T) {
 	}
 
 	// 帧头合法但载荷损坏时仍保留帧头并返回错误。
-	badPayload := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s3","kind":"turn_result","payload":"broken"}`)
+	badPayload := []byte(`{"bus_protocol":3,"harness":"agy","session_id":"s3","kind":"turn_result","payload":"broken"}`)
 	bf, bbody, err := DecodeHeaderAndBody(badPayload, func(FrameKind) bool { return true })
 	if !errors.Is(err, ErrInvalidPayload) || bbody != nil || bf.Kind != KindTurnResult || bf.SessionID != "s3" {
 		t.Fatalf("bad payload got f=%+v body=%T err=%v", bf, bbody, err)
@@ -1121,21 +1142,21 @@ func TestDecodeHeaderAndBody(t *testing.T) {
 	}
 
 	// payload 语法损坏时仍保留已校验帧头并返回 ErrInvalidJSON。
-	syntaxBad := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s4","kind":"turn_result","payload":{broken}}`)
+	syntaxBad := []byte(`{"bus_protocol":3,"harness":"agy","session_id":"s4","kind":"turn_result","payload":{broken}}`)
 	sf, sbody, err := DecodeHeaderAndBody(syntaxBad, func(FrameKind) bool { return true })
 	if !errors.Is(err, ErrInvalidJSON) || sbody != nil || sf.Kind != KindTurnResult || sf.SessionID != "s4" || sf.Harness != HarnessAgy {
 		t.Fatalf("syntax-broken payload got f=%+v body=%T err=%v", sf, sbody, err)
 	}
 
 	// needsBody == nil 时仅返回已校验帧头，不解码载荷。
-	nilFnLine := []byte(`{"bus_protocol":2,"harness":"codex","session_id":"s5","kind":"tool_call","payload":"ignored"}`)
+	nilFnLine := []byte(`{"bus_protocol":3,"harness":"codex","session_id":"s5","kind":"tool_call","payload":"ignored"}`)
 	nf, nbody, err := DecodeHeaderAndBody(nilFnLine, nil)
 	if err != nil || nbody != nil || nf.Kind != KindToolCall || nf.SessionID != "s5" {
 		t.Fatalf("needsBody==nil got f=%+v body=%T err=%v", nf, nbody, err)
 	}
 
 	// 未知帧种：needsBody 返回 true 时返回已校验帧头与 ErrUnknownFrameKind。
-	unkLine := []byte(`{"bus_protocol":2,"harness":"agy","session_id":"s6","kind":"future_event_x","payload":{"k":1}}`)
+	unkLine := []byte(`{"bus_protocol":3,"harness":"agy","session_id":"s6","kind":"future_event_x","payload":{"k":1}}`)
 	uf, ubody, err := DecodeHeaderAndBody(unkLine, func(FrameKind) bool { return true })
 	if !errors.Is(err, ErrUnknownFrameKind) || ubody != nil || uf.Kind != "future_event_x" || uf.SessionID != "s6" {
 		t.Fatalf("unknown kind got f=%+v body=%T err=%v", uf, ubody, err)

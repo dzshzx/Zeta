@@ -140,7 +140,7 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 	// 即使摘要库显示 idle，托管快照存在运行中后台任务时仍须拒绝删除
 	bgRecord := writeSession(t, e, handoffID, "二")
 	bgLines := append(append([]string(nil), turnDone...),
-		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"background_tasks_changed","session_id":"`+handoffID+`","task_count":1,"payload":{"tasks":[{"task_id":"`+handoffID+`/task-1","task_type":"local_bash","status":"running"}]}}`,
+		`{"bus_protocol":3,"harness":"agy","dir":"out","kind":"background_tasks_changed","session_id":"`+handoffID+`","task_count":1,"payload":{"tasks":[{"task_id":"`+handoffID+`/task-1","task_type":"local_bash","status":"running"}]}}`,
 	)
 	_, _, _ = hosted(t, e, e.Name, handoffID, bgLines...)
 	setAgyStatus(t, e, handoffID, "idle")

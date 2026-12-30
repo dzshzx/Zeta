@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"sync"
+	"time"
 )
 
 // Body 由每一种强类型帧体实现，用于将 Header.Kind 与具体 Go 结构一一绑定。
@@ -567,9 +568,46 @@ type NoticeBody struct {
 func (NoticeBody) FrameKind() FrameKind        { return KindNotice }
 func (NoticeBody) DefaultDirection() Direction { return DirOut }
 
-// RateLimitBody 承载订阅额度/限流实时事件（如 Codex account/rateLimits/updated）。
+// RateLimitWindow 描述实时限流事件中的单个额度窗口（纯标准库结构，与 accounts.Window 字段语义同构）。
+type RateLimitWindow struct {
+	Remaining     *int64    `json:"remaining,omitempty"`
+	Unavailable   bool      `json:"unavailable,omitempty"`
+	Kind          string    `json:"kind"`
+	Group         string    `json:"group"`
+	Scope         string    `json:"scope,omitempty"`
+	LimitID       string    `json:"limit_id,omitempty"`
+	WindowMinutes int       `json:"window_minutes,omitempty"`
+	Step          float64   `json:"step,omitempty"`
+	Used          float64   `json:"used"`
+	ResetsAt      time.Time `json:"resets_at,omitzero"`
+	Severity      string    `json:"severity,omitempty"`
+	Active        bool      `json:"active,omitempty"`
+}
+
+// RateLimitExtra 描述实时限流事件附带的额外用量或积分余额。
+type RateLimitExtra struct {
+	Enabled       bool     `json:"enabled"`
+	UsedMinor     *float64 `json:"used_minor,omitempty"`
+	LimitMinor    *float64 `json:"limit_minor,omitempty"`
+	BalanceMinor  *float64 `json:"balance_minor,omitempty"`
+	Unlimited     bool     `json:"unlimited,omitempty"`
+	Currency      string   `json:"currency,omitempty"`
+	Used          *float64 `json:"used,omitempty"`
+	DecimalPlaces *int     `json:"decimal_places,omitempty"`
+}
+
+// RateLimitBody 承载强类型订阅额度/限流实时事件（如 Codex account/rateLimits/updated）。
 type RateLimitBody struct {
-	Info json.RawMessage `json:"info"`
+	Windows      []RateLimitWindow `json:"windows,omitempty"`
+	Extra        *RateLimitExtra   `json:"extra,omitempty"`
+	Plan         string            `json:"plan,omitempty"`
+	Blocked      *bool             `json:"blocked,omitempty"`
+	BlockedUntil time.Time         `json:"blocked_until,omitzero"`
+}
+
+// IsEmpty 报告该限流帧是否不含任何有效更新字段。
+func (b RateLimitBody) IsEmpty() bool {
+	return len(b.Windows) == 0 && b.Extra == nil && b.Plan == "" && b.Blocked == nil
 }
 
 func (RateLimitBody) FrameKind() FrameKind        { return KindRateLimit }
@@ -700,7 +738,7 @@ func encodeFrameTo(pe *pooledFrameEncoder, hdr Header, body Body) error {
 	return nil
 }
 
-// NewFrame 使用给定帧头与强类型帧体构造 Frame，自动填充 bus_protocol=2、kind、默认方向以及
+// NewFrame 使用给定帧头与强类型帧体构造 Frame，自动填充 bus_protocol=3、kind、默认方向以及
 // 供 host.Tracker 直接读取的帧头摘要字段。
 func NewFrame(hdr Header, body Body) (Frame, error) {
 	hdr, err := prepareHeader(hdr, body)

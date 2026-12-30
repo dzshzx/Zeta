@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -42,8 +43,8 @@ type Host interface {
 // QuotaStore 是额度存储接口。
 type QuotaStore interface {
 	Get() (*accounts.Snapshot, error)
-	Usage([]byte, time.Time) (accounts.Snapshot, bool, error)
-	Event([]byte, time.Time) (accounts.Snapshot, bool, error)
+	Usage(accounts.Snapshot, time.Time) (accounts.Snapshot, bool, error)
+	Event(accounts.RateLimitUpdate, time.Time) (accounts.Snapshot, bool, error)
 }
 
 // StampedQuotaStore 是带登录指纹的额度存储。
@@ -60,7 +61,7 @@ type QuotaBackend struct {
 	LoginEnded         func() bool
 	LoginStamp         func() string
 	ConsumeResetCredit func(context.Context, string) (string, error)
-	FetchUsage         func(context.Context) (json.RawMessage, error)
+	FetchUsage         func(context.Context) (*accounts.Snapshot, error)
 }
 
 // NewQuotaBackend 构造带登录指纹检查的额度后端。
@@ -69,7 +70,7 @@ func NewQuotaBackend(
 	store StampedQuotaStore,
 	currentRelay func() string,
 	loginEnded func() bool,
-	query func(context.Context) (json.RawMessage, error),
+	query func(context.Context) (accounts.Snapshot, error),
 ) QuotaBackend {
 	return QuotaBackend{
 		Harness:      harnessName,
@@ -77,11 +78,15 @@ func NewQuotaBackend(
 		CurrentRelay: currentRelay,
 		LoginEnded:   loginEnded,
 		LoginStamp:   store.LoginStamp,
-		FetchUsage: func(ctx context.Context) (json.RawMessage, error) {
+		FetchUsage: func(ctx context.Context) (*accounts.Snapshot, error) {
 			if store.LoginStamp() == "" {
 				return nil, nil
 			}
-			return query(ctx)
+			snap, err := query(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return &snap, nil
 		},
 	}
 }
@@ -291,15 +296,17 @@ func HandleQuota(ctx context.Context, b QuotaBackend, method string, response, i
 		snap, err := b.Store.Get()
 		return map[string]any{"harness": b.Harness, "snapshot": snap, "relay": "", "loginEnded": false}, err
 	case "quota.usage":
-		raw := response
-		trimmed := bytes.TrimSpace(raw)
-		if (len(trimmed) == 0 || string(trimmed) == "null") && b.FetchUsage != nil {
+		var parsed accounts.Snapshot
+		trimmed := bytes.TrimSpace(response)
+		if len(trimmed) == 0 || string(trimmed) == "null" {
+			if b.FetchUsage == nil {
+				return nil, accounts.ErrNotUsage
+			}
 			beforeStamp := ""
 			if b.LoginStamp != nil {
 				beforeStamp = b.LoginStamp()
 			}
-			var err error
-			raw, err = b.FetchUsage(ctx)
+			fetched, err := b.FetchUsage(ctx)
 			if err != nil {
 				return nil, err
 			}
@@ -307,18 +314,29 @@ func HandleQuota(ctx context.Context, b QuotaBackend, method string, response, i
 				snap, err := b.Store.Get()
 				return map[string]any{"harness": b.Harness, "snapshot": snap, "fresh": false}, err
 			}
-			if len(bytes.TrimSpace(raw)) == 0 {
+			if fetched == nil {
 				snap, err := b.Store.Get()
 				return map[string]any{"harness": b.Harness, "snapshot": snap, "fresh": false}, err
 			}
+			parsed = *fetched
+		} else {
+			var err error
+			parsed, err = accounts.UnmarshalSnapshot(trimmed)
+			if err != nil {
+				return nil, err
+			}
 		}
-		snap, fresh, err := b.Store.Usage(raw, now)
+		snap, fresh, err := b.Store.Usage(parsed, now)
 		if err != nil {
 			return nil, err
 		}
 		return map[string]any{"harness": b.Harness, "snapshot": snap, "fresh": fresh}, nil
 	case "quota.event":
-		snap, changed, err := b.Store.Event(info, now)
+		update, err := accounts.UnmarshalRateLimitUpdate(info)
+		if err != nil {
+			return nil, err
+		}
+		snap, changed, err := b.Store.Event(update, now)
 		if err != nil {
 			return nil, err
 		}
@@ -369,11 +387,11 @@ func (q *QuotaSink) Subscribed() bool {
 	return q.Backend.CurrentRelay() == "" && !q.Backend.isLoginEnded()
 }
 
-func (q *QuotaSink) RateLimit(info json.RawMessage) {
+func (q *QuotaSink) RateLimit(ev bridgeproto.RateLimitBody) {
 	if !q.Subscribed() {
 		return
 	}
-	if _, changed, err := q.Backend.Store.Event(info, q.Now()); err != nil {
+	if _, changed, err := q.Backend.Store.Event(accounts.RateLimitUpdateFromBody(ev), q.Now()); err != nil {
 		log.Print(q.logPrefix+"（rate_limit_event）：", err)
 	} else if changed {
 		q.stored()
@@ -404,11 +422,11 @@ func (q *QuotaSink) QueryDropped() {
 	q.lastAsked = time.Time{}
 }
 
-func (q *QuotaSink) Usage(response json.RawMessage) {
+func (q *QuotaSink) Usage(snap accounts.Snapshot) {
 	if !q.Subscribed() {
 		return
 	}
-	if _, _, err := q.Backend.Store.Usage(response, q.Now()); err != nil {
+	if _, _, err := q.Backend.Store.Usage(snap, q.Now()); err != nil {
 		log.Print(q.logPrefix+"（get_usage）：", err)
 		return
 	}

@@ -117,12 +117,12 @@ func (q QuotaStore) normalizeSnapshot(s accounts.Snapshot, fallbackPlan string) 
 	return s
 }
 
-// Usage 解析并保存一次额度应答（兼容 accounts.ParseUsage 输入格式），并同步写入结构化读数日志。
-func (q QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, error) {
-	parsed, stamp, err := accounts.ParseStampedUsage(raw, now)
-	if err != nil {
-		return accounts.Snapshot{}, false, err
-	}
+// Usage 保存一次强类型额度快照，并同步写入结构化读数日志。
+func (q QuotaStore) Usage(parsed accounts.Snapshot, now time.Time) (accounts.Snapshot, bool, error) {
+	stamp := parsed.AccountKey
+	parsed.ResetKey = ""
+	parsed.UpdatedAt = now
+	accounts.NormalizeSnapshot(&parsed)
 	ds, ref, info, isRelay := q.Store.ensureMigratedInspect(q.Home)
 	q.Store.quotaMu.Lock()
 	key, plan, ok := q.eligibleFrom(ds, ref, info, isRelay)
@@ -211,8 +211,8 @@ func (q QuotaStore) claimResetCredit(account, plan, key string) error {
 	return q.save(account, *s)
 }
 
-// Event 将一条 rate_limit_event 并入当前账号额度，并同步写入结构化读数日志。
-func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, error) {
+// Event 将一条强类型限流增量更新并入当前账号额度，并同步写入结构化读数日志。
+func (q QuotaStore) Event(update accounts.RateLimitUpdate, now time.Time) (accounts.Snapshot, bool, error) {
 	ds, ref, credInfo, isRelay := q.Store.ensureMigratedInspect(q.Home)
 	q.Store.quotaMu.Lock()
 	key, plan, ok := q.eligibleFrom(ds, ref, credInfo, isRelay)
@@ -225,11 +225,7 @@ func (q QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, 
 		q.Store.quotaMu.Unlock()
 		return accounts.Snapshot{}, false, err
 	}
-	snap, changed, err := accounts.ApplyEvent(prev, info, now)
-	if err != nil {
-		q.Store.quotaMu.Unlock()
-		return snap, changed, err
-	}
+	snap, changed := accounts.ApplyRateLimit(prev, update, now)
 	snap = q.normalizeSnapshot(snap, plan)
 	snap.AccountKey = key
 	if !changed || (prev != nil && snapshotUnchanged(*prev, snap)) {

@@ -238,13 +238,13 @@ func TestTrackerIgnoresContextNoteFramesMidTurn(t *testing.T) {
 
 func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 	// 高频 content_delta 即使 payload 非法也必须在帧头入口零负载跳过。
-	delta := []byte(`{"bus_protocol":2,"kind":"content_delta","harness":"agy","session_id":"s1","payload":"not-an-object"}`)
+	delta := []byte(`{"bus_protocol":3,"kind":"content_delta","harness":"agy","session_id":"s1","payload":"not-an-object"}`)
 	if lf, ok := ParseLifecycleFrame(delta); ok || lf.Kind != LifecycleNone {
 		t.Fatalf("高频 content_delta 应零负载跳过，得到 ok=%v lf=%+v", ok, lf)
 	}
 
 	// 非高频生命周期帧在 payload 解码失败时仍须保留帧头生命周期转换。
-	badResult := []byte(`{"bus_protocol":2,"kind":"turn_result","harness":"agy","session_id":"s1","payload":"broken"}`)
+	badResult := []byte(`{"bus_protocol":3,"kind":"turn_result","harness":"agy","session_id":"s1","payload":"broken"}`)
 	lf, ok := ParseLifecycleFrame(badResult)
 	if !ok || lf.Kind != LifecycleResult || lf.SessionID != "s1" || lf.Harness != bridgeproto.HarnessAgy {
 		t.Fatalf("坏 payload 的 turn_result 应保留帧头生命周期，得到 ok=%v lf=%+v", ok, lf)
@@ -253,7 +253,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		t.Fatalf("保留帧头后的 turn_result 仍应判定 EndsTurn(false)==true")
 	}
 
-	badPerm := []byte(`{"bus_protocol":2,"kind":"permission_request","harness":"codex","session_id":"s2","request_id":"r1","payload":123}`)
+	badPerm := []byte(`{"bus_protocol":3,"kind":"permission_request","harness":"codex","session_id":"s2","request_id":"r1","payload":123}`)
 	lfPerm, ok := ParseLifecycleFrame(badPerm)
 	if !ok || !lfPerm.IsPromptRequest() || lfPerm.RequestID != "r1" || lfPerm.RequestSub != "permission" {
 		t.Fatalf("permission_request 仅需帧头，应完整保留，得到 ok=%v lf=%+v", ok, lfPerm)
@@ -268,7 +268,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 	}{
 		{
 			name:     "session_init_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"session_init","harness":"agy","session_id":"si1","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"session_init","harness":"agy","session_id":"si1","payload":{bad}}`,
 			wantKind: LifecycleInit,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.SessionID != "si1" {
@@ -278,7 +278,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "status_update_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"status_update","harness":"agy","session_id":"su1","lifecycle_state":"running","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"status_update","harness":"agy","session_id":"su1","lifecycle_state":"running","payload":{bad}}`,
 			wantKind: LifecycleSessionState,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.State != "running" {
@@ -288,7 +288,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "turn_result_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"turn_result","harness":"agy","session_id":"tr1","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"turn_result","harness":"agy","session_id":"tr1","payload":{bad}}`,
 			wantKind: LifecycleResult,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if !lf.EndsTurn(false) {
@@ -298,7 +298,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "conversation_reset_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"conversation_reset","harness":"codex","session_id":"cr1","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"conversation_reset","harness":"codex","session_id":"cr1","payload":{bad}}`,
 			wantKind: LifecycleConversationReset,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.SessionID != "cr1" {
@@ -308,7 +308,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "background_tasks_changed_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"background_tasks_changed","harness":"agy","session_id":"bt1","task_count":2,"payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"background_tasks_changed","harness":"agy","session_id":"bt1","task_count":2,"payload":{bad}}`,
 			wantKind: LifecycleTasksChanged,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.TaskCount != 2 {
@@ -318,7 +318,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "tool_call_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"tool_call","harness":"codex","session_id":"tc1","tool_call_id":"call-9","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"tool_call","harness":"codex","session_id":"tc1","tool_call_id":"call-9","payload":{bad}}`,
 			wantKind: LifecycleAssistant,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.ToolUseID != "call-9" {
@@ -328,7 +328,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "tool_update_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"tool_update","harness":"agy","session_id":"tu1","tool_call_id":"call-u","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"tool_update","harness":"agy","session_id":"tu1","tool_call_id":"call-u","payload":{bad}}`,
 			wantKind: LifecycleToolUpdate,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.ToolUseID != "call-u" {
@@ -338,7 +338,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "assistant_message_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"assistant_message","harness":"agy","session_id":"am1","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"assistant_message","harness":"agy","session_id":"am1","payload":{bad}}`,
 			wantKind: LifecycleAssistant,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.SessionID != "am1" {
@@ -348,7 +348,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "user_replay_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"user_replay","harness":"codex","session_id":"ur1","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"user_replay","harness":"codex","session_id":"ur1","payload":{bad}}`,
 			wantKind: LifecycleUser,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if lf.SessionID != "ur1" {
@@ -358,7 +358,7 @@ func TestParseLifecycleFrameFastPathAndHeaderFallback(t *testing.T) {
 		},
 		{
 			name:     "non_body_command_lifecycle_syntax_broken",
-			line:     `{"bus_protocol":2,"kind":"command_lifecycle","harness":"agy","session_id":"cl1","command_uuid":"u1","lifecycle_state":"started","payload":{bad}}`,
+			line:     `{"bus_protocol":3,"kind":"command_lifecycle","harness":"agy","session_id":"cl1","command_uuid":"u1","lifecycle_state":"started","payload":{bad}}`,
 			wantKind: LifecycleCommand,
 			check: func(t *testing.T, lf LifecycleFrame) {
 				if !lf.StartsTurn(false) || lf.CommandUUID != "u1" {

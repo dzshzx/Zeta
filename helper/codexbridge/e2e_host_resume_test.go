@@ -433,7 +433,7 @@ func TestCodexHostRunAttachResumeAndCrashTailRecovery(t *testing.T) {
 	}
 
 	// 6. 模拟崩溃半写尾行（无末尾换行的截断 JSON 帧），验证 RecoverTruncatedTail + AfterSeq / SkipLines 续接
-	corrupted := append(append([]byte(nil), persisted...), []byte(`{"bus_protocol":2,"harness":"codex","dir":"out","seq":99999,"kind":"content_delta","payload":{"delta":"half-written`)...)
+	corrupted := append(append([]byte(nil), persisted...), []byte(`{"bus_protocol":3,"harness":"codex","dir":"out","seq":99999,"kind":"content_delta","payload":{"delta":"half-written`)...)
 
 	// 未开 RecoverTruncatedTail 时必须 fail-closed 报错
 	if _, err := bridgeproto.ReplayLog(bytes.NewReader(corrupted), bridgeproto.ReplayOptions{RecoverTruncatedTail: false}, nil); err == nil {

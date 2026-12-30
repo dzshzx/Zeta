@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/clilogin"
@@ -45,7 +46,7 @@ func (h codexHarness) Quota(e *Env) acctrpc.QuotaBackend {
 		codex.NewQuotaStore(home),
 		func() string { return codex.CurrentRelay(home) },
 		nil,
-		func(ctx context.Context) (json.RawMessage, error) { return codex.QueryUsageJSON(ctx, home) },
+		func(ctx context.Context) (accounts.Snapshot, error) { return codex.QueryUsage(ctx, home) },
 	)
 	b.ConsumeResetCredit = func(ctx context.Context, key string) (string, error) {
 		return codex.ConsumeResetCredit(ctx, home, key)
@@ -122,7 +123,7 @@ func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 			return raw
 		},
 		Quota:      acctrpc.NewQuotaSink(quota, quotaChanged),
-		QueryQuota: func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
+		QueryQuota: func() (*accounts.Snapshot, error) { return quota.FetchUsage(context.Background()) },
 		AgentTree: func(session string, includeMessages bool) *sessionproto.AgentTreeSnapshot {
 			if includeMessages {
 				return agentTree.Read(codexDir, session)

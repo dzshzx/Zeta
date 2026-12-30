@@ -1,7 +1,6 @@
 package conv
 
 import (
-	"bytes"
 	"cmp"
 	"slices"
 	"strconv"
@@ -202,8 +201,8 @@ func (c *Conversation) handleBus(p *process, f bridgeproto.Frame, body bridgepro
 	case bridgeproto.NoticeBody:
 		return c.handleNotice(b)
 	case bridgeproto.RateLimitBody:
-		if q := c.quotaSink(); q != nil && len(b.Info) > 0 && string(bytes.TrimSpace(b.Info)) != "null" {
-			q.RateLimit(b.Info)
+		if q := c.quotaSink(); q != nil && !b.IsEmpty() {
+			q.RateLimit(b)
 		}
 	}
 	return false

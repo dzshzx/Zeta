@@ -335,12 +335,12 @@ func TestQueryUsageParsingAndActiveWindow(t *testing.T) {
 			`{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0.4,"reset_time":"2026-12-01T10:00:00Z"}]}]}}}`), nil
 	}
 
-	raw, err := QueryUsageJSON(context.Background(), home)
+	queried, err := QueryUsage(context.Background(), home)
 	if err != nil {
-		t.Fatalf("QueryUsageJSON: %v", err)
+		t.Fatalf("QueryUsage: %v", err)
 	}
 	qs := NewQuotaStore(home)
-	snap, fresh, err := qs.Usage(raw, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC))
+	snap, fresh, err := qs.Usage(queried, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC))
 	if err != nil || !fresh || snap.Plan != "Antigravity" || len(snap.Windows) != 3 {
 		t.Fatalf("Usage: snap=%+v fresh=%v err=%v", snap, fresh, err)
 	}
@@ -358,7 +358,7 @@ func TestQueryUsageParsingAndActiveWindow(t *testing.T) {
 	if err := h.Switch(context.Background(), "r1"); err != nil {
 		t.Fatal(err)
 	}
-	_, err = QueryUsageJSON(context.Background(), home)
+	_, err = QueryUsage(context.Background(), home)
 	var coded interface{ Code() string }
 	if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
 		t.Fatalf("on relay want CodeNoSubscription, got %v", err)
@@ -375,7 +375,7 @@ func TestQueryUsageSubcommandErrorsAndLoggedOutSkip(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Setenv("ZETA_AGY_BIN", bin)
-		_, err := QueryUsageJSON(context.Background(), home)
+		_, err := QueryUsage(context.Background(), home)
 		var coded interface{ Code() string }
 		if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
 			t.Fatalf("want CodeNoSubscription, got %v", err)
@@ -398,7 +398,7 @@ func TestQueryUsageSubcommandErrorsAndLoggedOutSkip(t *testing.T) {
 			t.Fatal("未登录不应调用 CreditsCommandFunc")
 			return nil, nil
 		}
-		_, err := QueryUsageJSON(context.Background(), home)
+		_, err := QueryUsage(context.Background(), home)
 		var coded interface{ Code() string }
 		if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
 			t.Fatalf("want CodeNoSubscription, got %v", err)
@@ -725,8 +725,10 @@ func TestAgyStableAccountIDRefreshAndFallback(t *testing.T) {
 		t.Fatalf("SlotAccountID = %q, want %q", got, wantID)
 	}
 
-	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	payload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session","group":"session","percent":20,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := time.Now().Add(time.Hour).UTC()
+	w := accounts.NewPercentWindow("session", "session", "", "", 300, 1, 20, resetsAt)
+	w.Active = true
+	payload := accounts.Snapshot{Subscription: "antigravity", Windows: []accounts.Window{w}}
 	qs1 := NewQuotaStore(home1)
 	if _, fresh, err := qs1.Usage(payload, time.Now()); err != nil || !fresh {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
@@ -822,8 +824,10 @@ func TestLoginProbesPlanAndUnknownUntilKnown(t *testing.T) {
 	if cur.Plan != "Antigravity" || cur.PlanCode != accounts.PlanUnknown {
 		t.Fatalf("问不到套餐时 = %q/%q，want Antigravity/planUnknown", cur.Plan, cur.PlanCode)
 	}
-	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	payload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session","group":"session","percent":20,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := time.Now().Add(time.Hour).UTC()
+	w := accounts.NewPercentWindow("session", "session", "", "", 300, 1, 20, resetsAt)
+	w.Active = true
+	payload := accounts.Snapshot{Subscription: "antigravity", Windows: []accounts.Window{w}}
 	qs := NewQuotaStore(home)
 	if _, _, err := qs.Usage(payload, time.Now()); err != nil {
 		t.Fatalf("Usage: %v", err)
@@ -853,8 +857,10 @@ func TestSavedPlanEqualToPlaceholderIsKnown(t *testing.T) {
 	if err != nil || st.Current == nil || st.Current.Plan != "Antigravity" || st.Current.PlanCode != "" {
 		t.Fatalf("List = %+v, %v", st.Current, err)
 	}
-	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	payload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session","group":"session","percent":20,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := time.Now().Add(time.Hour).UTC()
+	w := accounts.NewPercentWindow("session", "session", "", "", 300, 1, 20, resetsAt)
+	w.Active = true
+	payload := accounts.Snapshot{Subscription: "antigravity", Windows: []accounts.Window{w}}
 	qs := NewQuotaStore(home)
 	if _, _, err := qs.Usage(payload, time.Now()); err != nil {
 		t.Fatalf("Usage: %v", err)

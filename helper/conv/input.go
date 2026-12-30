@@ -1192,11 +1192,11 @@ func (c *Conversation) queryQuota() <-chan answer {
 		if ask := c.tool().QueryQuota; ask != nil {
 			q := c.quotaSink()
 			go func() {
-				raw, err := ask()
-				if err == nil && q != nil {
-					q.Usage(raw)
+				snap, err := ask()
+				if err == nil && snap != nil && q != nil {
+					q.Usage(*snap)
 				}
-				out <- answer{v: raw, err: err}
+				out <- answer{v: snap, err: err}
 			}()
 			return out
 		}

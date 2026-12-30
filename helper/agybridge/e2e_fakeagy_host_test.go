@@ -600,7 +600,7 @@ func TestE2EAgyHostDetachReattachAndCrashRecovery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ReadFile out.jsonl: %v", err)
 	}
-	crashed := append(slices.Clone(outBytes), []byte(`{"bus_protocol":2,"harness":"agy","kind":"content_delta","pay`)...)
+	crashed := append(slices.Clone(outBytes), []byte(`{"bus_protocol":3,"harness":"agy","kind":"content_delta","pay`)...)
 	var recovered []bridgeproto.Frame
 	stats, err := bridgeproto.ReplayLog(bytes.NewReader(crashed), bridgeproto.ReplayOptions{
 		AfterSeq:             lastSeq1,

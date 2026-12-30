@@ -214,8 +214,10 @@ func TestRefreshSyncMigratesPlanAndQuotaSlot(t *testing.T) {
 	}
 	rig.store.SaveCurrentMeta(rig.home, "u@example.com", "Pro Plan")
 
-	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	payload := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"session","group":"session","percent":35,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := time.Now().Add(time.Hour).UTC()
+	w := accounts.NewPercentWindow("session", "session", "", "", 300, 1, 35, resetsAt)
+	w.Active = true
+	payload := accounts.Snapshot{Subscription: "testsub", Windows: []accounts.Window{w}}
 	if _, fresh, err := rig.quota.Usage(payload, time.Now()); err != nil || !fresh {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
@@ -317,8 +319,10 @@ func TestQuotaStoreIsolationAndEligibility(t *testing.T) {
 	if _, err := rig.host.Save(ctx); err != nil {
 		t.Fatal(err)
 	}
-	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	usageA := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"session","group":"session","percent":15,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := time.Now().Add(time.Hour).UTC()
+	w := accounts.NewPercentWindow("session", "session", "", "", 300, 1, 15, resetsAt)
+	w.Active = true
+	usageA := accounts.Snapshot{Subscription: "testsub", Windows: []accounts.Window{w}}
 	if _, _, err := rig.quota.Usage(usageA, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -610,8 +614,10 @@ func TestStableAccountIDRefreshWritebackAndNoOrphans(t *testing.T) {
 	}
 	rig.store.SaveCurrentMeta(rig.home, "alpha@example.com", "Pro Plan")
 
-	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-	usageA := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"session","group":"session","percent":35,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := time.Now().Add(time.Hour).UTC()
+	w := accounts.NewPercentWindow("session", "session", "", "", 300, 1, 35, resetsAt)
+	w.Active = true
+	usageA := accounts.Snapshot{Subscription: "testsub", Windows: []accounts.Window{w}}
 	if _, fresh, err := rig.quota.Usage(usageA, time.Now()); err != nil || !fresh {
 		t.Fatalf("Usage A: fresh=%v err=%v", fresh, err)
 	}
@@ -886,13 +892,24 @@ func TestQuotaStoreMultiBucketEventAndDedup(t *testing.T) {
 	}
 	rig.store.SaveCurrentMeta(rig.home, "multi@example.com", "Saved Plan")
 
-	resetsAt := now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
-	initUsage := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"session","group":"session","percent":10,"resets_at":"` + resetsAt + `","is_active":false},{"kind":"weekly_all","group":"weekly","percent":25,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := now.Add(2 * time.Hour).UTC()
+	wWeekly := accounts.NewPercentWindow("weekly_all", "weekly", "", "", 10080, 1, 25, resetsAt)
+	wWeekly.Active = true
+	initUsage := accounts.Snapshot{
+		Subscription: "testsub",
+		Windows: []accounts.Window{
+			accounts.NewPercentWindow("session", "session", "", "", 300, 1, 10, resetsAt),
+			wWeekly,
+		},
+	}
 	if _, fresh, err := rig.quota.Usage(initUsage, now); err != nil || !fresh {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
 
-	scopedEvent := []byte(`{"plan_name":"Event Plan","limits":[{"kind":"session_scoped","group":"session","percent":55.25,"resets_at":"` + resetsAt + `","scope":{"model":{"display_name":"Spark"}}}]}`)
+	scopedEvent := accounts.RateLimitUpdate{
+		Plan:    "Event Plan",
+		Windows: []accounts.Window{accounts.NewPercentWindow("session_scoped", "session", "Spark", "", 300, 1, 55.25, resetsAt)},
+	}
 	snap, changed, err := rig.quota.Event(scopedEvent, now.Add(time.Minute))
 	if err != nil || !changed || len(snap.Windows) != 3 {
 		t.Fatalf("Event(scoped): changed=%v err=%v wins=%+v", changed, err, snap.Windows)
@@ -918,21 +935,24 @@ func TestQuotaStoreRecordsStructuredReadings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	resets5h := now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
-	resets7d := now.Add(72 * time.Hour).UTC().Format(time.RFC3339)
+	resets5h := now.Add(2 * time.Hour).UTC()
+	resets7d := now.Add(72 * time.Hour).UTC()
 	stepZero := 0.0
-	raw, err := accounts.MarshalQuota("testsub", "Pro", []accounts.UsageRow{
-		accounts.NewUsageRow("session_scoped", "session", "PoolA", 18000, 12.5, resets5h).WithMeta("pool_a", stepZero),
-		accounts.NewUsageRow("weekly_scoped", "weekly", "PoolA", 604800, 40, resets7d).WithMeta("pool_a", stepZero),
-	}, nil, "", nil)
-	if err != nil {
-		t.Fatal(err)
+	initSnap := accounts.Snapshot{
+		Subscription: "testsub",
+		Plan:         "Pro",
+		Windows: []accounts.Window{
+			accounts.NewPercentWindow("session_scoped", "session", "PoolA", "pool_a", 300, stepZero, 12.5, resets5h),
+			accounts.NewPercentWindow("weekly_scoped", "weekly", "PoolA", "pool_a", 10080, stepZero, 40, resets7d),
+		},
 	}
-	if _, fresh, err := rig.quota.Usage(raw, now); err != nil || !fresh {
+	if _, fresh, err := rig.quota.Usage(initSnap, now); err != nil || !fresh {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
 
-	ev := []byte(`{"limits":[{"kind":"weekly_scoped","group":"weekly","limit_id":"pool_b","window_seconds":604800,"percent":55,"step":1,"resets_at":"` + resets7d + `","scope":{"model":{"display_name":"PoolB"}}}]}`)
+	ev := accounts.RateLimitUpdate{
+		Windows: []accounts.Window{accounts.NewPercentWindow("weekly_scoped", "weekly", "PoolB", "pool_b", 10080, 1, 55, resets7d)},
+	}
 	if _, changed, err := rig.quota.Event(ev, now.Add(time.Minute)); err != nil || !changed {
 		t.Fatalf("Event: changed=%v err=%v", changed, err)
 	}
@@ -979,7 +999,9 @@ func TestQuotaStoreEventUpgradesLegacyCacheStep(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ev := []byte(`{"limits":[{"kind":"session","group":"session","limit_id":"eng","window_seconds":18000,"percent":25,"step":1,"resets_at":"` + resets.Format(time.RFC3339) + `"}]}`)
+	ev := accounts.RateLimitUpdate{
+		Windows: []accounts.Window{accounts.NewPercentWindow("session", "session", "", "eng", 300, 1, 25, resets)},
+	}
 	snap, changed, err := rig.quota.Event(ev, now)
 	if err != nil || !changed {
 		t.Fatalf("旧缓存补全步长应视为变更：changed=%v err=%v snap=%+v", changed, err, snap)
@@ -1133,6 +1155,59 @@ func TestQuotaStoreMigratesLegacyCreditsLimitMinor(t *testing.T) {
 	}
 }
 
+func TestReadPersistedLegacyQuotaJSONMultiBucketAndLimitMinor(t *testing.T) {
+	rig := newAccountIDTestRig(t)
+	ctx := context.Background()
+
+	rig.writeCred(t, `{"account_id":"acct-persisted-v08","access_token":"tok-1"}`)
+	if _, err := rig.host.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	key := AccountKey("acct-persisted-v08", "")
+	cacheDir := filepath.Join(rig.home, quotaRelDir)
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// 直接写入模拟 v0.8.1 之前落盘的原始 quota.json（含旧 limitMinor 积分字段与多桶窗口）。
+	rawJSON := `{
+		"account": "` + key + `",
+		"subscription": "codex",
+		"plan": "ChatGPT Pro 200",
+		"updatedAt": "2026-12-09T10:00:00Z",
+		"windows": [
+			{"kind":"session","group":"session","limitId":"codex","windowMinutes":300,"step":1,"used":0.18,"resetsAt":"2026-12-09T15:00:00Z","severity":"normal","label":"5 小时","labelCode":"quotaSession"},
+			{"kind":"weekly_all","group":"weekly","limitId":"codex","windowMinutes":10080,"step":1,"used":0.42,"resetsAt":"2026-12-16T00:00:00Z","severity":"normal","active":true,"label":"每周 · 全部模型","labelCode":"quotaWeeklyAll"},
+			{"kind":"weekly_scoped","group":"weekly","scope":"GPT-5.3-Codex-Spark","limitId":"codex_bengalfox","windowMinutes":10080,"step":1,"used":0.91,"resetsAt":"2026-12-16T00:00:00Z","severity":"warning","label":"每周 · GPT-5.3-Codex-Spark","labelCode":"quotaWeeklyScoped"}
+		],
+		"extra": {
+			"enabled": true,
+			"limitMinor": 48212,
+			"currency": "credits",
+			"decimalPlaces": 0
+		}
+	}`
+	if err := os.WriteFile(rig.quota.activePath(), []byte(rawJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := rig.quota.Get()
+	if err != nil || snap == nil {
+		t.Fatalf("读取历史落盘 quota.json 失败：snap=%+v err=%v", snap, err)
+	}
+	if snap.AccountKey != key || snap.Plan != "ChatGPT Pro 200" || len(snap.Windows) != 3 {
+		t.Fatalf("历史落盘快照基础字段或窗口数异常：%+v", snap)
+	}
+	if snap.Windows[1].Kind != "weekly_all" || !snap.Windows[1].Active ||
+		snap.Windows[2].Scope != "GPT-5.3-Codex-Spark" || snap.Windows[2].Severity != accounts.Warning {
+		t.Fatalf("历史落盘多桶窗口还原异常：%+v", snap.Windows)
+	}
+	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.LimitMin != nil ||
+		snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 48212 ||
+		snap.Extra.DecimalPlaces == nil || *snap.Extra.DecimalPlaces != 0 {
+		t.Fatalf("历史落盘 limitMinor 迁移异常：%+v", snap.Extra)
+	}
+}
+
 func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testing.T) {
 	rig := newAccountIDTestRig(t)
 	ctx := context.Background()
@@ -1153,8 +1228,10 @@ func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testin
 		t.Fatalf("未归档新号 CurrentAccount = (%q, %q, %v), want (\"\", %q, false)", name, acctID, isRelay, AccountKey("acct-b", ""))
 	}
 
-	resetsAt := now.Add(7 * 24 * time.Hour).Format(time.RFC3339)
-	usageB := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"weekly","group":"eng","percent":0,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := now.Add(7 * 24 * time.Hour)
+	wB := accounts.NewPercentWindow("weekly", "eng", "", "", 10080, 1, 0, resetsAt)
+	wB.Active = true
+	usageB := accounts.Snapshot{Subscription: "testsub", Windows: []accounts.Window{wB}}
 	if _, _, err := rig.quota.Usage(usageB, now); err != nil {
 		t.Fatal(err)
 	}
@@ -1170,7 +1247,9 @@ func TestCurrentAccountAndReadingsIgnoreUnsavedAccountWhenBuiltinTaken(t *testin
 	if savedB != "eng-b" {
 		t.Fatalf("新号归档槽位 = %q, want eng-b", savedB)
 	}
-	usageB2 := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"weekly","group":"eng","percent":8,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	wB2 := accounts.NewPercentWindow("weekly", "eng", "", "", 10080, 1, 8, resetsAt)
+	wB2.Active = true
+	usageB2 := accounts.Snapshot{Subscription: "testsub", Windows: []accounts.Window{wB2}}
 	if _, _, err := rig.quota.Usage(usageB2, now.Add(5*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
@@ -1249,8 +1328,10 @@ func TestDemoAgentSlotNamingContract(t *testing.T) {
 	if name, _, isRelay := rig.store.CurrentAccount(rig.home); name != "demo-a" || isRelay {
 		t.Fatalf("CurrentAccount(first) = (%q, %v), want (demo-a, false)", name, isRelay)
 	}
-	resetsAt := now.Add(2 * time.Hour).UTC().Format(time.RFC3339)
-	usage0 := []byte(`{"rate_limits_available":true,"subscription_type":"testsub","rate_limits":{"limits":[{"kind":"session","group":"session","percent":12,"resets_at":"` + resetsAt + `","is_active":true}]}}`)
+	resetsAt := now.Add(2 * time.Hour).UTC()
+	w0 := accounts.NewPercentWindow("session", "session", "", "", 300, 1, 12, resetsAt)
+	w0.Active = true
+	usage0 := accounts.Snapshot{Subscription: "testsub", Windows: []accounts.Window{w0}}
 	if _, fresh, err := rig.quota.Usage(usage0, now); err != nil || !fresh {
 		t.Fatalf("Usage(demo-0): fresh=%v err=%v", fresh, err)
 	}

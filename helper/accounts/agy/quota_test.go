@@ -41,13 +41,9 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 			`]}]}}}`), nil
 	}
 
-	raw, err := QueryUsageJSON(context.Background(), home)
-	if err != nil {
-		t.Fatalf("QueryUsageJSON: %v", err)
-	}
-	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC))
+	snap, err := QueryUsage(context.Background(), home)
 	if err != nil || len(snap.Windows) != 4 {
-		t.Fatalf("ParseUsage: snap=%+v err=%v", snap, err)
+		t.Fatalf("QueryUsage: snap=%+v err=%v", snap, err)
 	}
 
 	if math.Abs(snap.Windows[0].Used-0.12345679) > 1e-12 {
@@ -68,7 +64,7 @@ func TestQueryUsagePreservesRemainingFractionPrecision(t *testing.T) {
 
 	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	qs := NewQuotaStore(home)
-	if _, fresh, err := qs.Usage(raw, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)); err != nil || !fresh {
+	if _, fresh, err := qs.Usage(snap, time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)); err != nil || !fresh {
 		t.Fatalf("qs.Usage: fresh=%v err=%v", fresh, err)
 	}
 	lines, bad, err := reading.ReadLog(reading.LogPathFor(reading.Dir(home), "agy", "agy-a"))
@@ -109,13 +105,9 @@ func TestQueryUsageCreditsAndTempConversationCleanup(t *testing.T) {
 		return []byte(`{"conversation_id":"` + convID + `","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":0}}}`), nil
 	}
 
-	raw, err := QueryUsageJSON(context.Background(), home)
+	snap, err := QueryUsage(context.Background(), home)
 	if err != nil {
-		t.Fatalf("QueryUsageJSON: %v", err)
-	}
-	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("ParseUsage: %v", err)
+		t.Fatalf("QueryUsage: %v", err)
 	}
 	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.Currency != "credits" ||
 		snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 0 ||
@@ -147,13 +139,9 @@ func TestQueryUsageCreditsNDJSONAndEarlyCancel(t *testing.T) {
 			`{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":2331}}}`), nil
 	}
 
-	raw, err := QueryUsageJSON(context.Background(), home)
+	snap, err := QueryUsage(context.Background(), home)
 	if err != nil {
-		t.Fatalf("QueryUsageJSON(NDJSON): %v", err)
-	}
-	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 9, 8, 0, 0, 0, time.UTC))
-	if err != nil {
-		t.Fatalf("ParseUsage(NDJSON): %v", err)
+		t.Fatalf("QueryUsage(NDJSON): %v", err)
 	}
 	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 2331 {
 		t.Fatalf("NDJSON credits 解析不对：%+v", snap.Extra)
@@ -169,8 +157,8 @@ func TestQueryUsageCreditsNDJSONAndEarlyCancel(t *testing.T) {
 		return nil, ctx.Err()
 	}
 
-	if _, err := QueryUsageJSON(context.Background(), home); err == nil {
-		t.Fatal("usage 失败时 QueryUsageJSON 应返回错误")
+	if _, err := QueryUsage(context.Background(), home); err == nil {
+		t.Fatal("usage 失败时 QueryUsage 应返回错误")
 	}
 	select {
 	case <-cancelled:
@@ -222,15 +210,15 @@ func TestUsageBucketKinds(t *testing.T) {
 		{`"remaining_fraction":1,"remaining_amount":0`, 0, -1, false, accounts.Normal},
 		{`"id":"missing"`, 0, -1, true, accounts.Normal},
 	} {
-		rows, err := parseAgyUsageRows([]byte(`{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","reset_time":"2026-12-16T09:47:55Z",`+tc.field+`}]}]}}}`), nil)
-		if err != nil || len(rows) != 1 {
-			t.Fatalf("%s: %v %v", tc.field, rows, err)
+		windows, err := parseAgyUsageWindows([]byte(`{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","reset_time":"2026-12-16T09:47:55Z",`+tc.field+`}]}]}}}`), nil)
+		if err != nil || len(windows) != 1 {
+			t.Fatalf("%s: %v %v", tc.field, windows, err)
 		}
-		raw, err := accounts.MarshalQuota("antigravity", "", rows, accounts.NewCreditsExtra(1500), "", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		snap, fresh, err := store.Usage(raw, now)
+		snap, fresh, err := store.Usage(accounts.Snapshot{
+			Subscription: "antigravity",
+			Windows:      windows,
+			Extra:        accounts.NewCreditsExtra(1500),
+		}, now)
 		if err != nil || !fresh || len(snap.Windows) != 1 || snap.Extra == nil {
 			t.Fatalf("%s: %+v %v %v", tc.field, snap, fresh, err)
 		}
@@ -252,10 +240,10 @@ func TestUsageBucketKinds(t *testing.T) {
 }
 
 func TestActiveQuotaSkipsUnavailable(t *testing.T) {
-	rows := []accounts.UsageRow{{Group: "weekly", Unavailable: true}, {Group: "session", Remaining: new(int64(0))}}
-	markDefaultActive(rows)
-	if rows[0].Active || !rows[1].Active {
-		t.Fatalf("%+v", rows)
+	windows := []accounts.Window{{Group: "weekly", Unavailable: true}, {Group: "session", Remaining: new(int64(0))}}
+	markDefaultActive(windows)
+	if windows[0].Active || !windows[1].Active {
+		t.Fatalf("%+v", windows)
 	}
 }
 
@@ -268,7 +256,7 @@ func TestUsageCannotFollowAccountSwitch(t *testing.T) {
 	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
 		return []byte(`{"command":{"data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_amount":3}]}]}}}`), nil
 	}
-	raw, err := QueryUsageJSON(context.Background(), home)
+	queried, err := QueryUsage(context.Background(), home)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +265,7 @@ func TestUsageCannotFollowAccountSwitch(t *testing.T) {
 	if stamp == "" || store.LoginStamp() == stamp || store.LoginStamp() == "" {
 		t.Fatal("测试未切换到另一有效账号")
 	}
-	if snap, fresh, err := store.Usage(raw, time.Now()); err != nil || fresh || len(snap.Windows) != 0 {
+	if snap, fresh, err := store.Usage(queried, time.Now()); err != nil || fresh || len(snap.Windows) != 0 {
 		t.Fatalf("旧额度串入新账号: fresh=%v err=%v", fresh, err)
 	}
 	if snap, err := store.Get(); err != nil || snap != nil {
@@ -313,14 +301,10 @@ esac
 	}
 	t.Setenv("ZETA_AGY_BIN", bin)
 
-	raw, err := QueryUsageJSON(context.Background(), home)
-	if err != nil {
-		t.Fatalf("QueryUsageJSON: %v", err)
-	}
-	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC))
+	snap, err := QueryUsage(context.Background(), home)
 	if err != nil || len(snap.Windows) != 1 || snap.Extra == nil || !snap.Extra.Enabled ||
 		snap.Extra.BalanceMin == nil || *snap.Extra.BalanceMin != 777 {
-		t.Fatalf("ParseUsage: snap=%+v err=%v", snap, err)
+		t.Fatalf("QueryUsage: snap=%+v err=%v", snap, err)
 	}
 
 	wantDir := filepath.Join(home, ".cache", "zeta-quota-probe")
@@ -363,6 +347,28 @@ esac
 		}
 		if lines[2] != tc.args {
 			t.Fatalf("%s args = %q, want %q", tc.file, lines[2], tc.args)
+		}
+	}
+}
+
+func BenchmarkAgyParseUsageAndCredits(b *testing.B) {
+	usageRaw := []byte(`{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
+		`{"name":"Gemini Models","buckets":[` +
+		`{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.87654321,"reset_time":"2026-12-08T00:00:00Z"},` +
+		`{"id":"gemini-5h","window":"5h","remaining_fraction":0.95,"reset_time":"2026-12-01T12:00:00Z"}` +
+		`]},` +
+		`{"name":"Claude and GPT models","buckets":[` +
+		`{"id":"3p-weekly","window":"weekly","remaining_fraction":0.5,"reset_time":"2026-12-08T00:00:00Z"},` +
+		`{"id":"3p-5h","window":"5h","remaining_fraction":0.8,"reset_time":"2026-12-01T12:00:00Z"}` +
+		`]}]}}}`)
+	creditsRaw := []byte(`{"conversation_id":"","status":"SUCCESS","command":{"name":"credits","data":{"remaining_credits":2331}}}`)
+	b.ReportAllocs()
+	for range b.N {
+		if _, err := parseAgyUsageWindows(usageRaw, nil); err != nil {
+			b.Fatal(err)
+		}
+		if ex := parseAgyCreditsExtra(creditsRaw); ex == nil {
+			b.Fatal("nil extra")
 		}
 	}
 }

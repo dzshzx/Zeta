@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -559,8 +560,8 @@ done
 				Cwd:           tmp,
 				Home:          tmp,
 				ClientVersion: "9.9.9-inproc",
-				UsageQuery: func(_ context.Context, home string) (json.RawMessage, error) {
-					return json.RawMessage(`{"home":"` + home + `"}`), nil
+				UsageQuery: func(_ context.Context, home string) (accounts.Snapshot, error) {
+					return accounts.Snapshot{Subscription: "antigravity", Plan: home, Windows: []accounts.Window{}}, nil
 				},
 			},
 			AgyBin: fakeBin,

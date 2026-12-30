@@ -44,10 +44,10 @@ func TestInProcessUsageNormalization(t *testing.T) {
 		RequestID: "usage-1",
 		Action:    bridgeproto.ControlGetUsage,
 	})
-	var payload map[string]any
-	h.decodeControlResult(resp, &payload)
-	if payload["rate_limits_available"] != true || payload["plan_name"] != "ChatGPT Pro 200" {
-		t.Fatalf("unexpected normalized usage payload: %v", payload)
+	var snap accounts.Snapshot
+	h.decodeControlResult(resp, &snap)
+	if snap.Subscription != "codex" || snap.Plan != "ChatGPT Pro 200" || len(snap.Windows) != 2 {
+		t.Fatalf("unexpected normalized usage snapshot: %+v", snap)
 	}
 	host := codexacct.NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
 	st, err := host.List(context.Background())

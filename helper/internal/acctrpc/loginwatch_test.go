@@ -21,10 +21,10 @@ func (s *stubQuotaStore) Get() (*accounts.Snapshot, error) {
 	s.gets.Add(1)
 	return nil, nil
 }
-func (s *stubQuotaStore) Usage([]byte, time.Time) (accounts.Snapshot, bool, error) {
+func (s *stubQuotaStore) Usage(accounts.Snapshot, time.Time) (accounts.Snapshot, bool, error) {
 	return accounts.Snapshot{}, false, nil
 }
-func (s *stubQuotaStore) Event([]byte, time.Time) (accounts.Snapshot, bool, error) {
+func (s *stubQuotaStore) Event(accounts.RateLimitUpdate, time.Time) (accounts.Snapshot, bool, error) {
 	return accounts.Snapshot{}, false, nil
 }
 

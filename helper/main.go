@@ -122,7 +122,7 @@ func runHostDaemon(args []string) int {
 				TierReporter: agy.SaveCurrentPlan,
 			}
 			opts.ClientVersion = ver
-			opts.UsageQuery = agy.QueryUsageJSON
+			opts.UsageQuery = agy.QueryUsage
 			if exe != "" {
 				opts.HelperBin = exe
 			}
@@ -133,7 +133,7 @@ func runHostDaemon(args []string) int {
 				Options: bridgekit.ParseFlags(bridgeArgs),
 			}
 			opts.ClientVersion = ver
-			opts.UsageQuery = codex.QueryUsageJSON
+			opts.UsageQuery = codex.QueryUsage
 			if exe != "" {
 				opts.HelperBin = exe
 			}

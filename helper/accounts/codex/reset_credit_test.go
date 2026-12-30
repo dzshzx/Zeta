@@ -24,7 +24,7 @@ func TestQuotaIdentityAfterSwitch(t *testing.T) {
 	if old == "" || current == "" || current == old || ds.Emails[current] != "" || ds.Plans[current] != "" {
 		t.Fatal("旧请求写入了新账号的资料")
 	}
-	_, _, _, err := FormatUsageAndMetaFromRaw(current, nil, json.RawMessage(`{"accountId":"account-a","rateLimits":{"primary":{"usedPercent":100}}}`))
+	_, _, _, err := UsageAndMetaFromRaw(current, nil, json.RawMessage(`{"accountId":"account-a","rateLimits":{"primary":{"usedPercent":100}}}`))
 	if err == nil {
 		t.Fatal("桥接进程返回了另一个账号的额度")
 	}
@@ -41,13 +41,13 @@ func TestResetCreditSnapshot(t *testing.T) {
 	}
 	save := func(summary string) string {
 		t.Helper()
-		raw, _, _, err := FormatUsageAndMetaFromRaw(stamp, nil, json.RawMessage(`{
+		parsed, _, _, err := UsageAndMetaFromRaw(stamp, nil, json.RawMessage(`{
 			"accountId":"account-a","rateLimits":{"primary":{"usedPercent":100},"credits":{"hasCredits":true,"balance":42}},
 			"rateLimitResetCredits":`+summary+`}`))
 		if err != nil {
 			t.Fatal(err)
 		}
-		s, fresh, err := q.Usage(raw, time.Now())
+		s, fresh, err := q.Usage(parsed, time.Now())
 		if err != nil || !fresh || s.Extra == nil {
 			t.Fatalf("保存额度：%+v %v", s, err)
 		}
@@ -77,7 +77,7 @@ func TestResetCreditSnapshot(t *testing.T) {
 		t.Fatal("换号后确认仍生效")
 	}
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"account-a"}}`)
-	if _, _, err := q.Event([]byte(`{"status":"rejected"}`), time.Now()); err != nil {
+	if _, _, err := q.Event(accounts.RateLimitUpdate{Blocked: new(true)}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	s, err := q.Get()

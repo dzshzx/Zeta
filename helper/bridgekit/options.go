@@ -3,11 +3,11 @@ package bridgekit
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
@@ -31,7 +31,7 @@ type Options struct {
 	HelperBin      string
 	Home           string
 	ClientVersion  string
-	UsageQuery     func(ctx context.Context, home string) (json.RawMessage, error)
+	UsageQuery     func(ctx context.Context, home string) (accounts.Snapshot, error)
 }
 
 // ParseFlags 解析 agy、codex 桥接共用的启动参数：host-run 把 -- 之后的参数原样交给进程内的桥接（helper/main.go 的 runHostDaemon）。

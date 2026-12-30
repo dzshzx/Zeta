@@ -10,7 +10,7 @@ import (
 )
 
 // StreamWriter 是并发安全的强类型 NDJSON 总线写出器，负责自动分配单调递增序号、
-// 填充 bus_protocol=2、显式 harness 与时间戳，支持持久化到 out.jsonl 与实时管道传输。
+// 填充 bus_protocol=3、显式 harness 与时间戳，支持持久化到 out.jsonl 与实时管道传输。
 type StreamWriter struct {
 	mu      sync.Mutex
 	out     *bufio.Writer

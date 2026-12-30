@@ -106,7 +106,7 @@ func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout,
 }
 
 const daemonFakeCLI = `#!/bin/bash
-printf '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"hello","message":"args=%s|t=%s|login=%s|host=%s|bad=%s"}}\n' \
+printf '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"hello","message":"args=%s|t=%s|login=%s|host=%s|bad=%s"}}\n' \
   "$*" "${ZETA_T-}" "${ZETA_LOGIN-}" "${ZETA_HOST-}" "$(env | grep -c '^bad-name=')"
 while IFS= read -r line; do
   case $line in
@@ -115,25 +115,25 @@ while IFS= read -r line; do
       exit 0
       ;;
     *'"cmd":"emit_state"'*)
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"sess-live","mode":"acceptEdits","kind":"session_init","payload":{"mode":{"canonical":"acceptEdits"}}}'
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","ts_ms":1764928800000,"tool_call_id":"call-1","kind":"tool_call","payload":{"tool_call_id":"call-1","tool_name":"Bash","input":{"command":"sleep 1"}}}'
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_id":"t-1","tool_call_id":"call-1","kind":"task_started","payload":{"task_id":"t-1","tool_use_id":"call-1","task_type":"local_bash"}}'
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_count":1,"kind":"background_tasks_changed","payload":{"tasks":[{"task_id":"t-1","task_type":"local_bash"}]}}'
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_id":"t-1","kind":"task_progress","payload":{"task_id":"t-1","status":"running"}}'
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","request_id":"req-1","tool_call_id":"tu-1","kind":"permission_request","payload":{"request_id":"req-1","tool_call_id":"tu-1","tool_name":"Bash"}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"sess-live","mode":"acceptEdits","kind":"session_init","payload":{"mode":{"canonical":"acceptEdits"}}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","ts_ms":1764928800000,"tool_call_id":"call-1","kind":"tool_call","payload":{"tool_call_id":"call-1","tool_name":"Bash","input":{"command":"sleep 1"}}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_id":"t-1","tool_call_id":"call-1","kind":"task_started","payload":{"task_id":"t-1","tool_use_id":"call-1","task_type":"local_bash"}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_count":1,"kind":"background_tasks_changed","payload":{"tasks":[{"task_id":"t-1","task_type":"local_bash"}]}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_id":"t-1","kind":"task_progress","payload":{"task_id":"t-1","status":"running"}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","request_id":"req-1","tool_call_id":"tu-1","kind":"permission_request","payload":{"request_id":"req-1","tool_call_id":"tu-1","tool_name":"Bash"}}'
       ;;
     *'"cmd":"finish_turn"'*)
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","task_count":0,"kind":"background_tasks_changed","payload":{"tasks":[]}}'
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"sess-live","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_count":0,"kind":"background_tasks_changed","payload":{"tasks":[]}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"sess-live","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}'
       ;;
     *'"cmd":"stall_stdin"'*)
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"stalled"}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"stalled"}}'
       sleep 60
       exit 0
       ;;
     *'"cmd":"ignore_term"'*)
       trap '' TERM
-      echo '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"ignoring_term"}}'
+      echo '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"ignoring_term"}}'
       exec sleep 60
       ;;
     *'"cmd":"big_stderr"'*)
@@ -142,7 +142,7 @@ while IFS= read -r line; do
       exit 3
       ;;
     *)
-      printf '{"bus_protocol":2,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"echo"},"got":%s}\n' "$line"
+      printf '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"echo"},"got":%s}\n' "$line"
       ;;
   esac
 done
@@ -470,8 +470,8 @@ func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
 
 func TestIdleLoopCountsOnlyQuietTicks(t *testing.T) {
 	const (
-		turnStart = `{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"s1","kind":"session_init","payload":{}}`
-		turnEnd   = `{"bus_protocol":2,"harness":"codex","dir":"out","session_id":"s1","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}`
+		turnStart = `{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"s1","kind":"session_init","payload":{}}`
+		turnEnd   = `{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"s1","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}`
 	)
 	synctest.Test(t, func(t *testing.T) {
 		home := t.TempDir()

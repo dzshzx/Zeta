@@ -72,15 +72,10 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 		"session_scoped|Zebra",
 	}
 
-	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	for range 20 {
-		raw, email, plan, err := FormatUsageAndMetaFromRaw("", acctRaw, limitsRaw)
+		snap, email, plan, err := UsageAndMetaFromRaw("", acctRaw, limitsRaw)
 		if err != nil || email != "dev@example.com" || plan != "ChatGPT Pro 200" {
-			t.Fatalf("FormatUsageAndMetaFromRaw: email=%q plan=%q err=%v", email, plan, err)
-		}
-		snap, err := accounts.ParseUsage(raw, now)
-		if err != nil {
-			t.Fatalf("ParseUsage: %v", err)
+			t.Fatalf("UsageAndMetaFromRaw: email=%q plan=%q err=%v", email, plan, err)
 		}
 		var gotOrder []string
 		for _, w := range snap.Windows {
@@ -109,7 +104,7 @@ func TestFormatUsagePreservesPrecisionAndDeterministicBuckets(t *testing.T) {
 }
 
 func TestRateLimitsTopLevelNonDefaultDoesNotOverwriteDefaultBucket(t *testing.T) {
-	raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
+	snap, _, _, err := UsageAndMetaFromRaw("", nil, json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex_bengalfox",
 			"limitName": "GPT-5.3-Codex-Spark",
@@ -128,12 +123,8 @@ func TestRateLimitsTopLevelNonDefaultDoesNotOverwriteDefaultBucket(t *testing.T)
 			}
 		}
 	}`))
-	if err != nil {
-		t.Fatalf("FormatUsageAndMetaFromRaw: %v", err)
-	}
-	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
 	if err != nil || len(snap.Windows) != 3 {
-		t.Fatalf("ParseUsage = %+v (%v)", snap, err)
+		t.Fatalf("UsageAndMetaFromRaw = %+v (%v)", snap, err)
 	}
 	if snap.Windows[0].Kind != "session" || snap.Windows[0].Used != 0.1 ||
 		snap.Windows[1].Kind != "weekly_all" || snap.Windows[1].Used != 0.2 || !snap.Windows[1].Active ||
@@ -142,14 +133,14 @@ func TestRateLimitsTopLevelNonDefaultDoesNotOverwriteDefaultBucket(t *testing.T)
 	}
 }
 
-func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
+func TestParseRateLimitUpdateDrivesMultiBucketQuotaStore(t *testing.T) {
 	t.Setenv("AGENT_USAGE_DATA_DIR", "")
 	home := t.TempDir()
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-tok","account_id":"acct-codex-multi"}}`)
 	qs := NewQuotaStore(home)
 	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 
-	initUsage, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
+	initUsage, _, _, err := UsageAndMetaFromRaw("", nil, json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex",
 			"primary": {"usedPercent": 15, "resetsAt": 1893456000, "windowDurationMins": 300},
@@ -164,7 +155,7 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("Usage: fresh=%v err=%v", fresh, err)
 	}
 
-	sparkInfo, err := FormatRateLimitEventInfo(json.RawMessage(`{
+	sparkUpdate, err := ParseRateLimitUpdate(json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex_bengalfox",
 			"limitName": "GPT-5.3-Codex-Spark",
@@ -173,10 +164,10 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 			"planType": "pro"
 		}
 	}`))
-	if err != nil || len(sparkInfo) == 0 {
-		t.Fatalf("FormatRateLimitEventInfo: %s (%v)", sparkInfo, err)
+	if err != nil || sparkUpdate.IsEmpty() {
+		t.Fatalf("ParseRateLimitUpdate: %+v (%v)", sparkUpdate, err)
 	}
-	snap, changed, err := qs.Event(sparkInfo, now.Add(time.Second))
+	snap, changed, err := qs.Event(sparkUpdate, now.Add(time.Second))
 	if err != nil || !changed || len(snap.Windows) != 4 {
 		t.Fatalf("Event(spark): changed=%v err=%v wins=%+v", changed, err, snap.Windows)
 	}
@@ -188,7 +179,7 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("Spark 桶窗口不对：%+v", snap.Windows[2:])
 	}
 
-	if _, changed, err := qs.Event(sparkInfo, now.Add(2*time.Second)); err != nil || changed {
+	if _, changed, err := qs.Event(sparkUpdate, now.Add(2*time.Second)); err != nil || changed {
 		t.Fatalf("重复事件不应算变化：changed=%v err=%v", changed, err)
 	}
 
@@ -200,9 +191,9 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 		t.Fatalf("Headline 应保持默认桶周限：%+v (ok=%v)", h, ok)
 	}
 
-	emptyInfo, err := FormatRateLimitEventInfo(json.RawMessage(`{"rateLimits":{}}`))
-	if err != nil || emptyInfo != nil {
-		t.Fatalf("空窗口通知应忽略：info=%s err=%v", emptyInfo, err)
+	emptyUpdate, err := ParseRateLimitUpdate(json.RawMessage(`{"rateLimits":{}}`))
+	if err != nil || !emptyUpdate.IsEmpty() {
+		t.Fatalf("空窗口通知应忽略：update=%+v err=%v", emptyUpdate, err)
 	}
 
 	if stored.Windows[0].LimitID != "codex" || stored.Windows[0].WindowMinutes != 300 || stored.Windows[0].Step != 1 ||
@@ -218,10 +209,8 @@ func TestFormatRateLimitEventInfoDrivesMultiBucketQuotaStore(t *testing.T) {
 }
 
 func TestCodexCreditsParsing(t *testing.T) {
-	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
-
 	t.Run("字符串余额四舍五入并透传 credits 单位", func(t *testing.T) {
-		raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
+		snap, _, _, err := UsageAndMetaFromRaw("", nil, json.RawMessage(`{
 			"rateLimits": {
 				"limitId": "codex",
 				"primary": {"usedPercent": 4, "windowDurationMins": 300, "resetsAt": 1796795118},
@@ -233,15 +222,11 @@ func TestCodexCreditsParsing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		snap, err := accounts.ParseUsage(raw, now)
-		if err != nil {
-			t.Fatal(err)
-		}
 		assertCodexCreditsBalance(t, snap.Extra, 48212)
 	})
 
 	t.Run("unlimited 与仅 credits 无窗口均有效", func(t *testing.T) {
-		raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
+		snap, _, _, err := UsageAndMetaFromRaw("", nil, json.RawMessage(`{
 			"rateLimits": {
 				"limitId": "codex",
 				"credits": {"hasCredits": true, "unlimited": true, "balance": null},
@@ -251,27 +236,19 @@ func TestCodexCreditsParsing(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		snap, err := accounts.ParseUsage(raw, now)
-		if err != nil {
-			t.Fatal(err)
-		}
 		if snap.Extra == nil || !snap.Extra.Enabled || !snap.Extra.Unlimited || snap.Extra.Currency != "credits" {
 			t.Fatalf("unlimited credits 解析不对：%+v", snap.Extra)
 		}
 	})
 
 	t.Run("hasCredits 为假时显式标记未启用", func(t *testing.T) {
-		raw, _, _, err := FormatUsageAndMetaFromRaw("", nil, json.RawMessage(`{
+		snap, _, _, err := UsageAndMetaFromRaw("", nil, json.RawMessage(`{
 			"rateLimits": {
 				"limitId": "codex",
 				"primary": {"usedPercent": 10, "windowDurationMins": 300},
 				"credits": {"hasCredits": false, "unlimited": false, "balance": "0"}
 			}
 		}`))
-		if err != nil {
-			t.Fatal(err)
-		}
-		snap, err := accounts.ParseUsage(raw, now)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -288,15 +265,15 @@ func TestCodexCreditsEventUpdates(t *testing.T) {
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-tok","account_id":"acct-codex-credits"}}`)
 	qs := NewQuotaStore(home)
 
-	ev1, err := FormatRateLimitEventInfo(json.RawMessage(`{
+	ev1, err := ParseRateLimitUpdate(json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex",
 			"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1893456000},
 			"credits": {"hasCredits": true, "unlimited": false, "balance": "500.2"}
 		}
 	}`))
-	if err != nil || len(ev1) == 0 {
-		t.Fatalf("ev1=%s err=%v", ev1, err)
+	if err != nil || ev1.IsEmpty() {
+		t.Fatalf("ev1=%+v err=%v", ev1, err)
 	}
 	snap1, changed, err := qs.Event(ev1, now)
 	if err != nil || !changed {
@@ -308,7 +285,7 @@ func TestCodexCreditsEventUpdates(t *testing.T) {
 		t.Fatalf("同值 credits 事件不应触发变化：changed=%v err=%v", changed, err)
 	}
 
-	ev2, err := FormatRateLimitEventInfo(json.RawMessage(`{
+	ev2, err := ParseRateLimitUpdate(json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex",
 			"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1893456000},
@@ -324,15 +301,15 @@ func TestCodexCreditsEventUpdates(t *testing.T) {
 	}
 	assertCodexCreditsBalance(t, snap2.Extra, 421)
 
-	ev3, err := FormatRateLimitEventInfo(json.RawMessage(`{
+	ev3, err := ParseRateLimitUpdate(json.RawMessage(`{
 		"rateLimits": {
 			"limitId": "codex",
 			"primary": {"usedPercent": 100, "windowDurationMins": 300, "resetsAt": 1893456000},
 			"credits": {"hasCredits": false, "unlimited": false, "balance": "0"}
 		}
 	}`))
-	if err != nil || len(ev3) == 0 {
-		t.Fatalf("ev3=%s err=%v", ev3, err)
+	if err != nil || ev3.IsEmpty() {
+		t.Fatalf("ev3=%+v err=%v", ev3, err)
 	}
 	snap3, changed, err := qs.Event(ev3, now.Add(3*time.Second))
 	if err != nil || !changed || snap3.Extra == nil || snap3.Extra.Enabled {
@@ -376,7 +353,7 @@ func TestUnknownPlanReplacesSavedPlan(t *testing.T) {
 		{"plus", "ChatGPT Plus", ""},
 		{"unknown", "Codex", accounts.PlanUnknown},
 	} {
-		usage, email, plan, err := FormatUsageAndMetaFromRaw("",
+		usage, email, plan, err := UsageAndMetaFromRaw("",
 			json.RawMessage(`{"account":{"type":"chatgpt","email":"a@example.com","planType":"`+c.raw+`"}}`),
 			json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}}}`),
 		)
@@ -423,13 +400,9 @@ done
 	}
 	t.Setenv("ZETA_CODEX_BIN", bin)
 
-	raw, err := QueryUsageJSON(context.Background(), home)
-	if err != nil {
-		t.Fatalf("QueryUsageJSON: %v", err)
-	}
-	snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC))
+	snap, err := QueryUsage(context.Background(), home)
 	if err != nil || len(snap.Windows) != 2 || snap.Subscription != "codex" {
-		t.Fatalf("ParseUsage: snap=%+v err=%v", snap, err)
+		t.Fatalf("QueryUsage: snap=%+v err=%v", snap, err)
 	}
 
 	wantDir := filepath.Join(home, ".cache", "zeta-quota-probe")
@@ -472,4 +445,41 @@ done
 	if lines[4] != "app-server --listen stdio://" {
 		t.Fatalf("args = %q, want %q", lines[4], "app-server --listen stdio://")
 	}
+}
+
+func BenchmarkCodexUsageAndRateLimitUpdate(b *testing.B) {
+	acctRaw := json.RawMessage(`{"account":{"type":"chatgpt","email":"dev@example.com","planType":"pro"}}`)
+	limitsRaw := json.RawMessage(`{
+		"rateLimits": {
+			"limitId": "codex",
+			"primary": {"usedPercent": 12.5, "resetsAt": 1893456000, "windowDurationMins": 300},
+			"secondary": {"usedPercent": 24.5, "resetsAt": 1894000000, "windowDurationMins": 10080},
+			"credits": {"hasCredits": true, "unlimited": false, "balance": "48211.68"},
+			"planType": "pro"
+		},
+		"rateLimitsByLimitId": {
+			"codex_bengalfox": {
+				"limitId": "codex_bengalfox",
+				"limitName": "GPT-5.3-Codex-Spark",
+				"primary": {"usedPercent": 60, "resetsAt": 1893456000, "windowDurationMins": 300},
+				"secondary": {"usedPercent": 95, "resetsAt": 1894000000, "windowDurationMins": 10080}
+			}
+		}
+	}`)
+	b.Run("UsageAndMetaFromRaw", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			if _, _, _, err := UsageAndMetaFromRaw("", acctRaw, limitsRaw); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("ParseRateLimitUpdate", func(b *testing.B) {
+		b.ReportAllocs()
+		for range b.N {
+			if _, err := ParseRateLimitUpdate(limitsRaw); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
 }

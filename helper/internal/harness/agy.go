@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/accounts/agy"
 	"github.com/dzshzx/Zeta/helper/agybridge"
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -53,7 +54,7 @@ func (h agyHarness) Quota(e *Env) acctrpc.QuotaBackend {
 		agy.NewQuotaStore(home),
 		func() string { return agy.CurrentRelay(home) },
 		nil,
-		func(ctx context.Context) (json.RawMessage, error) { return agy.QueryUsageJSON(ctx, home) },
+		func(ctx context.Context) (accounts.Snapshot, error) { return agy.QueryUsage(ctx, home) },
 	)
 }
 
@@ -76,7 +77,7 @@ func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
 	return &conv.Harness{
 		DefaultMode:    (&SettingCache[string]{Path: settings, Parse: harnesscfg.AgyDefaultModeFromSettings}).Get,
 		Quota:          acctrpc.NewQuotaSink(quota, quotaChanged),
-		QueryQuota:     func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
+		QueryQuota:     func() (*accounts.Snapshot, error) { return quota.FetchUsage(context.Background()) },
 		AllowAllLocked: func() bool { return toolPermission() == harnessdef.AgyToolAlwaysProceed },
 		Artifacts:      func(session string) []sessionproto.ArtifactInfo { return artifacts.List(e.Agy, session) },
 		ReadArtifact: func(session, name, cwd, home string) (sessionproto.ArtifactContent, error) {

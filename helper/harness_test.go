@@ -225,7 +225,7 @@ func TestEditMarksBatchesHostSnapshotAcrossStaleAndInvalidEntries(t *testing.T) 
 	mh := startMockHost(t, dir, host.Meta{
 		PID:         pid,
 		Harness:     "agy",
-		BusProtocol: 2,
+		BusProtocol: 3,
 		Session:     handoffID,
 		Cwd:         e.Home,
 	}, turnOn, nil)

@@ -173,11 +173,11 @@ func hosted(t *testing.T, e *env, name, session string, lines ...string) (string
 
 var (
 	turnOn = []string{
-		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"session_init","session_id":"` + handoffID + `","payload":{"session_id":"` + handoffID + `"}}`,
+		`{"bus_protocol":3,"harness":"agy","dir":"out","kind":"session_init","session_id":"` + handoffID + `","payload":{"session_id":"` + handoffID + `"}}`,
 	}
 	turnDone = []string{
-		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"session_init","session_id":"` + handoffID + `","payload":{"session_id":"` + handoffID + `"}}`,
-		`{"bus_protocol":2,"harness":"agy","dir":"out","kind":"turn_result","session_id":"` + handoffID + `","payload":{"outcome":"completed"}}`,
+		`{"bus_protocol":3,"harness":"agy","dir":"out","kind":"session_init","session_id":"` + handoffID + `","payload":{"session_id":"` + handoffID + `"}}`,
+		`{"bus_protocol":3,"harness":"agy","dir":"out","kind":"turn_result","session_id":"` + handoffID + `","payload":{"outcome":"completed"}}`,
 	}
 )
 

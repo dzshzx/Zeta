@@ -565,11 +565,11 @@ func (b *bridge) controlGetUsage(reqID string) {
 	if stamp := codexacct.NewQuotaStore(b.home).LoginStamp(); b.rpc != nil && stamp != "" {
 		acctRaw, _ := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
 		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}); err == nil {
-			if formatted, email, plan, ferr := codexacct.FormatUsageAndMetaFromRaw(stamp, acctRaw, limitsRaw); ferr == nil {
+			if snap, email, plan, ferr := codexacct.UsageAndMetaFromRaw(stamp, acctRaw, limitsRaw); ferr == nil {
 				if email != "" || plan != "" {
 					codexacct.SaveCurrentMeta(b.home, stamp, email, plan)
 				}
-				b.PostToLoop(func() { b.replyControlSuccess(reqID, formatted) })
+				b.PostToLoop(func() { b.replyControlSuccess(reqID, snap) })
 				return
 			}
 		}
@@ -577,12 +577,12 @@ func (b *bridge) controlGetUsage(reqID string) {
 	if b.opts.UsageQuery != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		raw, err := b.opts.UsageQuery(ctx, b.home)
+		snap, err := b.opts.UsageQuery(ctx, b.home)
 		if err != nil {
 			b.PostToLoop(func() { b.replyControlError(reqID, err.Error()) })
 			return
 		}
-		b.PostToLoop(func() { b.replyControlSuccess(reqID, raw) })
+		b.PostToLoop(func() { b.replyControlSuccess(reqID, snap) })
 		return
 	}
 	b.PostToLoop(func() { b.replyControlError(reqID, "quota query unavailable") })

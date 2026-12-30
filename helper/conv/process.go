@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/host"
@@ -294,9 +295,14 @@ func (c *Conversation) autoQueryQuota(p *process) {
 		return
 	}
 	p.requestOr(usageRequest(), func(r bridgeproto.ControlResponseBody) {
-		if r.OK && len(r.Result) > 0 {
-			q.Usage(r.Result)
+		if !r.OK || len(r.Result) == 0 {
+			return
 		}
+		snap, err := accounts.UnmarshalSnapshot(r.Result)
+		if err != nil {
+			return
+		}
+		q.Usage(snap)
 	}, q.QueryDropped)
 }
 

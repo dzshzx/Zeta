@@ -59,12 +59,12 @@ func runAgyCommand(ctx context.Context, home string, agyArgs ...string) ([]byte,
 	return stdout.Bytes(), err
 }
 
-// QueryUsageJSON 并发通过 `agy usage --json` 与 `agy -p "/credits" --output-format json` 无会话查询订阅额度与 AI Credits，
-// 返回符合 accounts.ParseUsage 输入格式的 JSON；积分查询失败时不影响订阅窗口。
-func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
+// QueryUsage 并发通过 `agy usage --json` 与 `agy -p "/credits" --output-format json` 无会话查询订阅额度与 AI Credits，
+// 直接返回强类型 accounts.Snapshot；积分查询失败时不影响订阅窗口。
+func QueryUsage(ctx context.Context, home string) (accounts.Snapshot, error) {
 	stamp := NewQuotaStore(home).LoginStamp()
 	if stamp == "" {
-		return nil, locales.Err("errNoSubscription")
+		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
 	defer cancel()
@@ -86,14 +86,19 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	}()
 
 	usageOut, usageErr := UsageCommandFunc(ctx, home)
-	rows, err := parseAgyUsageRows(usageOut, usageErr)
+	windows, err := parseAgyUsageWindows(usageOut, usageErr)
 	if err != nil {
 		cancelCredits()
 		<-creditsCh
-		return nil, err
+		return accounts.Snapshot{}, err
 	}
 	extra := parseAgyCreditsExtra(<-creditsCh)
-	return accounts.MarshalQuota("antigravity", "", rows, extra, stamp, nil)
+	return accounts.Snapshot{
+		AccountKey:   stamp,
+		Windows:      windows,
+		Extra:        extra,
+		Subscription: "antigravity",
+	}, nil
 }
 
 type agyUsageEnvelope struct {
@@ -132,7 +137,7 @@ func isAgyAuthRequired(raw []byte, runErr error) bool {
 	return false
 }
 
-func parseAgyUsageRows(raw []byte, runErr error) ([]accounts.UsageRow, error) {
+func parseAgyUsageWindows(raw []byte, runErr error) ([]accounts.Window, error) {
 	if isAgyAuthRequired(raw, runErr) {
 		return nil, locales.Err("errNoSubscription")
 	}
@@ -154,39 +159,45 @@ func parseAgyUsageRows(raw []byte, runErr error) ([]accounts.UsageRow, error) {
 		}
 		return nil, errors.New("missing command.data in agy usage output")
 	}
-	rows := buildOutRows(env.Command.Data.Groups)
-	markDefaultActive(rows)
-	return rows, nil
+	windows := buildAgyWindows(env.Command.Data.Groups)
+	markDefaultActive(windows)
+	return windows, nil
 }
 
-func buildOutRows(groups []agyUsageGroup) []accounts.UsageRow {
-	rows := []accounts.UsageRow{}
+func buildAgyWindows(groups []agyUsageGroup) []accounts.Window {
+	windows := []accounts.Window{}
 	for _, g := range groups {
 		rawName := cmp.Or(g.Name, g.Label, g.Title, g.Group)
 		scope := mapAgyGroupScope(rawName)
 		limitID := mapAgyGroupLimitID(rawName, scope)
 		for _, b := range g.Buckets {
-			rows = append(rows, bucketToOutRow(scope, limitID, b))
+			windows = append(windows, bucketToWindow(scope, limitID, b))
 		}
 	}
-	return rows
+	return windows
 }
 
-func bucketToOutRow(scope, limitID string, b agyUsageBucket) accounts.UsageRow {
-	kind, group, winSec := mapAgyBucketWindow(b.Window, scope)
-	row := accounts.NewUsageRow(kind, group, scope, winSec, 0, cleanAgyResetTime(b.ResetTime)).WithMeta(limitID, 0)
+func bucketToWindow(scope, limitID string, b agyUsageBucket) accounts.Window {
+	kind, group, winMins := mapAgyBucketWindow(b.Window, scope)
+	resetsAt := parseAgyResetTime(b.ResetTime)
 	if b.RemainingFraction != nil {
-		*row.Percent = accounts.ClampPercent((1 - *b.RemainingFraction) * 100)
-	} else {
-		row.Percent = nil
-		row.Step = nil
-		if b.RemainingAmount != nil && *b.RemainingAmount >= 0 {
-			row.Remaining = b.RemainingAmount
-		} else {
-			row.Unavailable = true
-		}
+		return accounts.NewPercentWindow(kind, group, scope, limitID, winMins, 0, (1-*b.RemainingFraction)*100, resetsAt)
 	}
-	return row
+	w := accounts.Window{
+		Kind:          kind,
+		Group:         group,
+		Scope:         scope,
+		LimitID:       limitID,
+		WindowMinutes: winMins,
+		ResetsAt:      resetsAt,
+	}
+	if b.RemainingAmount != nil && *b.RemainingAmount >= 0 {
+		rem := *b.RemainingAmount
+		w.Remaining = &rem
+	} else {
+		w.Unavailable = true
+	}
+	return accounts.NormalizeWindow(w)
 }
 
 func mapAgyGroupLimitID(rawName, scope string) string {
@@ -201,32 +212,34 @@ func mapAgyGroupLimitID(rawName, scope string) string {
 }
 
 // markDefaultActive 标出 Antigravity 默认展示的额度窗口：优先 Gemini 周限，其次任意周限中用量最高的，最后退回全部窗口中最高的。
-func markDefaultActive(rows []accounts.UsageRow) {
-	if len(rows) == 0 {
+func markDefaultActive(windows []accounts.Window) {
+	if len(windows) == 0 {
 		return
 	}
 	best := 0
-	rank := func(r accounts.UsageRow) int {
-		if r.Unavailable {
+	rank := func(w accounts.Window) int {
+		if w.Unavailable {
 			return 0
 		}
-		if r.Group != "weekly" {
+		if w.Group != "weekly" {
 			return 1
 		}
-		if r.ScopeName() == "Gemini" {
+		if w.Scope == "Gemini" {
 			return 3
 		}
 		return 2
 	}
-	bestRank := rank(rows[0])
-	for i := 1; i < len(rows); i++ {
-		r, prev := rows[i], rows[best]
-		score := rank(r)
-		if score > bestRank || (score == bestRank && r.Percent != nil && prev.Percent != nil && *r.Percent > *prev.Percent) {
+	bestRank := rank(windows[0])
+	for i := 1; i < len(windows); i++ {
+		w, prev := windows[i], windows[best]
+		score := rank(w)
+		wHasPct := w.Remaining == nil && !w.Unavailable
+		prevHasPct := prev.Remaining == nil && !prev.Unavailable
+		if score > bestRank || (score == bestRank && wHasPct && prevHasPct && w.Used > prev.Used) {
 			best, bestRank = i, score
 		}
 	}
-	rows[best].Active = true
+	windows[best].Active = true
 }
 
 func mapAgyGroupScope(raw string) string {
@@ -240,39 +253,39 @@ func mapAgyGroupScope(raw string) string {
 	return trimmed
 }
 
-func mapAgyBucketWindow(window, scope string) (kind, group string, seconds int) {
+func mapAgyBucketWindow(window, scope string) (kind, group string, minutes int) {
 	switch strings.ToLower(strings.TrimSpace(window)) {
 	case "5h":
 		if scope != "" {
-			return "session_scoped", "session", 18000
+			return "session_scoped", "session", 300
 		}
-		return "session", "session", 18000
+		return "session", "session", 300
 	case "weekly":
 		if scope != "" {
-			return "weekly_scoped", "weekly", 604800
+			return "weekly_scoped", "weekly", 10080
 		}
-		return "weekly_all", "weekly", 604800
+		return "weekly_all", "weekly", 10080
 	default:
 		w := cmp.Or(strings.TrimSpace(window), "session")
 		return w, w, 0
 	}
 }
 
-func cleanAgyResetTime(raw string) string {
+func parseAgyResetTime(raw string) time.Time {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return ""
+		return time.Time{}
 	}
 	t, err := time.Parse(time.RFC3339Nano, s)
 	if err != nil || t.Year() <= 1971 {
-		return ""
+		return time.Time{}
 	}
-	return s
+	return t.UTC()
 }
 
 // parseAgyCreditsExtra 读 `/credits` 的应答：查询失败（没有 credits 命令的应答）时返回 nil，合并时沿用旧余额；
 // 应答里没有 remaining_credits 时返回未启用，清掉旧余额。
-func parseAgyCreditsExtra(raw []byte) *accounts.UsageExtra {
+func parseAgyCreditsExtra(raw []byte) *accounts.Extra {
 	type creditsEnvelope struct {
 		Command *struct {
 			Name string `json:"name"`
@@ -288,7 +301,7 @@ func parseAgyCreditsExtra(raw []byte) *accounts.UsageExtra {
 		return nil
 	}
 	if env.Command.Data == nil || env.Command.Data.RemainingCredits == nil {
-		return &accounts.UsageExtra{Enabled: false}
+		return &accounts.Extra{Enabled: false}
 	}
 	return accounts.NewCreditsExtra(*env.Command.Data.RemainingCredits)
 }

@@ -302,12 +302,12 @@ func (b *bridge) controlInitialize(reqID string) {
 func (b *bridge) controlGetUsage(reqID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	raw, err := b.opts.UsageQuery(ctx, b.home)
+	snap, err := b.opts.UsageQuery(ctx, b.home)
 	if err != nil {
 		b.PostToLoop(func() { b.replyControlError(reqID, err.Error()) })
 		return
 	}
-	b.PostToLoop(func() { b.replyControlSuccess(reqID, raw) })
+	b.PostToLoop(func() { b.replyControlSuccess(reqID, snap) })
 }
 
 func (b *bridge) failControlRPC(reqID string, err error) {

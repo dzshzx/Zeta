@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -485,13 +486,13 @@ func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 	usageStarted := make(chan struct{})
 	releaseUsage := make(chan struct{})
 	h := startInProcBridge(t, testQueueSID)
-	h.b.opts.UsageQuery = func(ctx context.Context, _ string) (json.RawMessage, error) {
+	h.b.opts.UsageQuery = func(ctx context.Context, _ string) (accounts.Snapshot, error) {
 		close(usageStarted)
 		select {
 		case <-releaseUsage:
-			return json.RawMessage(`{"ok":true}`), nil
+			return accounts.Snapshot{Subscription: "antigravity", Windows: []accounts.Window{}}, nil
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return accounts.Snapshot{}, ctx.Err()
 		}
 	}
 	h.sendStdin(busControlReq("u-1", bridgeproto.ControlGetUsage, nil))
