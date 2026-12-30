@@ -226,6 +226,17 @@ func (a *App) syncModel() {
 		a.syncSidebarQuery()
 	}
 	a.chat.Sync()
+	cur := a.currentSession()
+	curKey := ""
+	if cur.ID != "" {
+		curKey = hub.Key(cur)
+	}
+	if curKey != a.layout.lastCurrentKey {
+		a.layout.lastCurrentKey = curKey
+		if curKey != "" {
+			a.revealSession(cur)
+		}
+	}
 	a.syncDesktopHistory()
 	a.syncSettingsModels()
 	a.chat.SaveDraftsWhenDue()

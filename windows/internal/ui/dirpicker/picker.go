@@ -316,6 +316,7 @@ func (d *Dialog) entriesBody() {
 		}
 		return entries
 	}
+	scroll := ui.NewScrollState()
 	list := ui.List(items, func(e hubpicker.Entry) string { return e.Name }, func(e hubpicker.Entry, _ ui.ListRow) {
 		if e.Name != "" {
 			d.dirRow(e)
@@ -324,8 +325,10 @@ func (d *Dialog) entriesBody() {
 		ui.Row().Key("truncated").Style(s.Width(s.Fill), s.Padding(8, 10), s.Justify(s.Center)).Children(func() {
 			ui.Text(locales.DirPickerTruncated()).Style(s.FontSize(widget.SizeBodyXS), s.TextColor(k.Tertiary), s.TextAlign(s.Center))
 		})
-	}).Key("entries").
-		Style(s.Grow(1), s.Width(s.Fill), s.Padding(6, widget.ScrollbarGutter, 6, 6), s.Gap(2))
+	}).KeepOffset(func() bool { return scroll.Y() == 0 }).
+		Key("entries").
+		Style(s.Grow(1), s.Width(s.Fill), s.Padding(6, widget.ScrollbarGutter, 6, 6), s.Gap(2)).
+		TrackScroll(scroll)
 	list.Style(s.Opacity(viewstate.Bind(d.listOpacity))).IgnoreInput(viewstate.Bind(d.state.DimList))
 }
 

@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
@@ -38,6 +39,7 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -611,12 +613,26 @@ private val SuggestionsMinHeightMeasurePolicy = MeasurePolicy { measurables, con
     }
 }
 
+private class SeenSuggestionsKey {
+    var value: Any? = null
+}
+
 @Composable
 internal fun ComposerSuggestionsShell(
+    resetKey: Any,
     modifier: Modifier = Modifier,
     content: LazyListScope.() -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val listState = rememberLazyListState()
+    val seen = remember(listState) { SeenSuggestionsKey() }
+    SideEffect {
+        val before = seen.value
+        seen.value = resetKey
+        if (before != null && before != resetKey) {
+            listState.requestScrollToItem(0)
+        }
+    }
     Layout(
         modifier = modifier.fillMaxWidth(),
         measurePolicy = SuggestionsMinHeightMeasurePolicy,
@@ -625,6 +641,7 @@ internal fun ComposerSuggestionsShell(
                 modifier = Modifier.fillMaxWidth(),
                 top = {
                     PickerList(
+                        state = listState,
                         modifier =
                             Modifier.fillMaxWidth()
                                 .heightIn(max = SuggestionsMaxHeight)
@@ -657,7 +674,7 @@ internal fun SlashSuggestions(
     onPick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ComposerSuggestionsShell(modifier = modifier) {
+    ComposerSuggestionsShell(resetKey = suggestions, modifier = modifier) {
         items(
             suggestions,
             key = { it.name },

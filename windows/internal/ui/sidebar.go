@@ -122,6 +122,43 @@ func (a *App) sessionsList() {
 		}).KeepOffset(viewstate.Bind(func() bool { return a.sort.dragging() || a.sort.scroll.Y() == 0 })).
 			Key("sessions").Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(0, 0, 12, 0)).
 			TrackScroll(a.sort.scroll).OnShortcut(ui.Cmd, ui.KeyA, viewstate.Action(a.selectAll))
+		type listView struct {
+			searching bool
+			query     string
+			archived  bool
+			allHosts  bool
+			backend   string
+			projects  bool
+		}
+		var lastView listView
+		var hasLastView bool
+		ui.Watch(viewstate.Bind(func() listView {
+			h := a.hub
+			searching := a.layout.panel == nil && h.Searching()
+			query := ""
+			if searching {
+				query = strings.TrimSpace(h.Query())
+			}
+			return listView{
+				searching: searching,
+				query:     query,
+				archived:  !searching && a.ops.archived && len(h.Archived(a.now(), a.currentSession())) > 0,
+				allHosts:  h.AllHosts(),
+				backend:   h.Backend(),
+				projects:  h.Settings().GroupSessionsByProject(),
+			}
+		}), func(cur, _ listView) {
+			if !hasLastView {
+				lastView, hasLastView = cur, true
+				return
+			}
+			if cur != lastView {
+				lastView = cur
+				if a.sideList != nil {
+					a.sideList.ScrollTo(0, style.Start)
+				}
+			}
+		})
 		ui.Show(viewstate.Bind(a.sort.dragging), func() {
 			ui.Shortcut(0, ui.KeyEscape, viewstate.Action(a.sort.dismiss))
 			a.draggedSessionOverlay()
@@ -164,6 +201,8 @@ func (a *App) newChat() {
 		return
 	}
 	a.clearSelection()
+	a.ops.archived = false
+	delete(a.layout.folded, hub.GroupChats)
 	a.page = pageHome
 	a.leaveNarrowSidebar()
 	a.hub.NewChat()

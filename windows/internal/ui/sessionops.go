@@ -531,6 +531,9 @@ func (a *App) archiveList(list []hostlink.Session, archive bool) {
 	failed := locales.SessionArchiveFailed()
 	if !archive {
 		failed = locales.SessionUnarchiveFailed()
+		for _, s := range list {
+			a.revealSession(s)
+		}
 	}
 	endFailed, archiveFailed := a.failed(locales.SessionEndFailed()), a.failed(failed)
 	if cf := a.hub.RequestArchiveSessions(list, archive, false, i18n.Locale(), endFailed, archiveFailed); cf != nil {

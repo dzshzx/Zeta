@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
@@ -96,7 +95,7 @@ internal data class SessionPaneListModel(
 @Composable
 internal fun PaneListLayer(
     fadeColor: Color,
-    sessionList: SessionList,
+    problem: String?,
     listState: LazyListState,
     reorderDragging: Boolean,
     listPadding: PaddingValues,
@@ -141,7 +140,7 @@ internal fun PaneListLayer(
             hits = model.hits,
             searchProgress = model.searchProgress,
             groups = model.groups,
-            problem = sessionList.problem,
+            problem = problem,
             rows = rows,
         )
     }

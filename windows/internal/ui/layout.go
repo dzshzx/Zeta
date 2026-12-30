@@ -33,12 +33,13 @@ type layout struct {
 	dirty    bool         // 拖过，还没存
 	panel    *searchPanel // Ctrl+K 打开的独立面板。只有主动「在侧栏查看」才改变当前布局。
 	// 侧栏中保留的搜索结果也能继续改词、用键盘打开或多选整理。
-	searchOpen   bool
-	searchFocus  bool
-	searchReturn func()
-	searchActive bool
-	searchCursor string // 按会话记住键盘选中的搜索结果，正文命中会异步插入。
-	searchIndex  int    // 只在候选位置变化时跟随，允许用户用鼠标自由滚动。
+	searchOpen     bool
+	searchFocus    bool
+	searchReturn   func()
+	searchActive   bool
+	searchCursor   string // 按会话记住键盘选中的搜索结果，正文命中会异步插入。
+	searchIndex    int    // 只在候选位置变化时跟随，允许用户用鼠标自由滚动。
+	lastCurrentKey string
 }
 
 func (a *App) loadLayout() {
@@ -245,17 +246,24 @@ func shortcutsSection() {
 	})
 }
 
+func (a *App) revealSession(s hostlink.Session) {
+	if fresh, ok := a.hub.Session(s.Backend, s.ID); ok {
+		s = fresh
+	}
+	if a.hub.Pinned(s) {
+		delete(a.layout.folded, hub.GroupPinned)
+		return
+	}
+	delete(a.layout.folded, hub.GroupChats)
+	a.revealProject(s)
+}
+
 func (a *App) openSession(s hostlink.Session) {
 	a.clearSelection()
 	a.page = pageHome
 	a.layout.expanded = false
 	a.clearSearch()
-	group := hub.GroupChats
-	if a.hub.Pinned(s) {
-		group = hub.GroupPinned
-	}
-	delete(a.layout.folded, group)
-	a.revealProject(s)
+	a.revealSession(s)
 	a.hub.OpenSession(s)
 }
 

@@ -65,10 +65,6 @@ func (a *App) syncSidebarQuery() {
 }
 
 func (a *App) clearSearch() {
-	// 只有退出侧栏筛选才回到列表顶部。面板中临时输入的词不改变滚动位置。
-	if strings.TrimSpace(a.query) != "" && a.sideList != nil {
-		a.sideList.ScrollTo(0, style.Start)
-	}
 	a.query = ""
 	a.layout.searchCursor = ""
 	a.layout.searchOpen, a.layout.searchActive = false, false

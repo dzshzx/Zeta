@@ -495,7 +495,7 @@ internal fun FileMentionSuggestions(
     onPick: (MentionFileEntry) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    ComposerSuggestionsShell(modifier = modifier) {
+    ComposerSuggestionsShell(resetKey = suggestions, modifier = modifier) {
         items(
             items = suggestions,
             key = { it.relativePath },

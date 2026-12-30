@@ -121,9 +121,6 @@ func (a *App) sidebarFilterButton() {
 				if s := a.currentSession(); s.ID != "" {
 					a.revealProject(s)
 				}
-				if a.sideList != nil {
-					a.sideList.ScrollTo(0, style.Start)
-				}
 			}))
 		}
 		choice(locales.SidebarChatView(), false)

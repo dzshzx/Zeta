@@ -222,9 +222,10 @@ private fun SessionPaneBody(
             )
         }
 
+    val topContent = remember(searching, results, groups, flow.selecting, problem) { Any() }
     KeepAtTop(
         listState,
-        if (searching) results else groups,
+        topContent,
         enabled = reorderState.draggingKey == null && reorderState.settling == null,
     )
     val revealState =
@@ -305,7 +306,7 @@ private fun SessionPaneBody(
         Box(modifier = modifier.width(width).fillMaxSize()) {
             PaneListLayer(
                 fadeColor = fadeColor,
-                sessionList = sessionList,
+                problem = problem,
                 listState = listState,
                 reorderDragging = reorderState.draggingKey != null,
                 listPadding = listPadding,
