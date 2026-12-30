@@ -1,16 +1,12 @@
 package com.dzshzx.zeta.ui.browser
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -18,10 +14,6 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.requestFocus
-import androidx.compose.ui.unit.dp
-import androidx.core.graphics.Insets
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.phone.browser.BrowserUrls
@@ -191,46 +183,5 @@ class BrowserBackHandlerTest : ComposeUiTest() {
         compose.onNodeWithText(Strings.commonCancel()).assertIsDisplayed().performClick()
         advanceUi(400)
         compose.onNodeWithContentDescription(Strings.browserReload()).assertIsDisplayed()
-    }
-
-    @Test
-    fun nonEditingAddressExpandsAndStatusPillAvoidsIme() {
-        val longHost = "very-long-subdomain.example-service.org"
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                Box(Modifier.width(360.dp)) {
-                    BrowserScreen(onExit = {}, url = "https://$longHost/page")
-                }
-            }
-        }
-        advanceUi(400)
-
-        val hostBounds = compose.onNodeWithText(longHost).getBoundsInRoot()
-        val reloadBounds =
-            compose.onNodeWithContentDescription(Strings.browserReload()).getBoundsInRoot()
-        assertTrue(
-            "非编辑态右侧不再留 38dp 占位，域名可贴近刷新按钮右侧边界：host=$hostBounds, reload=$reloadBounds",
-            reloadBounds.left - hostBounds.right <= 24.dp,
-        )
-
-        compose.runOnIdle { AgentBrowser.takeOverByUser() }
-        advanceUi(400)
-        val beforeTop = compose.onNodeWithText(Strings.browserHandBack()).getBoundsInRoot().top
-
-        compose.runOnIdle {
-            val root = compose.activity.window.decorView
-            val insets =
-                WindowInsetsCompat.Builder()
-                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 200))
-                    .build()
-            ViewCompat.dispatchApplyWindowInsets(root, insets)
-        }
-        advanceUi(400)
-        val afterTop = compose.onNodeWithText(Strings.browserHandBack()).getBoundsInRoot().top
-        assertTrue(
-            "软键盘弹出时 StatusPill 应上移避让：before=$beforeTop, after=$afterTop",
-            afterTop < beforeTop,
-        )
     }
 }

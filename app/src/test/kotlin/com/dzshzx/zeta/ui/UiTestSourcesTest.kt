@@ -67,7 +67,7 @@ class UiTestSourcesTest {
     fun textMetricAndPixelUiTestsRequireNativeGraphics() {
         val sensitive =
             Regex(
-                """\b(fontScale|captureToImage|Bitmap\.createBitmap|BitmapFactory|StaticLayout)\b""",
+                """fontScale\s*=|\b(captureToImage|Bitmap\.createBitmap|BitmapFactory|StaticLayout)\b""",
             )
         val nativeAnnotation = Regex("""@GraphicsMode\(GraphicsMode\.Mode\.NATIVE\)""")
         val missing =

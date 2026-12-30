@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.core.hub
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationStore
@@ -27,6 +25,7 @@ import com.dzshzx.zeta.core.conv.WorkflowMark
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.convSubagentOf
+import com.dzshzx.zeta.phone.MemorySharedPreferences
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -35,18 +34,11 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class HubChatDecoderTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
-
     private fun newConversation(): Conversation =
         Conversation(
-            ConversationStore(DeviceSettingsStore(Settings.of(app))),
+            ConversationStore(DeviceSettingsStore(Settings(MemorySharedPreferences(), Any()))),
             "/workspace/zeta",
             null,
             "",

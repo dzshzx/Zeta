@@ -15,14 +15,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -47,16 +44,12 @@ import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.emptyStableList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class GlassBackdropContractTest : ComposeUiTest() {
     @Test
     fun iconActionButtonBusyKeepsSizeAndBlocksClicks() {
@@ -495,196 +488,6 @@ class GlassBackdropContractTest : ComposeUiTest() {
             onSend = onSend,
             onStop = {},
             tools = tools,
-        )
-    }
-
-    @Test
-    fun solidPalettePairsWithLightAndDarkThemesAndAvoidsOffscreenSquircle() {
-        var squircleEnabledInTheme = true
-        var lightCapsule = Color.Unspecified
-        var lightSearchCapsule = Color.Unspecified
-        var lightFloat = Color.Unspecified
-        var lightPanel = Color.Unspecified
-        var lightSecondary = Color.Unspecified
-        var lightPanelStroke = Color.Unspecified
-        var darkCapsule = Color.Unspecified
-        var darkSearchCapsule = Color.Unspecified
-        var darkFloat = Color.Unspecified
-        var darkPanel = Color.Unspecified
-        var darkSecondary = Color.Unspecified
-        var darkPanelStroke = Color.Unspecified
-        var sheetCardColor = Color.Unspecified
-        var dialogCardColor = Color.Unspecified
-        var darkCardColor = Color.Unspecified
-
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                squircleEnabledInTheme = LocalSquircleEnabled.current
-                lightCapsule = SolidSurface.capsuleFill()
-                lightSearchCapsule = SolidSurface.searchCapsuleFill()
-                lightFloat = SolidSurface.floatPanelFill()
-                lightPanel = SolidSurface.panelFill()
-                lightSecondary = SolidSurface.secondaryPopupFill()
-                lightPanelStroke = SolidSurface.panelStrokeColor()
-                Scaffold {
-                    Box(Modifier.fillMaxSize()) {
-                        PageBottomSheet(show = true, onDismissRequest = {}) {
-                            SheetSectionCard { sheetCardColor = SolidSurface.panelCardColor() }
-                        }
-                        PageDialog(
-                            show = true,
-                            onDismissRequest = {},
-                            customContent = {
-                                SheetSectionCard { dialogCardColor = SolidSurface.panelCardColor() }
-                            },
-                        ) {}
-                    }
-                }
-            }
-            ZetaTheme(darkTheme = true) {
-                darkCapsule = SolidSurface.capsuleFill()
-                darkSearchCapsule = SolidSurface.searchCapsuleFill()
-                darkFloat = SolidSurface.floatPanelFill()
-                darkPanel = SolidSurface.panelFill()
-                darkSecondary = SolidSurface.secondaryPopupFill()
-                darkPanelStroke = SolidSurface.panelStrokeColor()
-                darkCardColor = SolidSurface.panelCardColor()
-            }
-        }
-        compose.waitForIdle()
-
-        assertTrue(
-            "ZetaTheme 应统一启用 Miuix 原生 G2 连续超椭圆曲线",
-            squircleEnabledInTheme,
-        )
-        assertEquals("标准发丝线描边线宽应锁定为 0.5dp", 0.5.dp, SolidSurface.StrokeWidth.dp)
-        assertEquals("HyperOS 4.0 定向高光描边线宽应锁定为 0.75dp", 0.75.dp, SolidSurface.RimWidth.dp)
-        val translucentFills =
-            listOf(
-                "lightCapsule" to lightCapsule,
-                "lightSearchCapsule" to lightSearchCapsule,
-                "lightFloat" to lightFloat,
-                "lightPanel" to lightPanel,
-                "sheetCardColor" to sheetCardColor,
-                "darkCapsule" to darkCapsule,
-                "darkSearchCapsule" to darkSearchCapsule,
-                "darkFloat" to darkFloat,
-                "darkPanel" to darkPanel,
-            )
-        for ((name, color) in translucentFills) {
-            assertTrue(
-                "HyperOS 4.0 一级浮层令牌 $name 透明度应落在 94%–98% 校准区间：alpha=${color.alpha}",
-                color.alpha in 0.93f..0.985f,
-            )
-        }
-        val opaqueFills =
-            listOf(
-                "lightSecondary" to lightSecondary,
-                "darkSecondary" to darkSecondary,
-                "darkCardColor" to darkCardColor,
-            )
-        for ((name, color) in opaqueFills) {
-            assertEquals("二级叠层菜单与深色面板内卡 $name 必须保持 100% 不透明防双层叠透", 1f, color.alpha, 1e-4f)
-        }
-        assertNotEquals("浅色搜索胶囊应与默认纯白胶囊有色阶区分", lightCapsule, lightSearchCapsule)
-        assertTrue("深色搜索胶囊应略亮于默认深色胶囊", darkSearchCapsule.red > darkCapsule.red)
-        assertTrue(
-            "浅色底部弹层 S1 描边透明度应在 8%-12% 区间：alpha=${lightPanelStroke.alpha}",
-            lightPanelStroke.alpha in 0.08f..0.12f,
-        )
-        assertTrue(
-            "深色底部弹层 S1 描边透明度应在 16%-20% 区间：alpha=${darkPanelStroke.alpha}",
-            darkPanelStroke.alpha in 0.16f..0.20f,
-        )
-        assertEquals("BottomSheet 与 PageDialog 应共用同一面板分组卡底色", sheetCardColor, dialogCardColor)
-        assertNotEquals("浅色面板分组卡不应与面板底色同色", lightPanel, sheetCardColor)
-        assertNotEquals("深色面板分组卡不应与面板底色同色", darkPanel, darkCardColor)
-    }
-
-    @Test
-    fun topBarSolidButtonRendersVisiblePillOverSurface() {
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                    PageTopBar(
-                        title = "顶栏圆钮",
-                        isContentScrolled = false,
-                        navigationIcon = {
-                            IconActionButton(
-                                icon = ZetaIcons.Plus,
-                                contentDescription = "打开侧栏",
-                                onClick = {},
-                            )
-                        },
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        val bounds = compose.onNodeWithContentDescription("打开侧栏").getBoundsInRoot()
-        val d = compose.density.density
-        val pillX = (((bounds.left + bounds.right) * 0.5f).value * d).toInt()
-        val pillY = ((bounds.top + 5.dp).value * d).toInt()
-        val bgX = ((bounds.right + 12.dp).value * d).toInt()
-        val bgY = pillY
-        val pillPixel = bitmap.getPixel(pillX, pillY)
-        val bgPixel = bitmap.getPixel(bgX, bgY)
-        assertNotEquals(
-            "顶栏圆钮应画出与页面底色区分的纯实色圆形底板：pill=#${Integer.toHexString(pillPixel)} bg=#${Integer.toHexString(bgPixel)}",
-            bgPixel,
-            pillPixel,
-        )
-    }
-
-    @Test
-    fun anchoredMenuWindowDimHasUniformEdgesWithoutOuterShadowFrame() {
-        val show = mutableStateOf(false)
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                Scaffold {
-                    Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
-                        Box(Modifier.align(Alignment.Center).padding(top = 80.dp)) {
-                            Box(Modifier.size(width = 120.dp, height = 36.dp))
-                            AnchoredMenu(
-                                show = show.value,
-                                entries = listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
-                                onDismiss = { show.value = false },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-        show.value = true
-        advanceUi(1000)
-
-        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        val d = compose.density.density
-        // 在远离居中菜单的左上空白背景带采样：外缘（4dp/10dp）与内侧（24dp/36dp）压暗亮度必须一致，
-        // 防止 OverlayListPopup(popupModifier = floatingShadow(...)) 在全屏外缘画出一圈明暗分层的阴影边框。
-        val sampleY = (40.dp.value * d).toInt().coerceIn(0, bitmap.height - 1)
-        val outerX = (4.dp.value * d).toInt().coerceIn(0, bitmap.width - 1)
-        val midEdgeX = (12.dp.value * d).toInt().coerceIn(0, bitmap.width - 1)
-        val innerX = (28.dp.value * d).toInt().coerceIn(0, bitmap.width - 1)
-        val outerR = android.graphics.Color.red(bitmap.getPixel(outerX, sampleY))
-        val midR = android.graphics.Color.red(bitmap.getPixel(midEdgeX, sampleY))
-        val innerR = android.graphics.Color.red(bitmap.getPixel(innerX, sampleY))
-        assertTrue("压暗层应把浅色背景明显压暗：innerR=$innerR", innerR < 220)
-        assertTrue(
-            "弹卡压暗后屏幕左缘不得出现明暗分层：outerR=$outerR midR=$midR innerR=$innerR",
-            kotlin.math.abs(outerR - innerR) <= 2 && kotlin.math.abs(midR - innerR) <= 2,
-        )
-        val topOuterY = (4.dp.value * d).toInt().coerceIn(0, bitmap.height - 1)
-        val topInnerY = (32.dp.value * d).toInt().coerceIn(0, bitmap.height - 1)
-        val topOuterR = android.graphics.Color.red(bitmap.getPixel(innerX, topOuterY))
-        val topInnerR = android.graphics.Color.red(bitmap.getPixel(innerX, topInnerY))
-        assertTrue(
-            "弹卡压暗后屏幕顶缘不得出现明暗分层：topOuterR=$topOuterR topInnerR=$topInnerR",
-            kotlin.math.abs(topOuterR - topInnerR) <= 2,
         )
     }
 

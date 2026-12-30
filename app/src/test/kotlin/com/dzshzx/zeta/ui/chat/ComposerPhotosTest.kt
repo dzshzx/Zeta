@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.ComponentDialog
 import androidx.activity.compose.LocalActivityResultRegistryOwner
@@ -37,6 +36,7 @@ import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.io.File
+import java.util.Base64
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.buildJsonObject
@@ -114,16 +114,7 @@ class ComposerPhotosTest : ComposeUiTest() {
         return runtime to recorder
     }
 
-    private fun png(): ByteArray {
-        val bitmap = Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
-        bitmap.eraseColor(0xFF3D7BF7.toInt())
-        return java.io
-            .ByteArrayOutputStream()
-            .also {
-                bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-            }
-            .toByteArray()
-    }
+    private fun png(): ByteArray = Base64.getDecoder().decode(PNG)
 
     private fun thumbnails(name: Regex): Int =
         compose
@@ -296,5 +287,7 @@ class ComposerPhotosTest : ComposeUiTest() {
     private companion object {
         const val NAME = "zeta-composer-view.png"
         const val VIDEO_NAME = "zeta-composer-clip.mp4"
+        const val PNG =
+            "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"
     }
 }

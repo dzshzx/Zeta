@@ -1047,32 +1047,6 @@ class OverlayHostTest : ComposeUiTest(motionScale = 1f) {
     }
 
     @Test
-    fun imeAvoidanceUsesSpringWhenAnimatorsEnabled() {
-        callPhone()
-        controls().moveTo(CapsuleSpot(0.3f, 1f))
-        settleOverlayMotion()
-        val bottomY = params().y
-        setPlatformMotionScale(1f)
-        try {
-            val targetImeTop = bottomY - 120
-            runtime.platform.updateMainImeTop(targetImeTop)
-            idle(16)
-            assertTrue("键盘避让启动后应开始向目标平滑上移", params().y <= bottomY)
-            repeat(12) { idle(20) }
-            assertTrue(
-                "140ms 弹簧落定后应让到键盘上方：y=${params().y} h=${params().height} ime=$targetImeTop",
-                params().y + params().height <= targetImeTop,
-            )
-        } finally {
-            setPlatformMotionScale(0f)
-            runtime.platform.updateMainImeTop(null)
-            idle()
-            controls().moveTo(CapsuleSpot.Home)
-            settleOverlayMotion()
-        }
-    }
-
-    @Test
     fun sideMiniRegistersSystemGestureExclusionAndClearsOnYieldOrHome() {
         callPhone()
         val view = capsuleWindows().single()

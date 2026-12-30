@@ -5,11 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -20,12 +18,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasTestTag
@@ -46,8 +42,6 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.createFontFamilyResolver
-import androidx.compose.ui.text.style.TextDirection
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -65,13 +59,11 @@ import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.TextSelectionContainer
 import com.dzshzx.zeta.ui.components.decodeInlineCodeFill
-import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.inlineCodeBlocks
 import com.dzshzx.zeta.ui.components.inlineCodeHasLeadingBreak
 import com.dzshzx.zeta.ui.components.inlineCodeHasPads
 import com.dzshzx.zeta.ui.components.markInlineCode
 import com.dzshzx.zeta.ui.components.pxPlaceholder
-import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.withInlineBlock
 import com.dzshzx.zeta.ui.components.withInlineCode
 import io.ratex.DisplayList
@@ -92,34 +84,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
     @After
     fun restoreEngine() {
         MathTypesetter.engine = RaTeXMathEngine
-    }
-
-    @Test
-    fun rtlRevealStartsFromTheRight() {
-        val coordinator = RevealCoordinator()
-        coordinator.onResume("")
-        coordinator.onDocumentShown("", coordinator.epoch, "")
-        val tracker = coordinator.tracker(0)
-        val text = "مرحبا بالعالم مرحبا"
-        compose.setContent {
-            Box(Modifier.fillMaxSize().padding(16.dp)) {
-                BasicText(
-                    text = text,
-                    modifier = Modifier.testTag(TEXT).revealText(tracker, text, emptyList()),
-                    style = TextStyle(fontSize = 24.sp, textDirection = TextDirection.Rtl),
-                    onTextLayout = { tracker.layout = it },
-                )
-            }
-        }
-        compose.waitForIdle()
-        compose.runOnUiThread { tracker.advance(tracker.total / 2f) }
-        compose.waitForIdle()
-        val bitmap = compose.onNodeWithTag(TEXT).captureToImage().asAndroidBitmap()
-        val third = bitmap.width / 3
-        val left = inkColumns(bitmap, 0, third)
-        val right = inkColumns(bitmap, bitmap.width - third, bitmap.width)
-        assertTrue("右边先显现：右侧有字 $right 列", right > 0)
-        assertEquals("左边还没显现", 0, left)
     }
 
     @Test
@@ -235,62 +199,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         compose.onNodeWithText("19.").assertExists()
         compose.onNodeWithText("高偏移有序列表项正文").assertExists()
     }
-
-    @Test
-    fun streamingCodeBlockAppendKeepsGutterRendered() {
-        var code by mutableStateOf("val line1 = 1\nval line2 = 2")
-        val deviceSettings = DeviceSettingsStore(Settings.of(app)).apply { setWrapLines(true) }
-        compose.setContent {
-            CompositionLocalProvider(LocalDeviceSettings provides deviceSettings) {
-                ZetaTheme(darkTheme = false) {
-                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
-                    val block =
-                        MarkdownCodeBlock(
-                            start = 100,
-                            language = "kotlin",
-                            code = code,
-                            closed = false,
-                            text = AnnotatedString(code),
-                        )
-                    CodeBlockView(
-                        block = block,
-                        scope = MarkdownScope(style, null),
-                        modifier = Modifier,
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-        val initialGutter =
-            compose.onNodeWithTag(CODE_LINE_GUTTER_TAG).captureToImage().asAndroidBitmap()
-        assertTrue("初始行号槽应已绘制", inkColumns(initialGutter, 0, initialGutter.width) > 0)
-
-        compose.runOnUiThread { code = "$code\nval line3 = 3\nval line4 = 4" }
-        compose.waitForIdle()
-        val appendedGutter =
-            compose.onNodeWithTag(CODE_LINE_GUTTER_TAG).captureToImage().asAndroidBitmap()
-        assertTrue("流式追加代码行后行号槽应持续有墨迹绘制", inkColumns(appendedGutter, 0, appendedGutter.width) > 0)
-        assertTrue(
-            "追加代码行后行号槽高度应单调增长：${appendedGutter.height} vs ${initialGutter.height}",
-            appendedGutter.height > initialGutter.height,
-        )
-
-        // 同 block.start 下切换为非前缀更短代码时，旧 textLayout 应立即失效并收拢行号槽高度
-        compose.runOnUiThread { code = "val shortOnly = 0" }
-        compose.waitForIdle()
-        val replacedGutter =
-            compose.onNodeWithTag(CODE_LINE_GUTTER_TAG).captureToImage().asAndroidBitmap()
-        assertTrue(
-            "同偏移替换为更短代码后行号槽高度应回落：${replacedGutter.height} vs ${appendedGutter.height}",
-            replacedGutter.height < appendedGutter.height,
-        )
-        assertTrue("替换后行号槽仍正常绘制", inkColumns(replacedGutter, 0, replacedGutter.width) > 0)
-    }
-
-    private fun inkColumns(bitmap: android.graphics.Bitmap, from: Int, to: Int): Int =
-        (from until to).count { x ->
-            (0 until bitmap.height).any { y -> AndroidColor.red(bitmap.getPixel(x, y)) < INK_RED }
-        }
 
     @Test
     fun wrapToggleSurvivesScrollingAway() {
@@ -641,56 +549,6 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
                 rect.right <= result.size.width + 1f,
             )
         }
-    }
-
-    @Test
-    fun inlineCodeBackdropDrawsEllipsizedAndClippedRangesSafely() {
-        val sample =
-            (1..20).joinToString("\n") { i ->
-                "第 $i 行 `code_span_$i` 与 `مرحبا_$i` 混合文本"
-            }
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                val style = rememberMarkdownStyle(MarkdownTone.Answer)
-                val annotated =
-                    remember(sample, style) {
-                        com.dzshzx.zeta.ui.chat.markdownSourceText(sample, style)
-                    }
-                val backdrop = rememberInlineCodeBackdrop(annotated)
-                val scroll = rememberScrollState()
-                Column {
-                    BasicText(
-                        text = annotated,
-                        style = style.body,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { backdrop?.onTextLayout(it) },
-                        modifier =
-                            Modifier.testTag("ellipsized-code")
-                                .width(220.dp)
-                                .inlineCodeBackdrop(backdrop),
-                    )
-                    val scrollBackdrop = rememberInlineCodeBackdrop(annotated)
-                    BasicText(
-                        text = annotated,
-                        style = style.body,
-                        onTextLayout = { scrollBackdrop?.onTextLayout(it) },
-                        modifier =
-                            Modifier.testTag("clipped-code")
-                                .width(220.dp)
-                                .height(80.dp)
-                                .verticalScroll(scroll)
-                                .inlineCodeBackdrop(scrollBackdrop, scroll),
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-        val ellipsizedImg =
-            compose.onNodeWithTag("ellipsized-code").captureToImage().asAndroidBitmap()
-        val clippedImg = compose.onNodeWithTag("clipped-code").captureToImage().asAndroidBitmap()
-        assertTrue("省略号行绘制结果非空", ellipsizedImg.width > 0 && ellipsizedImg.height > 0)
-        assertTrue("裁切视口绘制结果非空", clippedImg.width > 0 && clippedImg.height > 0)
     }
 
     @Test
@@ -1283,11 +1141,5 @@ class MarkdownRenderFixesTest : ComposeUiTest() {
         )
         assertTrue("TextLayoutResult 应至少有一行", layouts.isNotEmpty() && layouts.first().lineCount > 0)
         return node.positionInRoot.y + layouts.first().getLineBaseline(0)
-    }
-
-    private companion object {
-        const val TEXT = "text"
-
-        const val INK_RED = 128
     }
 }

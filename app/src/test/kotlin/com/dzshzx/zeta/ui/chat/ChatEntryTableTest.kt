@@ -10,6 +10,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.dzshzx.zeta.core.BackgroundTask
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.TodoEntry
@@ -24,7 +28,9 @@ import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.MemorySharedPreferences
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.CrewSamples
 import com.dzshzx.zeta.ui.Fixtures
@@ -39,8 +45,8 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class ChatEntryTableTest : ComposeUiTest() {
-    private data class Row(
+private object EntryTableFixtures {
+    data class Row(
         val name: String,
         val state: (ConvState) -> ConvState,
         val hasScreen: Boolean = false,
@@ -50,7 +56,7 @@ class ChatEntryTableTest : ComposeUiTest() {
         val cards: List<SheetCardKind>,
     )
 
-    private val todos =
+    val todos =
         TodoList(
             listOf(
                 TodoEntry("0", "阶段一", "阶段一", TodoStatus.Completed),
@@ -58,7 +64,7 @@ class ChatEntryTableTest : ComposeUiTest() {
             ),
         )
 
-    private fun tree(vararg roots: ChatAgentTreeRoot, running: Boolean) =
+    fun tree(vararg roots: ChatAgentTreeRoot, running: Boolean) =
         ChatAgentTree(
             title = "多代理执行树",
             hasNonSwarm = true,
@@ -73,7 +79,7 @@ class ChatEntryTableTest : ComposeUiTest() {
                 ),
         )
 
-    private val runningRoots =
+    val runningRoots =
         arrayOf(
             ChatAgentTreeRoot(
                 id = "a",
@@ -97,7 +103,8 @@ class ChatEntryTableTest : ComposeUiTest() {
                 statusText = "已完成",
             ),
         )
-    private val runningBg =
+
+    val runningBg =
         BackgroundStatus(
             active = true,
             running = 2,
@@ -108,7 +115,7 @@ class ChatEntryTableTest : ComposeUiTest() {
             activity = "Android Chat Auditor · 检索界面入口",
         )
 
-    private val rows =
+    val rows =
         listOf(
             Row("全部空闲", { it }, lane = null, todoPill = false, menu = null, cards = emptyList()),
             Row(
@@ -284,14 +291,26 @@ class ChatEntryTableTest : ComposeUiTest() {
                 cards = emptyList(),
             ),
         )
+}
+
+class ChatEntryTableMappingTest {
+    private fun newConversation(title: String): Conversation =
+        Conversation(
+                ConversationStore(DeviceSettingsStore(Settings(MemorySharedPreferences(), Any()))),
+                "/workspace/zeta",
+                null,
+                "",
+            )
+            .also { conv ->
+                conv.core { it.copy(title = title) }
+                conv.coreItems(listOf(UserItem("u1", "开始")))
+            }
 
     @Test
     fun entryTable() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("对照表", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
+        val conv = newConversation("对照表")
         val base = conv.view.state
-        for (row in rows) {
+        for (row in EntryTableFixtures.rows) {
             conv.core { row.state(base) }
             val summary =
                 buildComposerStatusSummary(conv, hasScreen = row.hasScreen, screenAsleep = false)
@@ -315,9 +334,7 @@ class ChatEntryTableTest : ComposeUiTest() {
 
     @Test
     fun workflowCardLeadsToEachRun() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("工作流", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
+        val conv = newConversation("工作流")
         conv.core { it.copy(workflows = listOf(CrewSamples.run)) }
         val single = buildAgentsSheetCards(conv, null).single()
         assertEquals(SheetTarget.Workflow("wf-1"), single.rowTarget)
@@ -336,10 +353,8 @@ class ChatEntryTableTest : ComposeUiTest() {
 
     @Test
     fun failureOnlyInSheet() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("失败", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
-        val failedRow = rows.single { it.name == "有失败且空闲" }
+        val conv = newConversation("失败")
+        val failedRow = EntryTableFixtures.rows.single { it.name == "有失败且空闲" }
         conv.core { failedRow.state(it) }
         assertNull(buildLaneAgentSummary(conv, hasScreen = false, screenAsleep = false))
         val card = buildAgentsSheetCards(conv, null).single()
@@ -353,10 +368,8 @@ class ChatEntryTableTest : ComposeUiTest() {
 
     @Test
     fun perRootActivityInSheetRows() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("进度", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
-        conv.core { rows.single { r -> r.name == "只有运行中代理" }.state(it) }
+        val conv = newConversation("进度")
+        conv.core { EntryTableFixtures.rows.single { r -> r.name == "只有运行中代理" }.state(it) }
         assertEquals(
             "Android Chat Auditor · 检索界面入口",
             buildLaneAgentSummary(conv, false, false)?.activity,
@@ -369,10 +382,8 @@ class ChatEntryTableTest : ComposeUiTest() {
 
     @Test
     fun endedRootsStayReachableAndPureSwarmStaysSeparate() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("收起", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
-        conv.core { rows.single { r -> r.name == "只有运行中代理" }.state(it) }
+        val conv = newConversation("收起")
+        conv.core { EntryTableFixtures.rows.single { r -> r.name == "只有运行中代理" }.state(it) }
         assertEquals(
             listOf("Android Chat Auditor", "Android Pages Auditor", "Windows Hub Auditor"),
             buildAgentsSheetCards(conv, null).single().rows.map { it.title },
@@ -408,9 +419,7 @@ class ChatEntryTableTest : ComposeUiTest() {
 
     @Test
     fun sheetCardsFollowHubOrder() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("排序", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
+        val conv = newConversation("排序")
         val task =
             BackgroundTask(
                 id = "t9",
@@ -426,10 +435,11 @@ class ChatEntryTableTest : ComposeUiTest() {
             conv.core {
                 it.copy(
                     process = true,
-                    agentTree = tree(*runningRoots, running = true),
+                    agentTree =
+                        EntryTableFixtures.tree(*EntryTableFixtures.runningRoots, running = true),
                     swarm = SwarmState(members = listOf(SwarmMember())),
                     tasks = listOf(task),
-                    background = runningBg.copy(order = order),
+                    background = EntryTableFixtures.runningBg.copy(order = order),
                 )
             }
             return buildAgentsSheetCards(conv, SheetScreen(asleep = false, app = null)).map {
@@ -467,9 +477,7 @@ class ChatEntryTableTest : ComposeUiTest() {
 
     @Test
     fun failedTasksStayVisible() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("失败任务", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
+        val conv = newConversation("失败任务")
         fun task(id: String, state: TaskState) =
             BackgroundTask(
                 id = id,
@@ -515,12 +523,35 @@ class ChatEntryTableTest : ComposeUiTest() {
         assertEquals(Strings.tasksStopping(), stoppingOpen.rows.single().status)
     }
 
+    private fun assertEntriesUnique(name: String, cards: List<SheetCard>) {
+        val targets = mutableListOf<SheetTarget>()
+        for (card in cards) {
+            assertNotEquals("$name：${card.kind} 标题与副标题重复", card.title, card.subtitle)
+            if (card.rows.isNotEmpty()) {
+                assertNull("$name：${card.kind} 有子项时顶部只是标题、不可点", card.rowTarget)
+                assertTrue("$name：${card.kind} 底部只保留一个「进入……」", card.footerTarget != null)
+            } else {
+                assertTrue("$name：${card.kind} 整行可点", card.rowTarget != null)
+                assertNull("$name：${card.kind} 整行可点时没有底部入口", card.footerTarget)
+            }
+            card.rowTarget?.let(targets::add)
+            card.footerTarget?.let(targets::add)
+            card.rows.forEach { row ->
+                assertNotEquals("$name：${row.title} 子项标题与副标题重复", row.title, row.detail)
+                targets += row.target
+            }
+        }
+        assertEquals("$name：每个入口只出现一次、去处唯一：$targets", targets.size, targets.toSet().size)
+    }
+}
+
+class ChatEntryTableTest : ComposeUiTest() {
     @Test
     fun menuItemOpensAgentsTab() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("菜单入口", listOf(UserItem("u1", "开始")))
         val conv = runtime.conversations.current
-        conv.core { rows.single { r -> r.name == "只有运行中代理" }.state(it) }
+        conv.core { EntryTableFixtures.rows.single { r -> r.name == "只有运行中代理" }.state(it) }
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme { ZetaApp(0) }
@@ -564,8 +595,8 @@ class ChatEntryTableTest : ComposeUiTest() {
             }
         conv.core {
             it.copy(
-                agentTree = tree(*entries.toTypedArray(), running = true),
-                background = runningBg.copy(total = entries.size),
+                agentTree = EntryTableFixtures.tree(*entries.toTypedArray(), running = true),
+                background = EntryTableFixtures.runningBg.copy(total = entries.size),
             )
         }
         compose.setContent {
@@ -598,26 +629,5 @@ class ChatEntryTableTest : ComposeUiTest() {
         advanceUi()
         assertEquals(before, compose.onNodeWithText("检查 25").getUnclippedBoundsInRoot())
         compose.onNodeWithText("检查 25").assertIsDisplayed()
-    }
-
-    private fun assertEntriesUnique(name: String, cards: List<SheetCard>) {
-        val targets = mutableListOf<SheetTarget>()
-        for (card in cards) {
-            assertNotEquals("$name：${card.kind} 标题与副标题重复", card.title, card.subtitle)
-            if (card.rows.isNotEmpty()) {
-                assertNull("$name：${card.kind} 有子项时顶部只是标题、不可点", card.rowTarget)
-                assertTrue("$name：${card.kind} 底部只保留一个「进入……」", card.footerTarget != null)
-            } else {
-                assertTrue("$name：${card.kind} 整行可点", card.rowTarget != null)
-                assertNull("$name：${card.kind} 整行可点时没有底部入口", card.footerTarget)
-            }
-            card.rowTarget?.let(targets::add)
-            card.footerTarget?.let(targets::add)
-            card.rows.forEach { row ->
-                assertNotEquals("$name：${row.title} 子项标题与副标题重复", row.title, row.detail)
-                targets += row.target
-            }
-        }
-        assertEquals("$name：每个入口只出现一次、去处唯一：$targets", targets.size, targets.toSet().size)
     }
 }

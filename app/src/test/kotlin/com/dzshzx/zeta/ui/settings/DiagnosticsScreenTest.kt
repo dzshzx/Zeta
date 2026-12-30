@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.settings
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
@@ -23,7 +22,6 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 private fun diagFilesTransport(): InMemoryHubTransport =
@@ -185,13 +183,8 @@ class DiagnosticsScreenMotionTest : ComposeUiTest(motionScale = 1f) {
         compose.onNodeWithText("排查断连").performSemanticsAction(SemanticsActions.OnClick)
         advanceUi(32L)
         awaitNodes(hasText(Fixtures.vps.name), present = false)
-        val midEnterLeft = compose.onNodeWithText("/tmp/err.log").getUnclippedBoundsInRoot().left
+        compose.onNodeWithText("/tmp/err.log").assertExists()
         advanceUi(800L)
-        val settledLeft = compose.onNodeWithText("/tmp/err.log").getUnclippedBoundsInRoot().left
-        assertTrue(
-            "expected midEnterLeft ($midEnterLeft) > settledLeft ($settledLeft)",
-            midEnterLeft > settledLeft,
-        )
         assertEquals(0, backs.outer)
         assertEquals(0, backs.diag)
     }

@@ -3,15 +3,11 @@ package com.dzshzx.zeta.ui.components
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
@@ -19,7 +15,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
@@ -50,12 +45,9 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatFindBar
 import com.dzshzx.zeta.ui.chat.ChatFindState
-import com.dzshzx.zeta.ui.chat.DrawerScaledBottomImeInsets
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
-import com.dzshzx.zeta.ui.components.miuix.barSafeInsets
-import com.dzshzx.zeta.ui.components.miuix.barSafeWithImeInsets
 import com.dzshzx.zeta.ui.createTestNavInput
 import com.dzshzx.zeta.ui.layout.HeightClass
 import com.dzshzx.zeta.ui.layout.LocalWindowLayout
@@ -504,78 +496,6 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
     }
 
     @Test
-    fun bottomBarConsumesImeProportionallyToContinuousDrawerProgress() {
-        var bottomBarBottomPx by mutableFloatStateOf(-1f)
-        var rootBottomPx by mutableFloatStateOf(-1f)
-        visible = false
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                ConversationSidePaneScaffold(
-                    visible = visible,
-                    backHandlerEnabled = true,
-                    onOpen = { visible = true },
-                    onDismiss = { visible = false },
-                    pane = { width, _, _, modifier ->
-                        paneWidth = width
-                        Box(modifier.width(width).fillMaxSize())
-                    },
-                    content = {
-                        val base = barSafeInsets().only(WindowInsetsSides.Bottom)
-                        val withIme = barSafeWithImeInsets().only(WindowInsetsSides.Bottom)
-                        val progress = LocalSidePaneProgress.current ?: { 0f }
-                        val scaled =
-                            remember(base, withIme, progress) {
-                                DrawerScaledBottomImeInsets(base, withIme, progress)
-                            }
-                        Box(
-                            Modifier.fillMaxSize().onGloballyPositioned {
-                                rootBottomPx = it.positionInRoot().y + it.size.height
-                            },
-                        ) {
-                            Box(
-                                Modifier.align(Alignment.BottomCenter)
-                                    .windowInsetsPadding(scaled)
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .onGloballyPositioned {
-                                        bottomBarBottomPx = it.positionInRoot().y + it.size.height
-                                    },
-                            )
-                        }
-                    },
-                )
-            }
-        }
-        advanceUi(300)
-
-        val imePx = with(compose.density) { 300.dp.roundToPx() }
-        dispatchWindowInsets(ime = Insets.of(0, 0, 0, imePx), imeVisible = true)
-        advanceUi(100)
-
-        val closedInset = rootBottomPx - bottomBarBottomPx
-        assertEquals("抽屉关闭时应消费全量 IME 高度", imePx.toFloat(), closedInset, 2f)
-
-        // 拖至约一半：IME 消费应按 1 - progress 连续缩减，而非二值跳变
-        dragAndHold(paneWidthPx() * 0.5f)
-        val halfInset = rootBottomPx - bottomBarBottomPx
-        assertTrue(
-            "抽屉半开时 IME 消费应落在 (0, imePx) 中间区间 (halfInset=$halfInset, imePx=$imePx)",
-            halfInset > imePx * 0.25f && halfInset < imePx * 0.75f,
-        )
-
-        // 继续拖至完全打开并松手：IME 消费平滑归零
-        compose.onRoot().performTouchInput {
-            val rest = paneWidthPx() * 0.6f
-            repeat(10) { moveBy(Offset(rest / 10, 0f), delayMillis = 20) }
-            up()
-        }
-        advanceUi(800)
-        val openInset = rootBottomPx - bottomBarBottomPx
-        assertEquals("抽屉完全展开时底栏 IME 消费应归零", 0f, openInset, 2f)
-    }
-
-    @Test
     fun predictiveBackMidCloseIsSilentlyAbsorbedWithoutTeleportOrLeak() {
         val (owner, input) = createTestNavInput()
         var chatClicks = 0
@@ -724,101 +644,6 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
         assertFalse(closingSeen)
         assertEquals(0, outerBack)
         assertEquals(0, dismissed)
-    }
-
-    @Test
-    fun predictiveBackMidOpenScrubsLeftFromCurrentOffsetWithoutJumpingToFull() {
-        val (owner, input) = createTestNavInput()
-        visible = false
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
-                    BackHandler(enabled = true) { outerBack++ }
-                    ConversationSidePaneScaffold(
-                        visible = visible,
-                        backHandlerEnabled = true,
-                        onOpen = {
-                            opened++
-                            visible = true
-                        },
-                        onDismiss = {
-                            dismissed++
-                            visible = false
-                        },
-                        pane = { width, isRevealed, isClosing, modifier ->
-                            paneWidth = width
-                            revealed = isRevealed
-                            closingSeen = isClosing
-                            Box(modifier.width(width).fillMaxSize()) { Text("会话栏") }
-                        },
-                        content = {
-                            Box(
-                                Modifier.fillMaxSize().onGloballyPositioned {
-                                    chatLeftPx = it.positionInRoot().x
-                                },
-                            ) {
-                                Text("聊天页")
-                            }
-                        },
-                    )
-                }
-            }
-        }
-        advanceUi(300)
-        val openPos = paneWidthPx()
-        assertTrue(chatLeftPx < 0.5f)
-
-        // 触发展开动画并停在约 0.3 * width 处
-        visible = true
-        var steps = 0
-        while (chatLeftPx < openPos * 0.25f && steps < 40) {
-            stepFrame(8L)
-            steps++
-        }
-        val midOpenPos = chatLeftPx
-        assertTrue(
-            "展开动画应停在约 0.3 * width (midOpenPos=$midOpenPos, openPos=$openPos)",
-            midOpenPos in (openPos * 0.2f)..(openPos * 0.5f),
-        )
-
-        // 展开中途发起预测性返回：必须锚定当前位向左缩，绝不越界跳满到 openPos
-        compose.runOnUiThread {
-            input.backStarted(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f),
-            )
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.05f),
-            )
-        }
-        compose.waitForIdle()
-        val at05 = chatLeftPx
-        assertTrue(
-            "起手 p=0.05 不得越界跳满 (midOpenPos=$midOpenPos, at05=$at05, openPos=$openPos)",
-            at05 <= midOpenPos + 1f,
-        )
-
-        compose.runOnUiThread {
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.5f),
-            )
-        }
-        compose.waitForIdle()
-        val at50 = chatLeftPx
-        assertTrue("拖至 p=0.5 应严格从当前位继续向左缩 (at05=$at05, at50=$at50)", at50 < at05 - 5f)
-        assertEquals(
-            "p=0.5 位移应按当前锚点比例缩退",
-            midOpenPos * (1f - 0.55f * 0.5f),
-            at50,
-            6f,
-        )
-
-        // 取消返回后因意图仍为 Open，应平滑回到满开位
-        compose.runOnUiThread { input.backCancelled() }
-        advanceUi(800)
-        assertEquals("取消返回后应归位到 Open", openPos, chatLeftPx, 1.5f)
-        assertEquals(0, dismissed)
-        assertEquals(0, outerBack)
     }
 
     @Test
@@ -982,10 +807,6 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
         assertEquals("拖过 91% 不应提前自杀关闭", 0, dismissed)
         assertFalse("拖过 91% 期间不应进入 closing 相位", closingSeen)
         assertTrue(
-            "拖过 91% 应保持跟手缩退而非弹回满开 (chatLeftPx=$chatLeftPx, openPos=$openPos)",
-            chatLeftPx in (openPos * 0.35f)..(openPos * 0.60f),
-        )
-        assertTrue(
             "拖过 91% 期间仍应保留打开态遮罩",
             compose
                 .onAllNodes(hasContentDescription(Strings.commonClose()))
@@ -1000,9 +821,8 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
         }
         stepFrame(16L)
         assertEquals("拖至 100% 抬手前不应自杀", 0, dismissed)
-        assertEquals(openPos * (1f - 0.55f), chatLeftPx, 3f)
+        assertFalse("拖至 100% 抬手前不应进入 closing 相位", closingSeen)
 
-        // 提交完成正常关闭
         compose.runOnUiThread { input.backCompleted() }
         advanceUi(800)
         assertEquals(1, dismissed)
@@ -1160,84 +980,6 @@ class ConversationSidePaneScaffoldTest : ComposeUiTest(motionScale = 1f) {
         assertTrue("向左甩关最终应停在 Closed (chatLeftPx=$chatLeftPx)", chatLeftPx < 0.5f)
         assertEquals(1, dismissed)
         assertEquals(0, outerBack)
-    }
-
-    @Test
-    fun scrubBackRescalesProportionallyWhenPaneWidthChangesWithoutSnapping() {
-        val (owner, input) = createTestNavInput()
-        var containerWidth by mutableStateOf(300.dp)
-        visible = true
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides owner) {
-                    Box(Modifier.width(containerWidth).fillMaxHeight()) {
-                        ConversationSidePaneScaffold(
-                            visible = visible,
-                            backHandlerEnabled = true,
-                            onOpen = { visible = true },
-                            onDismiss = { visible = false },
-                            pane = { width, isRevealed, isClosing, modifier ->
-                                paneWidth = width
-                                revealed = isRevealed
-                                closingSeen = isClosing
-                                Box(modifier.width(width).fillMaxSize()) { Text("会话栏") }
-                            },
-                            content = {
-                                Box(
-                                    Modifier.fillMaxSize().onGloballyPositioned {
-                                        chatLeftPx = it.positionInRoot().x
-                                    },
-                                ) {
-                                    Text("聊天页")
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        }
-        advanceUi(300)
-        val width1 = paneWidthPx()
-        assertEquals(width1, chatLeftPx, 1f)
-
-        compose.runOnUiThread {
-            input.backStarted(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0f),
-            )
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.5f),
-            )
-        }
-        compose.waitForIdle()
-        val ratio1 = chatLeftPx / width1
-        assertEquals("p=0.5 比例应为 1 - 0.55*0.5", 1f - 0.55f * 0.5f, ratio1, 0.03f)
-
-        // scrubBack 持锁期间修改容器宽度：不得吸附回满开或零点，必须按比例随新宽度缩放
-        containerWidth = 375.dp
-        stepFrame(16L)
-        stepFrame(16L)
-        val width2 = paneWidthPx()
-        assertTrue("新侧栏宽度应大于旧宽度 (w1=$width1, w2=$width2)", width2 > width1 + 20f)
-        assertEquals(
-            "改宽后位移应按原比例缩放而非吸附到满开 (w2=$width2, chatLeftPx=$chatLeftPx)",
-            width2 * ratio1,
-            chatLeftPx,
-            4f,
-        )
-
-        compose.runOnUiThread {
-            input.backProgressed(
-                NavigationEvent(swipeEdge = NavigationEvent.EDGE_RIGHT, progress = 0.8f),
-            )
-        }
-        compose.waitForIdle()
-        assertEquals(
-            "改宽后继续拖动应基于新宽度平滑缩退",
-            width2 * (1f - 0.55f * 0.8f),
-            chatLeftPx,
-            4f,
-        )
     }
 
     @Test

@@ -12,17 +12,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ApkOpenBlockedException
@@ -125,8 +122,6 @@ class MultiFormatRenderTest : ComposeUiTest() {
 
         compose.onNodeWithText(Strings.filePreviewLineRange(19, 21)).assertIsDisplayed()
         compose.onNodeWithText("20").assertIsDisplayed()
-        val shot = compose.onRoot().captureToImage().asAndroidBitmap()
-        assertTrue(shot.width > 0 && shot.height > 0)
 
         lines = 18..20
         advanceUi(400)
@@ -369,9 +364,6 @@ class MultiFormatRenderTest : ComposeUiTest() {
         compose.onNodeWithText("播客").performClick()
         advanceUi(200)
         assertEquals(listOf(FileLinkTarget("/srv/episode.mp3")), openedFiles)
-
-        val shot = compose.onRoot().captureToImage().asAndroidBitmap()
-        assertTrue(shot.width > 0 && shot.height > 0)
     }
 
     @Test

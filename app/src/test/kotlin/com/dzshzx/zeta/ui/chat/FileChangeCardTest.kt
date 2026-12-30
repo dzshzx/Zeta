@@ -19,10 +19,8 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FileChangeCardTest : ComposeUiTest() {
     @Test
     fun headerShowsSingleIconOnlyCopyPathButton() {

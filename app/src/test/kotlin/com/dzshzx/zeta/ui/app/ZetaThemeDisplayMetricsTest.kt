@@ -15,9 +15,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import org.robolectric.annotation.GraphicsMode
 
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ZetaThemeDisplayMetricsTest : ComposeUiTest() {
     @Test
     fun zetaThemeNeverMutatesSharedDisplayMetricsAcrossScaleChangesAndDispose() {

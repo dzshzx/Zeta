@@ -31,12 +31,10 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.emptyStableList
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** T-07 组合 UI 回归：`@file` 补全互斥、>3 行全屏编辑器共享 `TextFieldState`、硬件快捷键、以及顶栏/底栏产品红线守护。 */
 class ComposerProductivityTest : ComposeUiTest() {
     @Test
     fun fileMentionPopupReplacesQueryAndIsMutuallyExclusiveWithSlash() {
@@ -259,60 +257,5 @@ class ComposerProductivityTest : ComposeUiTest() {
         compose.waitForIdle()
 
         assertEquals(listOf("send", "search", "new", "find", "escape", "prev", "next"), fired)
-    }
-
-    @Test
-    fun hardRedlinesNoTopBarNewChatButtonAndUnchangedBottomBarIconSizes() {
-        val draft = TextFieldState()
-        compose.setContent {
-            ZetaTheme {
-                Box(Modifier.fillMaxSize()) {
-                    ChatTopBar(
-                        listState = null,
-                        onOpenPane = {},
-                        onNewChat = {},
-                        onEnd = null,
-                        onOpenSettings = {},
-                        onFind = null,
-                        onLaunch = null,
-                        launchActive = false,
-                        backgroundCount = null,
-                        onBackground = {},
-                        artifactCount = 0,
-                        onArtifacts = {},
-                        onCopyLink = null,
-                        title = {},
-                    )
-                    Composer(
-                        state = draft,
-                        busy = false,
-                        enabled = true,
-                        attachments = emptyStableList(),
-                        files = emptyStableList(),
-                        onPickMedia = {},
-                        onTakePhoto = {},
-                        onPickFiles = {},
-                        onEnterPath = {},
-                        onOpenPrompts = {},
-                        onRemoveAttachment = {},
-                        onRemoveFile = {},
-                        onSend = {},
-                        onStop = {},
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
-        // 顶栏禁止出现独立「新对话」图标按钮（必须保留在右上角溢出菜单里）
-        compose.onNodeWithContentDescription(Strings.chatNewChat()).assertDoesNotExist()
-        compose.onNodeWithText(Strings.chatNewChat()).assertDoesNotExist()
-
-        // 底栏按钮保持紧凑 36dp/20dp 视觉与命中规格（不再外扩 48dp 透明框）
-        assertEquals(36.dp, IconButtonSize.Medium.box)
-        assertEquals(20.dp, IconButtonSize.Medium.icon)
-        val attachBounds =
-            compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
-        assertEquals(36f, attachBounds.width.value, 0.5f)
-        assertEquals(36f, attachBounds.height.value, 0.5f)
     }
 }

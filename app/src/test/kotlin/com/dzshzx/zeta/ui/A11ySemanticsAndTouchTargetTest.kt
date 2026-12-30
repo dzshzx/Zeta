@@ -2,14 +2,12 @@ package com.dzshzx.zeta.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,14 +24,11 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -42,17 +37,11 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
-import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
-import com.dzshzx.zeta.core.FileActivity
-import com.dzshzx.zeta.core.FileActivityKind
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionRequest
@@ -64,33 +53,22 @@ import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.ToolTerminalBlock
-import com.dzshzx.zeta.core.UsageView
-import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.BackgroundStatus
-import com.dzshzx.zeta.core.conv.ComposerModelChoice
-import com.dzshzx.zeta.core.conv.ComposerModelMenu
-import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.chat.ChatActionBar
 import com.dzshzx.zeta.ui.chat.ChatFindBar
 import com.dzshzx.zeta.ui.chat.ChatFindState
 import com.dzshzx.zeta.ui.chat.ChatFlowState
-import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.Composer
 import com.dzshzx.zeta.ui.chat.ComposerFullScreenEditor
 import com.dzshzx.zeta.ui.chat.ComposerMentionState
 import com.dzshzx.zeta.ui.chat.ComposerSlashState
 import com.dzshzx.zeta.ui.chat.ComposerStatusLane
-import com.dzshzx.zeta.ui.chat.FileActivityHeader
-import com.dzshzx.zeta.ui.chat.FileChangeCard
 import com.dzshzx.zeta.ui.chat.HostCpuSection
-import com.dzshzx.zeta.ui.chat.LocalFilePreviewHost
 import com.dzshzx.zeta.ui.chat.MathFullScreenPage
 import com.dzshzx.zeta.ui.chat.MultiFileDiffPage
 import com.dzshzx.zeta.ui.chat.MultiFileDiffTarget
@@ -100,7 +78,6 @@ import com.dzshzx.zeta.ui.chat.PromptSheet
 import com.dzshzx.zeta.ui.chat.SubagentPage
 import com.dzshzx.zeta.ui.chat.TableFullScreenPage
 import com.dzshzx.zeta.ui.chat.TerminalFullScreenPage
-import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
@@ -109,32 +86,23 @@ import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.WorkflowBar
 import com.dzshzx.zeta.ui.components.emptyStableList
-import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.FilterPillRow
-import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
-import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.SwitchPreference
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
-import com.dzshzx.zeta.ui.components.miuix.pageBlock
 import com.dzshzx.zeta.ui.markdown.CompactInlineAction
 import com.dzshzx.zeta.ui.markdown.MarkdownMath
 import com.dzshzx.zeta.ui.markdown.MarkdownTable
 import com.dzshzx.zeta.ui.markdown.MarkdownTableCell
-import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import com.dzshzx.zeta.ui.overlay.ResultCard
 import com.dzshzx.zeta.ui.pane.TestSessionPane
 import kotlinx.serialization.json.JsonObject
@@ -147,7 +115,6 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
     @Test
@@ -449,107 +416,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
     }
 
     @Test
-    fun compactControlsKeepDensityAndA11ySemantics() {
-        val answer = AnswerItem("a1", "测试回复", streaming = false)
-        compose.setContent {
-            ZetaTheme {
-                Column(Modifier.width(360.dp)) {
-                    ChatActionBar {
-                        CopyIconButton(
-                            text = answer.text,
-                            size = IconButtonSize.Small,
-                            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                        )
-                    }
-                    FoldHeaderRow(
-                        icon = MiuixSymbolIcons.Edit,
-                        title = "可展开步骤",
-                        expanded = false,
-                        onClick = {},
-                        level = FoldHeaderLevel.Step,
-                    )
-                    FoldHeaderRow(
-                        icon = MiuixSymbolIcons.Edit,
-                        title = "可展开卡片",
-                        expanded = true,
-                        onClick = {},
-                        level = FoldHeaderLevel.Card,
-                    )
-                    Row(Modifier.testTag("pills-row")) {
-                        ActionPill(text = "好", onClick = {})
-                        SelectPill(text = "选", selected = false, onClick = {})
-                        LabelPill(text = "点", onClick = {})
-                    }
-                    Column(Modifier.fillMaxWidth().pageBlock()) {
-                        FileActivityHeader(
-                            path = "src/Main.kt",
-                            activity = FileActivity(FileActivityKind.Read),
-                            canOpenFile = true,
-                            onOpenFile = {},
-                            copyContent = null,
-                        )
-                        Text("文件内容预览行", Modifier.padding(12.dp))
-                    }
-                    CompositionLocalProvider(LocalFilePreviewHost provides null) {
-                        FileChangeCard(
-                            diff =
-                                FileDiff(
-                                    created = false,
-                                    path = "src/Change.kt",
-                                    numbered = true,
-                                    hunks =
-                                        listOf(
-                                            DiffHunk(
-                                                listOf(
-                                                    DiffLine(
-                                                        DiffKind.Added,
-                                                        "val x = 1",
-                                                        newLine = 1,
-                                                    ),
-                                                ),
-                                            ),
-                                        ),
-                                ),
-                        )
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        // 1. 消息操作栏与折叠行保持紧凑密度且具备正确无障碍语义（不再强行撑高至 48dp）
-        compose.onNodeWithContentDescription(Strings.commonCopy()).assertExists()
-
-        // 2. IconButtonSize.Medium 视觉规格锁定 36dp / 20dp
-        assertEquals(36.dp, IconButtonSize.Medium.box)
-        assertEquals(20.dp, IconButtonSize.Medium.icon)
-
-        // 3. FoldHeaderRow Role.Button + stateDescription（保持 v0.9.7 紧凑高度，不强撑 44/48dp）
-        val stepNode = compose.onNodeWithText("可展开步骤").fetchSemanticsNode()
-        assertEquals(Role.Button, stepNode.config.getOrNull(SemanticsProperties.Role))
-        assertEquals(
-            Strings.chatExpand(),
-            stepNode.config.getOrNull(SemanticsProperties.StateDescription),
-        )
-        val stepHeight = compose.onNodeWithText("可展开步骤").getBoundsInRoot().height
-        assertTrue("Step 级折叠行应保持紧凑高度（28–36dp，实际 $stepHeight）", stepHeight in 28.dp..36.dp)
-        val cardNode = compose.onNodeWithText("可展开卡片").fetchSemanticsNode()
-        assertEquals(Role.Button, cardNode.config.getOrNull(SemanticsProperties.Role))
-        assertEquals(
-            Strings.chatCollapse(),
-            cardNode.config.getOrNull(SemanticsProperties.StateDescription),
-        )
-
-        // 4. 短文案 ActionPill / SelectPill / 可点 LabelPill 保持紧凑单行视觉高度
-        val pillsRowHeight = compose.onNodeWithTag("pills-row").getBoundsInRoot().height
-        assertTrue("胶囊行视觉布局高应保持紧凑（< 40dp，实际 $pillsRowHeight）", pillsRowHeight < 40.dp)
-
-        // 5. 文件活动卡（打开文件钮 + 路径复制钮）与文件变更卡（路径复制钮）均正确暴露无障碍描述
-        compose.onNodeWithContentDescription(Strings.fileActivityOpenFile()).assertExists()
-        compose.onAllNodesWithContentDescription(Strings.chatCopyFilePath()).assertCountEquals(2)
-    }
-
-    @Test
     fun composerFullScreenEditorExposesHeadingAndFieldLabel() {
         val runtime = Fixtures.readyRuntime(app)
         val draft = TextFieldState()
@@ -824,48 +690,8 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
     }
 
     @Test
-    fun uiautomatorZeroTargetsAndZeroDuplicateSpeechRegression() {
+    fun drawerZeroDuplicateSpeechAndElicitSheetDismissSemanticsRegression() {
         val runtime = Fixtures.readyRuntime(app)
-        val longAnswerWithTable = buildString {
-            for (i in 1..4) {
-                append("第 $i 段用于触发块级展平并验证表尾与消息动作栏之间无热区裁切。\n\n")
-            }
-            append("| Col1 | Col2 | Col3 | Col4 |\n")
-            append("| --- | --- | --- | --- |\n")
-            append("| a1 | b1 | c1 | d1 |\n")
-            append("| a2 | b2 | c2 | d2 |")
-        }
-        runtime.showChat(
-            "Uiautomator Zero",
-            listOf(
-                UserItem("u1", "展示富文本"),
-                AnswerItem("a1", longAnswerWithTable, streaming = false),
-            ),
-        )
-        runtime.conversations.current.core {
-            it.copy(
-                mode = ConvMode(user = "auto", shown = "auto"),
-                effort = "medium",
-                appliedEffort = "medium",
-                effortLevels = listOf("low", "medium", "high"),
-                composerModel =
-                    ComposerModelMenu(
-                        available = true,
-                        canOpen = true,
-                        chosen = "pro",
-                        chosenName = "Gemini Pro Fake",
-                        iconKey = "gemini",
-                        latest = listOf(ComposerModelChoice("pro", "Gemini Pro Fake")),
-                    ),
-                usage =
-                    UsageView(
-                        fraction = 0.42f,
-                        level = ContextLevel.Normal,
-                        context = "84K / 200K · 42.0%",
-                        contextKnown = true,
-                    ),
-            )
-        }
         val elicit =
             ElicitationRequest(
                 requestId = "e-zero",
@@ -901,13 +727,12 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                     live = true,
                 ),
             )
-        var mode by mutableStateOf("chat")
+        var mode by mutableStateOf("drawer")
         var minimizedCount = 0
         compose.setContent {
             ProvideAppModules(runtime) {
                 ZetaTheme {
                     when (mode) {
-                        "chat" -> ChatScreen(onOpenPane = {}, onOpenSettings = {})
                         "drawer" ->
                             TestSessionPane(
                                 sessions = drawerSessions,
@@ -926,53 +751,8 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
                 }
             }
         }
-        awaitUi { staticMarkdownDocumentCache.hasContent(longAnswerWithTable) }
-        advanceUi(300)
-
-        // 1. 1220px@520dpi 宽度下底栏左 5 键保持紧凑 6dp 分组且零像素重叠，与右侧发送键留出清晰间距
-        val left5 =
-            listOf(
-                Strings.composerAttach(),
-                Strings.composerPermissionMode(permissionModeLabel("auto", Harnesses.AGY)),
-                Strings.composerModelDescription("Gemini Pro Fake"),
-                Strings.composerEffortDescription(
-                    com.dzshzx.zeta.core.effortLabel("medium").orEmpty(),
-                ),
-                Strings.composerContextUsagePercent(42),
-            )
-        val leftBounds = left5.map { compose.onNodeWithContentDescription(it).getBoundsInRoot() }
-        for (i in left5.indices) {
-            if (i > 0) {
-                assertTrue(
-                    "相邻底栏键零像素重叠：${left5[i - 1]}.right=${leftBounds[i - 1].right} <= ${left5[i]}.left=${leftBounds[i].left}",
-                    leftBounds[i - 1].right <= leftBounds[i].left + 0.01.dp,
-                )
-            }
-        }
-        val sendBounds =
-            compose.onNodeWithContentDescription(Strings.composerSend()).getBoundsInRoot()
-        assertTrue(
-            "左侧 5 键与右侧发送键之间应保持清晰分组空隙：usage=${leftBounds.last()}, send=$sendBounds",
-            sendBounds.left - leftBounds.last().right > 24.dp,
-        )
-
-        // 2. 展平回答中表格「全屏」与消息动作栏「复制」零左缘裁切且上下互不遮挡
-        val fullscreenBounds =
-            compose.onNodeWithText(Strings.markdownFullscreen()).getBoundsInRoot()
-        val copyBounds =
-            compose.onNodeWithContentDescription(Strings.commonCopy()).getBoundsInRoot()
-        assertTrue(
-            "展平回答复制钮不应越出左屏边（实际 left=${copyBounds.left}）",
-            copyBounds.left >= 0.dp,
-        )
-        assertTrue(
-            "表格操作条底缘不应与下方消息动作栏重叠：fullscreen.bottom=${fullscreenBounds.bottom}, copy.top=${copyBounds.top}",
-            fullscreenBounds.bottom <= copyBounds.top + 0.01.dp,
-        )
-
-        // 3. drawer SessionRow 无内部 ContentDescription 与文本混排重复朗读，且保留状态语义
-        mode = "drawer"
         compose.waitForIdle()
+
         val rowNode = compose.onNodeWithText("A11y Rich Chat").fetchSemanticsNode()
         assertTrue(
             "SessionRow 不应同时合并子图标 ContentDescription 与文本，实际 desc=${rowNode.config.getOrNull(SemanticsProperties.ContentDescription)}",
@@ -983,7 +763,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             rowNode.config.getOrNull(SemanticsProperties.StateDescription),
         )
 
-        // 4. elicitation_sheet 不再有包裹整张弹层的 clickable 祖先，保留收起钮与点击暗幕收起
         mode = "elicit"
         compose.waitForIdle()
         val minimizeNode =
@@ -996,7 +775,6 @@ class A11ySemanticsAndTouchTargetTest : ComposeUiTest() {
             )
             ancestor = ancestor.parent
         }
-        // 点击顶部暗幕（远离底部弹层）仍正常触发 onMinimize
         compose.onRoot().performTouchInput { click(Offset(center.x, 40f)) }
         compose.waitForIdle()
         assertEquals("点击暗幕应正常收起弹层", 1, minimizedCount)

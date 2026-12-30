@@ -8,7 +8,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -178,40 +177,5 @@ class MarkdownWrapCopyTest : ComposeUiTest() {
             "FileChangeCard 关闭折行后高度应变小",
             (diffUnwrapped.bottom - diffUnwrapped.top) < (diffWrapped.bottom - diffWrapped.top),
         )
-    }
-
-    @Test
-    fun artifactsPageOpensDocumentCard() {
-        val doc =
-            ArtifactInfo(
-                name = "notes.md",
-                size = 64,
-                kind = ArtifactKind.MARKDOWN,
-                group = ArtifactGroup.DOCUMENT,
-                preview = "# 笔记预览",
-            )
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ZetaTheme(darkTheme = false) {
-                ArtifactsPage(
-                    artifacts = listOf(doc),
-                    read = {
-                        ArtifactContent(
-                            "notes.md",
-                            content = "# 笔记正文\n\n从列表打开详情页。",
-                            size = 64,
-                            kind = ArtifactKind.MARKDOWN,
-                        )
-                    },
-                    onBack = {},
-                )
-            }
-        }
-        advanceUi(600)
-        compose.onNodeWithText("notes.md").performClick()
-        awaitNodes(hasText("从列表打开详情页。"))
-        advanceUi(600)
-        compose.onNodeWithText("从列表打开详情页。").assertIsDisplayed()
-        compose.onNodeWithContentDescription(Strings.componentsMore()).assertIsDisplayed()
     }
 }

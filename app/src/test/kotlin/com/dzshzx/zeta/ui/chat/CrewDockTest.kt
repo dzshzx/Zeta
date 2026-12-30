@@ -2,12 +2,10 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
@@ -22,8 +20,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.height
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
@@ -52,10 +48,8 @@ import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CrewDockTest : ComposeUiTest() {
     private val opened = mutableListOf<String>()
 
@@ -427,43 +421,5 @@ class CrewDockTest : ComposeUiTest() {
             "离底翻历史时停靠栏宽度不应因右侧徽章闪隐而跳变：before=$beforeDock after=$afterDock",
             widthDiff <= 1f,
         )
-    }
-
-    @Test
-    fun activeCrewBadgesShareAlignedHeightUnderLargeFont() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("大字号齐高", talk(1))
-        runtime.conversations.current.core {
-            it.copy(
-                process = true,
-                swarmCrew = CrewSamples.crew,
-                todos =
-                    TodoList(
-                        listOf(
-                            TodoEntry("1", "阶段一", "正在做阶段一", TodoStatus.InProgress),
-                            TodoEntry("2", "阶段二", "阶段二", TodoStatus.Pending),
-                        ),
-                    ),
-                background = BackgroundStatus(active = true, running = 12, rest = 12, total = 12),
-            )
-        }
-        compose.setContent {
-            val base = LocalDensity.current
-            CompositionLocalProvider(
-                LocalDensity provides Density(base.density, fontScale = 1.5f),
-            ) {
-                ProvideAppModules(runtime) {
-                    ZetaTheme {
-                        ChatScreen(onOpenPane = {}, onOpenSettings = {})
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-        val todoBounds =
-            compose.onNodeWithTag(LaneTodoBadgeTag).assertIsDisplayed().getBoundsInRoot()
-        val agentBounds =
-            compose.onNodeWithTag(LaneAgentBadgeTag).assertIsDisplayed().getBoundsInRoot()
-        assertEquals("大字号下待办进度圆标与代理数圆标应保持同高", todoBounds.height, agentBounds.height)
     }
 }

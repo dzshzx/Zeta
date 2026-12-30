@@ -15,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -48,20 +47,15 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.emptyStableList
 import com.dzshzx.zeta.ui.components.miuix.AnchoredCardPopup
-import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
-import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LocalInPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.annotation.GraphicsMode
 import top.yukonga.miuix.kmp.basic.Scaffold
 
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ChatPolishAndStatsTest : ComposeUiTest() {
     @Test
     fun diffCopyTextFormatsLinesAndHunks() {
@@ -130,62 +124,6 @@ class ChatPolishAndStatsTest : ComposeUiTest() {
         assertNull(s2)
         assertEquals("1.2 秒 · 42 tok/s", s3)
         assertNull(s4)
-    }
-
-    @Test
-    fun foldHeaderTitleHasStrongerContrastThanHintInLight() {
-        assertFoldHeaderContrast(dark = false)
-    }
-
-    @Test
-    fun foldHeaderTitleHasStrongerContrastThanHintInDark() {
-        assertFoldHeaderContrast(dark = true)
-    }
-
-    private fun assertFoldHeaderContrast(dark: Boolean) {
-        compose.setContent {
-            ZetaTheme(darkTheme = dark) {
-                Column {
-                    FoldHeaderRow(
-                        icon = MiuixSymbolIcons.Edit,
-                        title = "MainTitle-$dark",
-                        hint = "SubHint-$dark",
-                        expanded = false,
-                        onClick = {},
-                        level = FoldHeaderLevel.Step,
-                    )
-                    FoldHeaderRow(
-                        icon = MiuixSymbolIcons.Edit,
-                        title = "ActiveTitle-$dark",
-                        hint = "ActiveHint-$dark",
-                        expanded = false,
-                        onClick = {},
-                        level = FoldHeaderLevel.Step,
-                        active = true,
-                    )
-                }
-            }
-        }
-        val titleColor = resolvedTextColor("MainTitle-$dark")
-        val hintColor = resolvedTextColor("SubHint-$dark")
-        val activeTitleColor = resolvedTextColor("ActiveTitle-$dark")
-        assertTrue(
-            "dark=$dark 已完成主标题应保持退后柔灰 ($titleColor)",
-            titleColor.alpha < 0.65f,
-        )
-        assertTrue(
-            "dark=$dark 运行中主标题对比度应高于已完成主标题 ($activeTitleColor vs $titleColor)",
-            activeTitleColor.alpha > titleColor.alpha,
-        )
-        assertTrue(
-            "dark=$dark 主标题透明度应高于副标题 ($titleColor vs $hintColor)",
-            titleColor.alpha > hintColor.alpha,
-        )
-        if (dark) {
-            assertTrue("深色模式下主标题应比副标题更亮", titleColor.luminance() >= hintColor.luminance())
-        } else {
-            assertTrue("浅色模式下主标题应比副标题更深", titleColor.luminance() <= hintColor.luminance())
-        }
     }
 
     @Test

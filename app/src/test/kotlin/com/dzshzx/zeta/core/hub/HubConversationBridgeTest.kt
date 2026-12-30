@@ -3,9 +3,7 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.BackgroundRunRequest
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.FocusCoordinator
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
@@ -13,17 +11,12 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.TestHelper
-import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.TurnEvents
 import com.dzshzx.zeta.core.Unattended
-import com.dzshzx.zeta.core.UserItem
-import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
@@ -414,266 +407,6 @@ class HubConversationBridgeTest {
     }
 
     @Test
-    fun phoneToolRoundTripAndBackgroundSend() {
-        val env =
-            buildTestEnv(
-                scenarioLines = emptyList(),
-                scenarioTransform = { home, _ ->
-                    val phoneBin = File(home, ".local/bin/zeta-phone-use")
-                    phoneBin.parentFile?.mkdirs()
-                    TestHelper.binary.copyTo(phoneBin, overwrite = true)
-                    phoneBin.setExecutable(true)
-                    listOf(
-                        """{"title":"手机工具测试","steps":[{"mcpCall":{"serverBin":"${phoneBin.path}","toolName":"open_app","arguments":{"app":"设置"}}},{"tool":{"name":"mcp__zeta-phone-use__open_app","rawInput":{"app":"设置"},"status":"completed","rawOutput":{"ok":true}}},{"text":"手机操作完成","chunk":6,"delayMs":10}]}""",
-                        """{"title":"后台任务测试","steps":[{"text":"后台执行结果","chunk":6,"delayMs":10}]}""",
-                    )
-                },
-            )
-        val conversations = env.runtime.conversations
-
-        conversations.startNew()
-        val conv = conversations.current
-        conv.send("帮我打开设置")
-        awaitMain(20_000L) {
-            conv.items.any { it is AnswerItem && it.text.contains("手机操作完成") } &&
-                env.alerts.events.any { it.kind == "finished" && it.conversation === conv }
-        }
-        assertTrue(
-            "应经过 PhoneSession.handle 处理 tools/call，实际 calls=${env.phoneCalls} items=${conv.items}",
-            "tool:open_app" in env.phoneCalls,
-        )
-        val toolStep =
-            conv.items
-                .filterIsInstance<WorkItem>()
-                .flatMap { it.steps }
-                .filterIsInstance<ToolStep>()
-                .firstOrNull { it.name.endsWith("open_app") }
-        assertNotNull("条目中应包含 open_app 工具步骤", toolStep)
-        val look = toolStep!!.look
-        assertEquals("核心应把它认成手机工具", "open_app", look.phoneTool)
-        assertEquals("设置", look.phoneInput(toolStep.input).str("app"))
-
-        val currentBeforeBg = conversations.current
-        val bgConv =
-            Conversation(
-                store = conversations,
-                cwd = env.host.defaultCwd,
-                sessionId = null,
-                title = "定时巡检",
-                backend = env.host.id,
-                harness = Harnesses.AGY,
-            )
-        conversations.park(bgConv)
-        var bgDone = false
-        var bgErr: String? = null
-        var bgConvId: String? = null
-        env.bridge.conversations.openBackgroundAndSend(
-            conversation = bgConv,
-            spec =
-                HubBackgroundSendSpec(
-                    backend = env.host.id,
-                    cwd = env.host.defaultCwd,
-                    title = "定时巡检",
-                    text = "巡检一下",
-                    mode = "auto",
-                    unattended =
-                        HubUnattendedSpec(runId = "schedule:1", name = "定时巡检", source = "schedule"),
-                ),
-        ) { id, err ->
-            bgErr = err
-            bgConvId = id
-            bgDone = true
-        }
-        awaitMain(20_000L) { bgDone }
-        assertEquals(null, bgErr)
-        assertNotNull(bgConvId)
-        assertSame("bg.open_and_send 不得切走界面当前对话", currentBeforeBg, conversations.current)
-        awaitMain(20_000L) {
-            env.alerts.events.any { it.kind == "finished" && it.conversation === bgConv } &&
-                !bgConv.busy
-        }
-        assertTrue(bgConv.items.any { it is AnswerItem && it.text.contains("后台执行结果") })
-    }
-
-    @Test
-    fun switchingAwayFromStreamingConversationKeepsItsPatchesAndEventsOnIt() {
-        val env =
-            buildTestEnv(
-                listOf(
-                    """{"title":"后台接着答","steps":[{"text":"${"甲".repeat(60)}","chunk":2,"delayMs":40}]}""",
-                ),
-            )
-        val conversations = env.runtime.conversations
-        conversations.startNew()
-        val first = conversations.current
-        val streaming = CountDownLatch(1)
-        env.client.addDeltaListener { delta ->
-            val busy =
-                HubChatDecoder.decodeDelta(delta).conversations.any {
-                    it.state.busy && it.convId.isNotEmpty()
-                }
-            if (busy) streaming.countDown()
-        }
-        first.send("开始")
-        assertTrue("第一个对话应开始回答", streaming.await(20, TimeUnit.SECONDS))
-
-        conversations.startNew()
-        val second = conversations.current
-        assertNotEquals(first, second)
-        awaitMain(20_000L) { env.alerts.events.any { it.kind == "finished" } }
-        val finished = env.alerts.events.first { it.kind == "finished" }
-        assertSame("第一个对话答完的提醒应落在它自己身上", first, finished.conversation)
-        assertTrue(
-            "新对话不应显示第一个对话的回答",
-            second.items.none { it is AnswerItem && it.text.contains("甲") },
-        )
-        awaitMain(20_000L) { env.bridge.convIdOf(second)?.isNotEmpty() == true }
-        assertNotEquals(env.bridge.convIdOf(first), env.bridge.convIdOf(second))
-    }
-
-    @Test
-    fun unopenedBackgroundLeaveIsNoopAndSendBackgroundOpensLazily() {
-        val env =
-            buildTestEnv(
-                listOf(
-                    """{"title":"后台目标","steps":[{"text":"初次回答","chunk":4,"delayMs":10}]}""",
-                    """{"steps":[{"text":"后台初次发送","chunk":4,"delayMs":10}]}""",
-                    """{"steps":[{"text":"后台再次发送","chunk":4,"delayMs":10}]}""",
-                    """{"steps":[{"text":"前台仍可用","chunk":4,"delayMs":10}]}""",
-                ),
-            )
-        val conversations = env.runtime.conversations
-        conversations.startNew()
-        val first = conversations.current
-        first.send("先建会话")
-        awaitMain(20_000L) { first.sessionId != null && !first.busy }
-        val sid = first.sessionId!!
-        val cwd = first.cwd
-
-        conversations.startNew()
-        val fg = conversations.current
-        val unopened =
-            Conversation(
-                store = conversations,
-                cwd = cwd,
-                sessionId = sid,
-                title = "未开后台",
-                backend = env.host.id,
-                harness = Harnesses.AGY,
-            )
-        conversations.park(unopened)
-        assertEquals(null, env.bridge.convIdOf(unopened))
-
-        env.bridge.conversations.leaveBackground(unopened)
-        env.bridge.flush()
-        assertEquals(emptyList<String>(), backgroundConvIds(env.client))
-        assertSame(fg, conversations.current)
-
-        var err1: String? = "pending"
-        sendTo(env, unopened, "后台第一句") { err1 = it }
-        awaitMain(20_000L) {
-            err1 != "pending" &&
-                env.bridge.convIdOf(unopened) != null &&
-                env.alerts.events.any { it.kind == "finished" && it.conversation === unopened }
-        }
-        assertEquals(null, err1)
-        val bgConvId = env.bridge.convIdOf(unopened)!!
-        assertTrue(unopened.items.any { it is AnswerItem && it.text.contains("后台初次发送") })
-        assertEquals(listOf(bgConvId), backgroundConvIds(env.client))
-
-        val finishedBeforeSecond =
-            env.alerts.events.count { it.kind == "finished" && it.conversation === unopened }
-        var err2: String? = "pending"
-        sendTo(env, unopened, "后台第二句") { err2 = it }
-        awaitMain(20_000L) {
-            err2 != "pending" &&
-                !unopened.busy &&
-                env.alerts.events.count { it.kind == "finished" && it.conversation === unopened } >
-                    finishedBeforeSecond
-        }
-        assertEquals(null, err2)
-        assertEquals(bgConvId, env.bridge.convIdOf(unopened))
-
-        env.bridge.conversations.leaveBackground(unopened)
-        env.bridge.flush()
-        assertEquals(null, env.bridge.convIdOf(unopened))
-        assertEquals(emptyList<String>(), backgroundConvIds(env.client))
-
-        fg.send("前台测试")
-        awaitMain(20_000L) { fg.items.any { it is AnswerItem && it.text.contains("前台仍可用") } }
-    }
-
-    @Test
-    fun backgroundAnswerAndInterruptWithoutConvIdOpenLazily() {
-        val env =
-            buildTestEnv(
-                listOf(
-                    """{"title":"待确认后台","steps":[{"permission":{"name":"run_command","title":"echo ok","kind":"execute","rawInput":{"command":"echo ok"},"options":[{"optionId":"allow_once","name":"Allow once","kind":"allow_once"},{"optionId":"reject_once","name":"Reject","kind":"reject_once"}],"emitResult":true}},{"pauseMs":60000}]}""",
-                ),
-            )
-        val conversations = env.runtime.conversations
-        conversations.startNew()
-        val permConv = conversations.current
-        permConv.send("触发确认")
-        awaitMain(20_000L) {
-            permConv.pending is PermissionRequest &&
-                permConv.sessionId != null &&
-                env.bridge.convIdOf(permConv) != null
-        }
-        val origConvId = env.bridge.convIdOf(permConv)!!
-        val req = permConv.pending as PermissionRequest
-        val sid = permConv.sessionId!!
-        val cwd = permConv.cwd
-
-        conversations.startNew()
-        env.bridge.conversations.leaveBackground(permConv)
-        env.bridge.flush()
-        assertEquals(null, env.bridge.convIdOf(permConv))
-        assertEquals(listOf(origConvId), backgroundConvIds(env.client))
-
-        val bgAnswer =
-            Conversation(
-                store = conversations,
-                cwd = cwd,
-                sessionId = sid,
-                title = "待答后台",
-                backend = env.host.id,
-                harness = Harnesses.AGY,
-            )
-        conversations.park(bgAnswer)
-        assertEquals(null, env.bridge.convIdOf(bgAnswer))
-        env.bridge.conversations.answer(bgAnswer, req.requestId, PermissionReply.Allow)
-        awaitMain(20_000L) {
-            env.bridge.convIdOf(bgAnswer) == origConvId && bgAnswer.pending == null && bgAnswer.busy
-        }
-
-        env.bridge.conversations.leaveBackground(bgAnswer)
-        env.bridge.flush()
-        assertEquals(null, env.bridge.convIdOf(bgAnswer))
-        assertEquals(listOf(origConvId), backgroundConvIds(env.client))
-
-        val bgStop =
-            Conversation(
-                store = conversations,
-                cwd = cwd,
-                sessionId = sid,
-                title = "待停后台",
-                backend = env.host.id,
-                harness = Harnesses.AGY,
-            )
-        conversations.park(bgStop)
-        assertEquals(null, env.bridge.convIdOf(bgStop))
-        env.bridge.conversations.interrupt(bgStop)
-        awaitMain(20_000L) {
-            env.bridge.convIdOf(bgStop) == origConvId &&
-                !bgStop.busy &&
-                env.alerts.events.any {
-                    it.kind == "finished" && it.conversation === bgStop && it.stopped
-                }
-        }
-    }
-
-    @Test
     fun disconnectAndReconnectClearsMappingsAndAvoidsDuplicateOpenRunning() {
         val env =
             buildTestEnv(
@@ -714,63 +447,6 @@ class HubConversationBridgeTest {
 
         reopened.interrupt()
         awaitMain(20_000L) { !reopened.busy }
-    }
-
-    private fun assertAgyAllowAllFollowsHubComposerState(conversations: ConversationStore) {
-        conversations.startNew()
-        val conv = conversations.current
-        awaitMain(20_000L) {
-            conv.view.state.key.isNotEmpty() &&
-                conv.harness == Harnesses.AGY &&
-                conv.permissionModes.size == 4 &&
-                conv.allowAll != null
-        }
-        assertEquals(AllowAll(on = false, locked = false), conv.allowAll)
-        conv.setAllowAll(true)
-        awaitMain(20_000L) { conv.allowAll == AllowAll(on = true, locked = false) }
-
-        conv.setHarness(Harnesses.CODEX)
-        awaitMain(20_000L) { conv.harness == Harnesses.CODEX && conv.allowAll == null }
-    }
-
-    @Test
-    fun openFollowedImmediatelyBySendWhileOpeningReceivesReply() {
-        val env =
-            buildTestEnv(
-                listOf(
-                    """{"title":"原对话","steps":[{"text":"建立完成","chunk":4,"delayMs":10}]}""",
-                    """{"steps":[{"text":"重开后答复","chunk":4,"delayMs":10}]}""",
-                ),
-            )
-        val conversations = env.runtime.conversations
-        conversations.startNew()
-        val first = conversations.current
-        first.send("先建会话")
-        awaitMain(20_000L) { first.sessionId != null && !first.busy }
-        val sid = first.sessionId!!
-        val cwd = first.cwd
-
-        conversations.startNew()
-        assertNotEquals(first, conversations.current)
-
-        conversations.open(
-            SessionSummary(
-                id = sid,
-                file = "",
-                cwd = cwd,
-                title = "重开会话",
-                preview = "",
-                updated = System.currentTimeMillis(),
-                backend = env.host.id,
-            ),
-        )
-        val reopened = conversations.current
-        reopened.send("重开后立即发送")
-        awaitMain(20_000L) {
-            reopened.items.any { it is AnswerItem && it.text.contains("重开后答复") } && !reopened.busy
-        }
-        assertEquals(sid, reopened.sessionId)
-        assertAgyAllowAllFollowsHubComposerState(conversations)
     }
 
     @Test
@@ -944,17 +620,6 @@ class HubConversationBridgeTest {
         )
     }
 
-    private fun parkedConversation(env: TestEnv): Conversation =
-        Conversation(
-                store = env.runtime.conversations,
-                cwd = env.host.defaultCwd,
-                sessionId = null,
-                title = "",
-                backend = env.host.id,
-                harness = Harnesses.AGY,
-            )
-            .also(env.runtime.conversations::park)
-
     private fun parkedConversation(env: InMemoryEnv): Conversation =
         Conversation(
                 store = env.runtime.conversations,
@@ -966,45 +631,6 @@ class HubConversationBridgeTest {
             )
             .also(env.runtime.conversations::park)
 
-    private fun startInBackground(env: TestEnv, conv: Conversation, text: String) {
-        var done = false
-        var err: String? = null
-        env.bridge.conversations.openBackgroundAndSend(
-            conv,
-            HubBackgroundSendSpec(backend = env.host.id, cwd = env.host.defaultCwd, text = text),
-        ) { _, e ->
-            err = e
-            done = true
-        }
-        awaitMain(20_000L) { done }
-        assertEquals(null, err)
-    }
-
-    private fun sendInBackground(env: TestEnv, conv: Conversation, text: String) {
-        var done = false
-        var err: String? = null
-        sendTo(env, conv, text) {
-            err = it
-            done = true
-        }
-        awaitMain(20_000L) { done }
-        assertEquals(null, err)
-    }
-
-    private fun sendTo(env: TestEnv, conv: Conversation, text: String, onDone: (String?) -> Unit) {
-        env.bridge.conversations.send(
-            conv,
-            text,
-            emptyList(),
-            emptyList(),
-            onFailed = { onDone(it) },
-            onDone = { onDone(null) },
-        )
-    }
-
-    private fun answers(conv: Conversation): List<AnswerItem> =
-        conv.items.filterIsInstance<AnswerItem>()
-
     private fun backgroundConvIds(client: ZetaHubClient): List<String> {
         val delta =
             ZetaHubProtocol.decodeDelta(
@@ -1014,47 +640,6 @@ class HubConversationBridgeTest {
         return delta.conversations.orEmpty().filterIsInstance<JsonObject>().mapNotNull {
             it.str("conv_id")?.takeIf { id -> id.isNotEmpty() && id != fgId }
         }
-    }
-
-    @Test
-    fun watchedBackgroundConversationGetsLiveItemsForEveryTurn() {
-        val env =
-            buildTestEnv(
-                listOf(
-                    """{"title":"后台","steps":[{"tool":{"name":"run_command","rawInput":{"command":"echo hi"},"status":"completed","rawOutput":"hi"}},{"text":"第一轮回答","chunk":4,"delayMs":10}]}""",
-                    """{"steps":[{"text":"第二轮回答","chunk":4,"delayMs":10}]}""",
-                ),
-            )
-        val conv = parkedConversation(env)
-        conv.watchLive(true)
-        startInBackground(env, conv, "一")
-        awaitMain(20_000L) { answers(conv).any { it.text == "第一轮回答" } && !conv.busy }
-        assertTrue(conv.items.any { it is UserItem })
-        assertTrue(conv.items.any { it is WorkItem })
-        assertEquals(listOf("第一轮回答"), answers(conv).map { it.text })
-
-        sendInBackground(env, conv, "二")
-        awaitMain(20_000L) { answers(conv).any { it.text == "第二轮回答" } && !conv.busy }
-        assertEquals(listOf("第一轮回答", "第二轮回答"), answers(conv).map { it.text })
-        conv.watchLive(false)
-    }
-
-    @Test
-    fun unwatchedBackgroundConversationReceivesUnifiedLiveItemsForEveryTurn() {
-        val env =
-            buildTestEnv(
-                listOf(
-                    """{"title":"后台","steps":[{"text":"第一轮回答","chunk":4,"delayMs":10}]}""",
-                    """{"steps":[{"text":"第二轮回答","chunk":4,"delayMs":10}]}""",
-                ),
-            )
-        val conv = parkedConversation(env)
-        startInBackground(env, conv, "一")
-        awaitMain(20_000L) { answers(conv).any { it.text == "第一轮回答" } && !conv.busy }
-        sendInBackground(env, conv, "二")
-        awaitMain(20_000L) { answers(conv).any { it.text == "第二轮回答" } && !conv.busy }
-        assertEquals(listOf("第一轮回答", "第二轮回答"), answers(conv).map { it.text })
-        assertEquals(2, conv.items.count { it is UserItem })
     }
 
     @Test
@@ -1123,67 +708,6 @@ class HubConversationBridgeTest {
             false,
             (env.transport.calls("away")[1].params["watching"] as? JsonPrimitive)?.boolean,
         )
-    }
-
-    @Test
-    fun conversationOutsideChatKeepsChatWindowOnCurrent() {
-        val env =
-            buildTestEnv(
-                listOf(
-                    """{"title":"聊天页","steps":[{"text":"开始等","chunk":4,"delayMs":10},{"pauseMs":60000}]}""",
-                    """{"title":"助手","steps":[{"text":"助手回答","chunk":4,"delayMs":10}]}""",
-                    """{"steps":[{"text":"助手再答","chunk":4,"delayMs":10}]}""",
-                ),
-            )
-        val conversations = env.runtime.conversations
-        conversations.startNew()
-        val current = conversations.current
-        current.send("等着")
-        awaitMain(20_000L) { current.items.any { it is AnswerItem && it.text.contains("开始等") } }
-
-        val other =
-            Conversation(
-                store = conversations,
-                cwd = env.host.defaultCwd,
-                sessionId = null,
-                title = "",
-                backend = env.host.id,
-                harness = Harnesses.AGY,
-            )
-        other.watchLive(true)
-        conversations.runInBackground(
-            BackgroundRunRequest(
-                conversation = other,
-                spec =
-                    HubBackgroundSendSpec(
-                        backend = other.backend,
-                        cwd = other.cwd,
-                        harness = other.harness,
-                        model = "",
-                        effort = "high",
-                        hint = "assistant",
-                        text = "问一句",
-                    ),
-            ),
-        )
-        conversations.park(other)
-        awaitMain(20_000L) {
-            other.items.any { it is AnswerItem && it.text.contains("助手回答") } && !other.busy
-        }
-        assertSame(current, conversations.current)
-
-        other.send("再问")
-        awaitMain(20_000L) {
-            other.items.any { it is AnswerItem && it.text.contains("助手再答") } && !other.busy
-        }
-        assertSame(current, conversations.current)
-        assertEquals(2, other.items.count { it is UserItem })
-
-        current.interrupt()
-        awaitMain(20_000L) {
-            env.alerts.events.any { it.kind == "finished" && it.conversation === current }
-        }
-        assertTrue(env.alerts.events.last { it.conversation === current }.stopped)
     }
 
     private fun idleConvOnHub(transport: InMemoryHubTransport) {

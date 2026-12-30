@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
@@ -20,8 +19,8 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.Base64
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -64,13 +63,7 @@ class ComposerDraftTurnTest : ComposeUiTest() {
         }
         awaitCore { conversation.sessionId == SESSION }
 
-        val pngBytes =
-            ByteArrayOutputStream()
-                .also {
-                    Bitmap.createBitmap(8, 8, Bitmap.Config.ARGB_8888)
-                        .compress(Bitmap.CompressFormat.PNG, 100, it)
-                }
-                .toByteArray()
+        val pngBytes = Base64.getDecoder().decode(PNG)
         val file = File(app.filesDir, SHOT_NAME).apply { writeBytes(pngBytes) }
         compose.runOnUiThread {
             runtime.conversations.offerIntake(
@@ -143,5 +136,7 @@ class ComposerDraftTurnTest : ComposeUiTest() {
         const val SESSION = "s-pictured"
         const val SHOT_NAME = "shot-1.png"
         const val UPLOADED_PATH = "/home/zeta/.cache/zeta-dev/files/0/shot-1.png"
+        const val PNG =
+            "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC"
     }
 }

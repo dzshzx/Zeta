@@ -55,9 +55,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.robolectric.annotation.GraphicsMode
 
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class Pr09MarkdownDiffUiTest : ComposeUiTest() {
     @After
     fun restoreMathEngine() {

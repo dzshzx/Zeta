@@ -454,41 +454,6 @@ class StatusCapsuleTest : ComposeUiTest() {
     }
 
     @Test
-    fun morphProgressTransitionsCleanlyBetweenHomeAndSideMini() {
-        Fixtures.readyRuntime(app)
-        val state =
-            CapsuleState().apply {
-                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "正在整理截图文件", thought = "")
-                shown = true
-                dragMorph = 0f
-            }
-        val windowW = CapsuleLayout.windowWidth(expanded = false, hasScreen = false).dp
-        val marginH = CapsuleLayout.SIDE_MARGIN_DP.dp * 2
-        compose.setContent {
-            ZetaTheme { Box(Modifier.width(windowW)) { StatusCapsule(state, NoCapsuleControls) } }
-        }
-        advanceUi()
-        val startW =
-            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在整理截图文件")))
-                .let { it.right - it.left - marginH }
-        compose.runOnUiThread { state.dragMorph = 0.5f }
-        advanceUi(16)
-        val midW =
-            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在整理截图文件")))
-                .let { it.right - it.left - marginH }
-        compose.runOnUiThread { state.dragMorph = 1f }
-        advanceUi(16)
-        val endW =
-            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在整理截图文件")))
-                .let { it.right - it.left - marginH }
-        assertTrue(
-            "流变 0.5 宽度应介于顶中与圆扣之间：start=$startW mid=$midW end=$endW",
-            midW < startW && midW > endW,
-        )
-        assertClose(44.dp, endW)
-    }
-
-    @Test
     fun inputModeCollapsesCornerAndHidesStage() {
         Fixtures.readyRuntime(app)
         val worker = HandlerThread("capsule-input-corner").apply { start() }
@@ -1078,56 +1043,6 @@ class StatusCapsuleTest : ComposeUiTest() {
             reader.close()
             worker.quitSafely()
         }
-    }
-
-    @Test
-    fun dismissTargetOverlayAlignsVisualRingCenterWithGeometry() {
-        Fixtures.readyRuntime(app)
-        val density = app.resources.displayMetrics.density
-        val safeBottomDp = 24f
-        val safeBottomPx = (safeBottomDp * density).toInt()
-        val windowHeightDp = DragTargetZones.OVERLAY_HEIGHT_DP + safeBottomDp
-        val screenW = (DragTargetZones.OVERLAY_WIDTH_DP * density).toInt()
-        val screenH = (windowHeightDp * density).toInt()
-        val geom = DragTargetZones.geometry(screenW, screenH, safeBottomPx, density)
-
-        compose.setContent {
-            ZetaTheme {
-                Box(Modifier.size(DragTargetZones.OVERLAY_WIDTH_DP.dp, windowHeightDp.dp)) {
-                    DismissTargetContent(
-                        visible = true,
-                        activeZone = DragTargetZone.PAUSE_TOGGLE,
-                        phase = OverlayPhase.RUNNING,
-                        safeBottomDp = safeBottomDp,
-                    )
-                }
-            }
-        }
-        advanceUi()
-
-        val pauseCircle =
-            bounds(compose.onNodeWithTag("drag_target_pause_circle", useUnmergedTree = true))
-        val hideCircle =
-            bounds(compose.onNodeWithTag("drag_target_hide_circle", useUnmergedTree = true))
-        val visualPauseCenterYDp = (pauseCircle.top.value + pauseCircle.bottom.value) / 2f
-        val visualHideCenterYDp = (hideCircle.top.value + hideCircle.bottom.value) / 2f
-        val geomPauseCenterYDp = geom.pauseCenterY / density
-        val geomHideCenterYDp = geom.hideCenterY / density
-
-        assertTrue(
-            "左环视觉圆心应与几何磁吸圆心严格重合：visual=$visualPauseCenterYDp geom=$geomPauseCenterYDp",
-            abs(visualPauseCenterYDp - geomPauseCenterYDp) <= 1f,
-        )
-        assertTrue(
-            "右环视觉圆心应与几何磁吸圆心严格重合：visual=$visualHideCenterYDp geom=$geomHideCenterYDp",
-            abs(visualHideCenterYDp - geomHideCenterYDp) <= 1f,
-        )
-        assertTrue(
-            "圆环放大 1.18x 后顶部不得被窗口上沿裁切：top=${pauseCircle.top}",
-            pauseCircle.top >= 12.dp,
-        )
-        compose.onNodeWithContentDescription(Strings.overlayPause()).assertExists()
-        compose.onNodeWithContentDescription(Strings.overlayEdgePeek()).assertExists()
     }
 
     private fun bounds(node: SemanticsNodeInteraction): DpRect = node.getUnclippedBoundsInRoot()

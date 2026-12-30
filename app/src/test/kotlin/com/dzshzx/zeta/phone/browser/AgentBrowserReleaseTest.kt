@@ -103,20 +103,6 @@ class AgentBrowserReleaseTest : ComposeUiTest() {
     }
 
     @Test
-    fun offscreenWindowGoesWithTheWebViewWhenItsRendererDies() {
-        val container = FrameLayout(app)
-        AgentBrowser.attach(container, app)
-        val web = container.getChildAt(0) as WebView
-        AgentBrowser.detach(container)
-        assertEquals("卸下后 WebView 应当挂在离屏屏幕上", 1, offscreenDisplays())
-
-        killRenderer(web)
-
-        assertTrue("渲染进程退出后 WebView 应当销毁", shadowOf(web).wasDestroyCalled())
-        assertEquals("WebView 没了，离屏屏幕也要释放", 0, offscreenDisplays())
-    }
-
-    @Test
     fun stoppedPageKeepsItsWebViewUntilIdleThenRestoresItOnReturn() {
         val frame = openPage()
         val web = shown

@@ -1,12 +1,11 @@
 package com.dzshzx.zeta.core.hub
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.phone.MemorySharedPreferences
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -24,15 +23,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class HubControlSyncTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
-
     private lateinit var transport: InMemoryHubTransport
     private lateinit var deviceSettings: DeviceSettingsStore
     private lateinit var bridge: HubBridge
@@ -54,7 +46,11 @@ class HubControlSyncTest {
                     InMemoryHubTransport.OK_REPLY
                 }
             }
-        deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { bridge })
+        deviceSettings =
+            DeviceSettingsStore(
+                Settings(MemorySharedPreferences(), Any()),
+                bridgeProvider = { bridge },
+            )
         val sessions = SessionList(deviceSettings)
         bridge =
             HubBridge(deviceSettings = deviceSettings, sessionList = sessions) {

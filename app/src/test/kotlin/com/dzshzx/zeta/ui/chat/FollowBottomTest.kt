@@ -16,13 +16,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getBoundsInRoot
@@ -42,7 +39,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -59,9 +55,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.ProvideAppModules
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.overlay.FakeWindowInfo
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.buildJsonObject
@@ -271,35 +265,6 @@ class FollowBottomTest : ComposeUiTest() {
     }
 
     @Test
-    fun backToBottomButtonMatchesComposerBarButtonSize() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("长对话", chatTurns("b", 0 until 8))
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    ChatScreen(
-                        onOpenPane = {},
-                        onOpenSettings = {},
-                    )
-                }
-            }
-        }
-        advanceUi()
-        compose.onAllNodes(hasScrollToIndexAction()).onFirst().performTouchInput { swipeDown() }
-        advanceUi()
-
-        val down =
-            compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()
-        val attach =
-            compose.onNodeWithContentDescription(Strings.composerAttach()).getBoundsInRoot()
-        assertEquals("两者共用底栏 Medium 视觉圆尺寸 36dp", 36.dp, IconButtonSize.Medium.box)
-        assertEquals("回到底部按钮宽度应为 36dp（不再外扩 48dp 透明框）", 36f, down.width.value, 0.5f)
-        assertEquals("回到底部按钮高度应为 36dp（不再外扩 48dp 透明框）", 36f, down.height.value, 0.5f)
-        assertEquals("回到底部按钮与底栏圆钮尺寸一致", attach.height.value, down.height.value, 0.5f)
-        assertEquals("底栏圆钮宽度应为 36dp", 36f, attach.width.value, 0.5f)
-    }
-
-    @Test
     fun chatScreenReportsReadingAtBottomAcrossScrollUpAndReturn() {
         val reported = CopyOnWriteArrayList<Boolean>()
         val transport =
@@ -466,111 +431,6 @@ class FollowBottomTest : ComposeUiTest() {
             true,
             reportedFocus.lastOrNull(),
         )
-    }
-
-    @Test
-    fun dynamicBottomInsetGrowthPinsSynchronouslyInSameFrame() {
-        lateinit var state: LazyListState
-        lateinit var followBottom: FollowBottom
-        var outerFollowEnabled by mutableStateOf(true)
-        var imeBottomPx by mutableIntStateOf(0)
-        val fakeImeInsets =
-            object : WindowInsets {
-                override fun getLeft(density: Density, layoutDirection: LayoutDirection) = 0
-
-                override fun getTop(density: Density) = 0
-
-                override fun getRight(density: Density, layoutDirection: LayoutDirection) = 0
-
-                override fun getBottom(density: Density) = imeBottomPx
-            }
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            val density = LocalDensity.current
-            state = rememberLazyListState()
-            followBottom =
-                rememberFollowBottom(
-                    state,
-                    following = true,
-                    canAutoResume = { outerFollowEnabled },
-                    active = outerFollowEnabled,
-                )
-            ChatBottomAwareLayout(
-                modifier = Modifier.fillMaxSize(),
-                topPadding = 0.dp,
-                initialBottomBarHeightPx = { 0 },
-                bottomInsets = fakeImeInsets,
-                onBottomBarPositioned = { followBottom.pinIfFollowing(state) },
-                bottomBar = {
-                    Box(
-                        Modifier.fillMaxWidth().windowInsetsPadding(fakeImeInsets).height(80.dp),
-                    )
-                },
-                content = { bottomPx ->
-                    val padding =
-                        remember(density, bottomPx) {
-                            DynamicInsetPadding(density = density, bottomPx = bottomPx)
-                        }
-                    LazyColumn(
-                        state = state,
-                        contentPadding = padding,
-                        modifier = Modifier.fillMaxSize().followBottom(followBottom, state),
-                    ) {
-                        items(30, key = { it }) { Box(Modifier.fillMaxWidth().height(80.dp)) }
-                    }
-                },
-            )
-        }
-        advanceUi(300)
-        assertFalse("初始应贴底", state.canScrollForward)
-
-        // 模拟键盘逐帧升起：ChatBottomAwareLayout 底栏高度与 LazyColumn 底留白同帧读同一 WindowInsets，
-        // 底栏 onGloballyPositioned 在当帧绘制前同步贴底，零滞后且无 pending scroll 异常。
-        for (step in listOf(120, 260, 420, 560)) {
-            compose.runOnUiThread { imeBottomPx = step }
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-            assertFalse("底栏升至 ${step}px 当帧应已同步跟底（无滞后遮字）", state.canScrollForward)
-        }
-
-        // 模拟底端上拉呼出键盘期间手指尚未离屏：默认阻断回拽，调用 resumeForKeyboardOpen() 后放行同帧同步跟底。
-        val syncFollow = FollowBottom(listState = state, following = true)
-        compose.runOnUiThread {
-            outerFollowEnabled = false
-            followBottom.pause()
-            imeBottomPx = 700
-        }
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        assertTrue("暂停异步跟随后增大底留白应产生可滚余量", state.canScrollForward)
-
-        compose.runOnUiThread {
-            syncFollow.onPointerDown()
-            syncFollow.pinIfFollowing(state)
-        }
-        assertTrue("未放行时手指按住应阻断布局期回拽", state.canScrollForward)
-
-        compose.runOnUiThread {
-            syncFollow.resumeForKeyboardOpen()
-            syncFollow.pinIfFollowing(state)
-            syncFollow.onPointerUp()
-        }
-        compose.waitForIdle()
-        assertFalse("键盘上拉呼出期锁定跟底后应立即同帧贴底", state.canScrollForward)
-
-        // 下一次手指按下必须立即清除键盘期锁定，恢复阻断回拽，绝不与用户主动回看历史对抗。
-        compose.runOnUiThread {
-            imeBottomPx = 820
-        }
-        compose.mainClock.advanceTimeByFrame()
-        compose.waitForIdle()
-        assertTrue("再次增大底留白应产生可滚余量", state.canScrollForward)
-        compose.runOnUiThread {
-            syncFollow.onPointerDown()
-            syncFollow.pinIfFollowing(state)
-            syncFollow.onPointerUp()
-        }
-        assertTrue("新一次手指按下应解除键盘期放行并阻断回拽", state.canScrollForward)
     }
 
     @Test

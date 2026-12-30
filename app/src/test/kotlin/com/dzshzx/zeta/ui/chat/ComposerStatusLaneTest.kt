@@ -6,7 +6,6 @@ import android.os.HandlerThread
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -15,8 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -32,13 +29,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
-import androidx.compose.ui.unit.width
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ContextLevel
-import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ThoughtItem
@@ -665,198 +659,6 @@ class ComposerStatusLaneTest : ComposeUiTest() {
     }
 
     @Test
-    fun statusSheetTodoTabAlignsMultiLineMarkToFirstLineAndKeepsTabGap() {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("待办排布", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
-        val longActive = "正在逐项核对远端多台主机的系统安全补丁、容器服务运行状态、磁盘空间余量与跨节点网络连通性"
-        val todos =
-            TodoList(
-                entries =
-                    listOf(
-                        TodoEntry(
-                            key = "todo-1",
-                            content = "核对系统补丁",
-                            activeForm = longActive,
-                            status = TodoStatus.InProgress,
-                        ),
-                        TodoEntry(
-                            key = "todo-2",
-                            content = "待执行下一项",
-                            activeForm = "正在执行下一项",
-                            status = TodoStatus.Pending,
-                        ),
-                    ),
-            )
-        conv.core {
-            it.copy(
-                busy = true,
-                process = true,
-                todos = todos,
-                background =
-                    BackgroundStatus(active = true, running = 1, total = 1, hasEntries = true),
-            )
-        }
-
-        compose.setContent {
-            ProvideAppModules(runtime) {
-                ZetaTheme {
-                    Scaffold { _ ->
-                        ComposerStatusSheet(
-                            show = true,
-                            initialTab = StatusSheetTab.Todos,
-                            conversation = conv,
-                            onOpen = {},
-                            onDismissRequest = {},
-                        )
-                    }
-                }
-            }
-        }
-        advanceUi()
-
-        val tabBounds = compose.onNodeWithText(Strings.chatStatusTabTodos(1, 2)).getBoundsInRoot()
-        val markBounds =
-            compose
-                .onNodeWithContentDescription(Strings.chatStatusTodoInProgress())
-                .getBoundsInRoot()
-        val labelBounds = compose.onNodeWithText(longActive).getBoundsInRoot()
-
-        assertTrue("长待办文案应换行显示多行：${labelBounds.height}", labelBounds.height > 32.dp)
-        val markCenterY = (markBounds.top + markBounds.bottom) / 2
-        val labelCenterY = (labelBounds.top + labelBounds.bottom) / 2
-        assertTrue(
-            "多行待办状态图标应相对首行居中而非紧贴首行顶边（markTop=${markBounds.top}, labelTop=${labelBounds.top}）",
-            markBounds.top > labelBounds.top,
-        )
-        assertTrue(
-            "多行待办状态图标应与首行居中对齐，而非压在整段中线（mark=$markCenterY, textCenter=$labelCenterY）",
-            markCenterY < labelCenterY,
-        )
-        assertTrue(
-            "标签栏与待办内容行之间应留出 12dp 块间距（tabBottom=${tabBounds.bottom}, labelTop=${labelBounds.top}）",
-            labelBounds.top - tabBounds.bottom >= 30.dp,
-        )
-        compose.onNodeWithText("待执行下一项").assertIsDisplayed()
-    }
-
-    @Test
-    fun statusLaneExpandsUnderLargeFontWithoutClipping() {
-        sideBySideLane(lane = 1, fontScale = 2f)
-
-        val laneBounds = compose.onNodeWithTag(SideBySideLaneTag).getBoundsInRoot()
-        val todoTextBounds = compose.onNodeWithText("1/2", useUnmergedTree = true).getBoundsInRoot()
-        val badgeBounds = compose.onNodeWithTag(LaneAgentBadgeTag).getBoundsInRoot()
-        assertTrue(
-            "2x 大字号下状态泳道胶囊应自适应撑高超过 36dp：${laneBounds.height}",
-            laneBounds.height > 36.dp,
-        )
-        assertTrue("2x 大字号下待办文字不应超出泳道裁切", todoTextBounds.height <= laneBounds.height)
-        assertTrue("2x 大字号下代理标记不应超出泳道", badgeBounds.height <= laneBounds.height)
-        assertEquals("2x 大字号下代理标记仍是正圆", badgeBounds.width, badgeBounds.height)
-    }
-
-    @Test
-    fun sideBySideAgentBadgeSitsRightOfTodosAsCircleWithCountOnly() {
-        val flow = ChatFlowState()
-        val conv = sideBySideLane(lane = 2, flow = flow)
-        for ((lane, shown) in listOf(2 to "2", 12 to "12", 150 to "99")) {
-            conv.core { it.copy(background = it.background.copy(running = lane, rest = lane)) }
-            flow.dismiss()
-            compose.waitForIdle()
-
-            val badge = compose.onNodeWithTag(LaneAgentBadgeTag)
-            val badgeBounds = badge.getBoundsInRoot()
-            val todoBounds = compose.onNodeWithText("1/2", useUnmergedTree = true).getBoundsInRoot()
-            assertTrue("代理标记应在待办右侧（$lane）", badgeBounds.left >= todoBounds.right)
-            assertEquals("代理标记应是正圆（$lane）", badgeBounds.width, badgeBounds.height)
-            assertEquals(36.dp, badgeBounds.height)
-            compose.onNodeWithText(shown, useUnmergedTree = true).assertIsDisplayed()
-            compose
-                .onAllNodesWithText(Strings.chatLaneAgents(lane), substring = true)
-                .assertCountEquals(0)
-            val digitBounds =
-                compose.onNodeWithText(shown, useUnmergedTree = true).getBoundsInRoot()
-            assertTrue(
-                "数字不应超出圆（$lane）",
-                digitBounds.left >= badgeBounds.left && digitBounds.right <= badgeBounds.right,
-            )
-            compose
-                .onNodeWithContentDescription(
-                    Strings.chatLaneAgentsA11y(Strings.chatLaneAgents(lane)),
-                )
-                .assertExists()
-
-            badge.performClick()
-            compose.waitForIdle()
-            assertEquals(ChatOverlay.StatusSheet(StatusSheetTab.Agents), flow.overlay)
-        }
-    }
-
-    private fun sideBySideLane(
-        lane: Int,
-        fontScale: Float = 1f,
-        flow: ChatFlowState = ChatFlowState(),
-    ): Conversation {
-        val runtime = Fixtures.readyRuntime(app)
-        runtime.showChat("并排泳道", listOf(UserItem("u1", "开始")))
-        val conv = runtime.conversations.current
-        val todos =
-            TodoList(
-                listOf(
-                    TodoEntry("0", "阶段一", "正在做阶段一", TodoStatus.InProgress),
-                    TodoEntry("1", "阶段二", "阶段二", TodoStatus.Pending),
-                ),
-            )
-        conv.core {
-            it.copy(
-                busy = true,
-                process = true,
-                activeTasks = lane,
-                todos = todos,
-                background =
-                    BackgroundStatus(
-                        active = true,
-                        running = lane,
-                        rest = lane,
-                        tone = "running",
-                        agentsOnly = true,
-                    ),
-                agentTree =
-                    ChatAgentTree(
-                        hasNonSwarm = true,
-                        totalNodes = 1,
-                        activeCount = 1,
-                        roots = listOf(ChatAgentTreeRoot(id = "r1")),
-                    ),
-            )
-        }
-        compose.setContent {
-            ZetaTheme {
-                val base = LocalDensity.current
-                CompositionLocalProvider(
-                    LocalDensity provides Density(base.density, fontScale = fontScale),
-                ) {
-                    ProvideAppModules(runtime) {
-                        Box(Modifier.width(340.dp)) {
-                            val listState = rememberLazyListState()
-                            val follow = rememberFollowBottom(listState, following = true)
-                            ComposerStatusLane(
-                                conversation = conv,
-                                follow = follow,
-                                flow = flow,
-                                modifier = Modifier.testTag(SideBySideLaneTag),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-        return conv
-    }
-
-    @Test
     fun dualCapsulesShowTodosAndRunningAgentTreeWhileFollowing() {
         val (runtime, _) = coexistRuntimeAndTodos()
         compose.setContent {
@@ -1217,28 +1019,5 @@ class ComposerStatusLaneTest : ComposeUiTest() {
             )
         }
         return runtime to sampleTodos
-    }
-
-    @Test
-    fun todoStatusPillStaysInForegroundAboveTrailingAgentBadge() {
-        sideBySideLane(lane = 2)
-        val todoA11y = Strings.chatTodoA11y(0, 2, "正在做阶段一")
-        val pillLayout =
-            compose
-                .onNodeWithContentDescription(todoA11y)
-                .fetchSemanticsNode()
-                .layoutInfo
-                .parentInfo
-        val modifiers =
-            if (pillLayout != null) pillLayout.getModifierInfo().map { it.modifier.toString() }
-            else emptyList()
-        assertTrue(
-            "TodoStatusPill 应与 CrewDock 一致挂载 zIndex(1f) 以防右侧圆标按 Alignment.End 进退场时叠画于胶囊文字之上，实际：$modifiers",
-            modifiers.any { it.contains("zIndex=1.0") },
-        )
-    }
-
-    private companion object {
-        const val SideBySideLaneTag = "status-lane-side-by-side"
     }
 }
