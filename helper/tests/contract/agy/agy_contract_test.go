@@ -375,11 +375,7 @@ func TestLiveAgyMCPMode(t *testing.T) {
 		}
 	})
 
-	// 2. 真实 agy CLI 可选验证（仅在全量模式且本机已装 agy 时运行）。
-	if testing.Short() {
-		return
-	}
-	if _, ok := harness.LookPath("agy"); !ok && os.Getenv(harness.RequireLiveCLIEnv) != "1" {
+	if !harness.LiveCLIEnabled() {
 		return
 	}
 	t.Run("live", func(t *testing.T) {

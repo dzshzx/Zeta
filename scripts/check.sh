@@ -258,7 +258,7 @@ if [[ -z $skip_go_static ]]; then
   main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./tools/todogate/... ./tools/uidlint/... ./client/... ./hub/... ./windows/...)
 fi
 
-go_test_flags=(-short)
+go_test_flags=()
 go_test_timeout=5m
 if [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   go_test_flags=(-count=1)
@@ -405,8 +405,8 @@ check_desktop_no_cli_protocol() {
 }
 
 # 重任务先入队以尽快占满并发槽，其余依赖资产与生成文件的检查合并到同一批并行完成。
-par_start run_go_test_tmpdir "$go_root/bin/go" test -race "${go_test_flags[@]}" -timeout="$go_test_timeout" -vet=off ./helper/... ./client/... ./hub/...
-par_start run_go_test_tmpdir "$go_root/bin/go" test -race "${go_test_flags[@]}" -timeout="$go_test_timeout" -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./helper/... ./client/... ./hub/...
+par_start run_go_test_tmpdir "$go_root/bin/go" test -race ${go_test_flags[@]+"${go_test_flags[@]}"} -timeout="$go_test_timeout" -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start scripts/harness-count.sh --check
 if [[ -z $skip_go_static ]]; then
   par_start env GOPROXY="$staticcheck_goproxy" "$go_root/bin/go" run "$STATICCHECK" "${main_pkgs[@]}"

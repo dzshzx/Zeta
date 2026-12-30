@@ -61,8 +61,13 @@ func OnPath(command string) bool {
 	return ok
 }
 
-// RequireLiveCLIEnv 设为 1 时强制运行依赖真实上游 CLI 的测试；缺命令时即使在 CI 下也不跳过。
+// RequireLiveCLIEnv 设为 1 时启用依赖真实上游 CLI 的测试；缺命令时即使在 CI 下也不跳过。
 const RequireLiveCLIEnv = "ZETA_REQUIRE_LIVE_CLI"
+
+// LiveCLIEnabled 仅在显式设置 ZETA_REQUIRE_LIVE_CLI=1 时返回 true，作为真实上游 CLI 测试的唯一开关。
+func LiveCLIEnabled() bool {
+	return os.Getenv(RequireLiveCLIEnv) == "1"
+}
 
 // Require 缺依赖时本机失败；在 CI 环境下且未设 ZETA_REQUIRE_LIVE_CLI=1 时跳过并打印一行。
 func Require(t *testing.T, what string, present bool) {
@@ -70,25 +75,22 @@ func Require(t *testing.T, what string, present bool) {
 	if present {
 		return
 	}
-	if skipLiveCLIInCI() {
+	if skipMissingDepInCI() {
 		t.Skipf("CI 上缺 %s", what)
 	}
 	t.Fatalf("缺 %s：本机测试要它，装上再跑（只在 CI 里跳过）", what)
 }
 
-func skipLiveCLIInCI() bool {
-	return os.Getenv("CI") != "" && os.Getenv(RequireLiveCLIEnv) != "1"
+func skipMissingDepInCI() bool {
+	return os.Getenv("CI") != "" && !LiveCLIEnabled()
 }
 
-// RequireLiveCLI 按 PATH 与 ~/.local/bin 查找真实上游 CLI，并读一次版本环境变量以在升级后失效 Go 测试缓存；
-// 在 CI 环境下且未设 ZETA_REQUIRE_LIVE_CLI=1 时跳过，否则缺少命令即失败。
+// RequireLiveCLI 仅在 ZETA_REQUIRE_LIVE_CLI=1 时按 PATH 与 ~/.local/bin 查找真实上游 CLI，
+// 并读一次版本环境变量以在升级后失效 Go 测试缓存；未开启时一律跳过，开启后缺少命令即失败。
 func RequireLiveCLI(t *testing.T, name, versionEnv string) string {
 	t.Helper()
-	if testing.Short() {
-		t.Skipf("live %s CLI tests run only in full gate", name)
-	}
-	if skipLiveCLIInCI() {
-		t.Skipf("CI 上跳过真实 %s CLI 测试（由 cli-contracts 设 %s=1 执行）", name, RequireLiveCLIEnv)
+	if !LiveCLIEnabled() {
+		t.Skipf("跳过真实 %s CLI 测试（仅在 %s=1 时运行）", name, RequireLiveCLIEnv)
 	}
 	if versionEnv != "" {
 		_ = os.Getenv(versionEnv)
