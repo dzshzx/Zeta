@@ -9,7 +9,7 @@ This skill checks Zeta's cross-device conversation read-state protocol with exha
 
 ## Coverage Record
 
-- **Sync commit:** `13c6714a58ea49a1c6d83070851eb124d3edc2c3`
+- **Sync commit:** `d056b11efd4ffbbc19f868c6a5a27fdf49fe0c3e`
 - **Model files:**
   - `formal/readstate/ReadStateSync.tla` (state machine + safety/liveness properties)
   - `formal/readstate/ReadStateSync.cfg` (full strict spec with all properties enabled)
@@ -28,9 +28,9 @@ This skill checks Zeta's cross-device conversation read-state protocol with exha
 | --- | --- |
 | `helper/internal/readstate/store.go` | `Store.RecordTurnFinish`, `Store.markRead`, `Store.Request` (`readstate.watch`, `readstate.mark_read`), `Store.mutate`, `Store.broadcast`, `MergeEntry`, `sendMu` serialization |
 | `helper/conv/events.go` | `Conversation.turnFinished` (non-stopped vs `outcomeStopped` isolation) |
-| `helper/conv/conv.go` | `Conversation.pushClientDelta` (`conv.state` sent before `conv.items`) |
-| `helper/conv/sync.go` | `Conversation.applySyncStateFields` (`conv.state` sent before `conv.items`) |
-| `hub/readstate.go` | `readStateReceived` (`Full` snapshot & delta merge), `mergeReadStateEntry`, `maybeAutoMarkRead`, `MarkSeen`, `markReadUpTo`, `sendPendingRead`, `finishMarkRead`, `flushPendingReads`, `SetWindowFocused`, `SetReadingAtBottom` |
+| `helper/conv/conv.go` | `Conversation.pushClientDelta`, `Conversation.initClientSnapshot` (positive `turn_end` deferred until after `conv.items`) |
+| `helper/conv/sync.go` | `Conversation.applySyncStateFields` (positive `turn_end` deferred until after `conv.items`) |
+| `hub/readstate.go` | `readStateReceived` (monotonic merge on `Full` for surviving entries & delta merge), `mergeReadStateEntry`, `maybeAutoMarkRead`, `MarkSeen`, `markReadUpTo`, `sendPendingRead`, `finishMarkRead`, `scheduleReadRetry`, `clearReadRetry`, `stopAllReadRetryTimers`, `flushPendingReads`, `SetWindowFocused`, `SetReadingAtBottom` |
 | `hub/chat/conv.go` | `Conversation.applyState`, `Conversation.applyItems`, `Conversation.markOpened`, `Conversation.disconnected`, `Conversation.ReadyForRead`, `Conversation.ObservedTurnEnd` |
 | `hub/chat.go` | `chatConn.runConnected` (`flushPendingReads` + `maybeAutoMarkRead`) |
 | `hub/hostname.go` | `Hub.greeted` (`flushPendingReads` on `WatchSessions` reconnect) |
@@ -40,7 +40,7 @@ This skill checks Zeta's cross-device conversation read-state protocol with exha
 Run from the Zeta repository root:
 
 ```bash
-git diff --name-only 13c6714a58ea49a1c6d83070851eb124d3edc2c3..HEAD -- \
+git diff --name-only d056b11efd4ffbbc19f868c6a5a27fdf49fe0c3e..HEAD -- \
   helper/internal/readstate/store.go \
   helper/conv/events.go \
   helper/conv/conv.go \
@@ -73,7 +73,7 @@ Useful modes:
 Read every TLC result with the `/statechart` skill instead of hand-parsing raw TLC dumps. Pass `formal/readstate/ReadStateSync.view.mjs` as the view module so states and counterexample paths appear in plain words without TLA+ variable names.
 
 - When a check fails, `/statechart` prints the shortest counterexample path in plain language.
-- When visualizing normal transitions as a complete Mermaid graph, use `formal/readstate/ReadStateSync_Chart.cfg` (65 TLC states, 8 chart states, 14 arrows) so the run stays within `/statechart`'s full-graph budget.
+- When visualizing normal transitions as a complete Mermaid graph, use `formal/readstate/ReadStateSync_Chart.cfg` (50 TLC states, 7 chart states, 9 arrows) so the run stays within `/statechart`'s full-graph budget.
 
 ## Verified Properties (Plain Language)
 
@@ -87,15 +87,17 @@ Read every TLC result with the `/statechart` skill instead of hand-parsing raw T
 | `PendingReadEventuallyDrains` | Any locally recorded `pendingRead` eventually reaches the host and clears once channels recover. | A read action on one device cannot stay trapped locally while other devices remain permanently unread. |
 | `ClientsEventuallyMatchHost` | Any client behind the host on `TurnEnd` or `SeenAt` eventually converges to the host's state once links recover. | Offline devices always catch up after reconnecting. |
 
-## Known Open Findings at Sync Commit `13c6714a5`
+## Verification Baseline at Sync Commit `d056b11ef`
 
-At `13c6714a58ea49a1c6d83070851eb124d3edc2c3`, `--core` passes completely (57,680 distinct states across both core configs), while `--strict` (and default `check.sh`) exits `1` on three real-code bugs confirmed by live Go replay tests:
+At `d056b11efd4ffbbc19f868c6a5a27fdf49fe0c3e`, `bash formal/readstate/check.sh` exits `0` with all five suites passing (all safety invariants and liveness properties hold, including `NoReadBeforeItemsDelivered`, `MonotonicWatermarks`, and transient RPC retry convergence):
 
-1. **`NoReadBeforeItemsDelivered` (`strict-items-before-read`):** `helper/conv/conv.go:pushClientDelta` sends `conv.state` (carrying the new `turn_end`) before `conv.items`. On an already-open conversation where `itemsSynced` is still `true`, `hub/chat/conv.go:applyState` advances `observedTurnEnd` and fires `OnState`, causing `hub/readstate.go:maybeAutoMarkRead` to send `readstate.mark_read` before Turn N's `conv.items` arrives.
-2. **`MonotonicWatermarks` (`strict-monotonic-full`):** `hub/readstate.go:readStateReceived` replaces `h.readState[backend]` wholesale on `u.Full` instead of preserving `max(prev.SeenAt, e.SeenAt)` for surviving entries. When `WatchSessions` reconnects and queues an older `Full` snapshot (`SeenAt=0`) while a parallel `chatConn` `readstate.mark_read` RPC finishes first (`SeenAt=1`, clearing `pendingRead`), applying the `Full` snapshot rolls `SeenAt` back to `0` and flashes the conversation back to unread until the trailing delta arrives.
-3. **`PendingReadEventuallyDrains` (`strict-transient-rpc`):** `hub/readstate.go:finishMarkRead` only retries on `err != nil` when `readNeedsResend[key]` is set. If `MarkSessionRead` fails transiently (timeout or host filelock error) on a steady-state connected `chatConn` with no disconnect, `readInFlight` clears while `pendingRead` remains stuck; local UI stays optimistically read (blocking future `maybeAutoMarkRead` and `MarkSeen`) while the host and other devices stay unread indefinitely.
+- `core-multi-device`: 44,320 distinct states, PASS
+- `core-multi-turn-rollback`: 6,920 distinct states, PASS
+- `strict-items-before-read`: 575 distinct states, PASS
+- `strict-monotonic-full`: 575 distinct states, PASS
+- `strict-transient-rpc`: 5,344 distinct states, PASS
 
-Do not weaken any property or model transition to hide these findings. When product code fixes one or more of them, update the corresponding TLA+ transition to match the fixed code and confirm the previously failing strict check now passes.
+Any non-zero exit from `bash formal/readstate/check.sh` is a new regression or modeling drift and must be investigated before landing. Never weaken an invariant or transition to force a pass.
 
 ## Step 4: Tell a Real Bug from a Modeling Error
 
@@ -120,10 +122,10 @@ When you intentionally change covered Go code:
 ## Scope, Bounds, and What Is Not Covered
 
 - **Checked bounds:**
-  - `core-multi-device`: 2 clients (`c1`, `c2`), 1 finished turn, up to 1 disconnect/reconnect (`watch` or `chat`), 0 transient RPC errors (47,577 distinct states).
-  - `core-multi-turn-rollback`: 1 client (`c1`), 2 finished turns with NTP clock rollback (`now: 2 -> 1`), up to 1 disconnect/reconnect, 0 transient RPC errors (10,103 distinct states).
-  - `strict-*`: targeted bounds (`1–2` clients, `1` turn, `0–1` disconnects, `0–1` transient RPC errors) sufficient to expose every known protocol race.
-- **Fairness assumptions:** Weak fairness on host mark-read handling, watch message delivery, RPC completion, and channel reconnect (`WatchSessions` and `chatConn` eventually come back online).
+  - `core-multi-device`: 2 clients (`c1`, `c2`), 1 finished turn, up to 1 disconnect/reconnect (`watch` or `chat`), 0 transient RPC errors (44,320 distinct states).
+  - `core-multi-turn-rollback`: 1 client (`c1`), 2 finished turns with NTP clock rollback (`now: 2 -> 1`), up to 1 disconnect/reconnect, 0 transient RPC errors (6,920 distinct states).
+  - `strict-*`: targeted bounds (`1–2` clients, `1` turn, `0–1` disconnects, `0–1` transient RPC errors) guarding `NoReadBeforeItemsDelivered`, `MonotonicWatermarks`, and `PendingReadEventuallyDrains` under transient RPC errors.
+- **Fairness assumptions:** Weak fairness on host mark-read handling, watch message delivery, RPC completion, backoff retry timers, and channel reconnect (`WatchSessions` and `chatConn` eventually come back online).
 - **Not covered by this TLA+ model:**
   - Android (`app/`) and Windows (`windows/`) UI occlusion, window focus, and scroll-to-bottom detection (verified separately by Kotlin/Go UI tests and `/verify-zeta`).
   - Disk persistence, atomic file rename, JSON corruption recovery, and cross-process OS `filelock` semantics in `helper/internal/readstate/store.go`.

@@ -4,7 +4,7 @@
 (* synchronization protocol for one conversation across host zeta-helper   *)
 (* and multiple clients (Android + Windows).                               *)
 (*                                                                         *)
-(* Covered code (sync commit 13c6714a58ea49a1c6d83070851eb124d3edc2c3):    *)
+(* Covered code (sync commit d056b11efd4ffbbc19f868c6a5a27fdf49fe0c3e):    *)
 (*   - helper/internal/readstate/store.go                                  *)
 (*       Store.RecordTurnFinish, Store.markRead, Store.MarkArchived,       *)
 (*       Store.Request ("readstate.watch" / "readstate.mark_read"),        *)
