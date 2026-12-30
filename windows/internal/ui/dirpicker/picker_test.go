@@ -3,6 +3,7 @@ package dirpicker
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"testing"
 
@@ -391,4 +392,70 @@ func TestCompactPickerCanRetryTimeout(t *testing.T) {
 	f.tt.ClickAt(retry.Center())
 	f.tt.Frame()
 	uitest.See(t, f.tt, "Zeta")
+}
+
+func TestDirPickerHiddenToggleAtTopKeepsHiddenEntriesInView(t *testing.T) {
+	f := newPickerFixture(t)
+	entries := make([]coreapi.DirEntry, 0, 32)
+	entries = append(entries,
+		coreapi.DirEntry{Name: ".alpha", Dir: true},
+		coreapi.DirEntry{Name: ".git", Dir: true},
+	)
+	for i := range 30 {
+		entries = append(entries, coreapi.DirEntry{Name: fmt.Sprintf("dir-%02d", i), Dir: true})
+	}
+	stubDirListings(f.devices, map[string]coreapi.Listing{
+		"/home/box/work": {Path: "/home/box/work", Entries: entries},
+	}, nil)
+
+	f.open(hubpicker.ModeNewChat, "/home/box/work")
+	uitest.NotSee(t, f.tt, ".alpha", ".git")
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "dir-29"); ok {
+		t.Fatal("目录列表未形成可滚动溢出：打开时 dir-29 已在树中")
+	}
+	dlg, ok := f.tt.AccessByRole(ui.RoleDialog, "")
+	if !ok || dlg.Bounds.Empty() {
+		t.Fatalf("未找到目录选择器对话框：%v", f.tt.Texts())
+	}
+	first, ok := f.tt.AccessByRole(ui.RoleButton, "dir-00")
+	if !ok || first.Bounds.Empty() {
+		t.Fatalf("未找到首行 dir-00：%v", f.tt.Texts())
+	}
+	viewport := ui.Rect{
+		X: dlg.Bounds.X + widget.DialogPadding,
+		Y: first.Bounds.Y - 6,
+		W: dlg.Bounds.W - 2*widget.DialogPadding,
+		H: listBoxHeight,
+	}
+	for _, a := range f.tt.AccessAll() {
+		if (a.Role == ui.RoleList || a.Role == ui.RoleScroll) && !a.Bounds.Empty() && a.Bounds.Contains(first.Bounds.Center()) {
+			viewport = a.Bounds
+			break
+		}
+	}
+	if first.UnclippedBounds.Intersect(viewport) != first.UnclippedBounds {
+		t.Fatalf("切换前 dir-00(%v) 不在目录列表视口 %v 内", first.UnclippedBounds, viewport)
+	}
+
+	uitest.Press(t, f.tt, "显示隐藏文件夹")
+
+	inView := func(name string) ui.Rect {
+		t.Helper()
+		a, ok := f.tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Errorf("显示隐藏文件夹后未找到目录行 %q（视口 %v）", name, viewport)
+			return ui.Rect{}
+		}
+		if a.Bounds.Empty() || a.UnclippedBounds.Empty() || a.UnclippedBounds.Intersect(viewport) != a.UnclippedBounds {
+			t.Errorf("目录行 %q 未完整落在目录列表视口 %v 内（Bounds=%v, UnclippedBounds=%v）", name, viewport, a.Bounds, a.UnclippedBounds)
+			return a.UnclippedBounds
+		}
+		return a.UnclippedBounds
+	}
+	alpha := inView(".alpha")
+	git := inView(".git")
+	dir00 := inView("dir-00")
+	if !alpha.Empty() && !git.Empty() && !dir00.Empty() && !(alpha.Y < git.Y && git.Y < dir00.Y) {
+		t.Errorf("目录行纵坐标顺序错误：.alpha=%v .git=%v dir-00=%v", alpha, git, dir00)
+	}
 }

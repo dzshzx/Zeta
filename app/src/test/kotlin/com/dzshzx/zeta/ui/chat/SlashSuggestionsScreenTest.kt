@@ -1,6 +1,10 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -26,6 +30,7 @@ import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.ProvideAppModules
+import com.dzshzx.zeta.ui.components.toStableList
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -366,5 +371,56 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
         }
         compose.waitForIdle()
         field.assertTextEquals("/config")
+    }
+
+    @Test
+    fun slashSuggestionsBackspaceExpansionKeepsNewTopCommandDisplayed() {
+        val tail = (1..19).map { SlashCommand("z%02d".format(it), "命令 $it", "") }
+        val narrowed = listOf(SlashCommand("recompact", "重新压缩", "")) + tail
+        val expanded =
+            listOf(
+                SlashCommand("compact", "压缩上下文", "<说明>"),
+                SlashCommand("config", "CLI 配置", "key=value"),
+            ) + narrowed
+        var items by mutableStateOf(narrowed)
+        compose.setContent {
+            ZetaTheme {
+                SlashSuggestions(
+                    suggestions = items.toStableList(),
+                    trigger = '/',
+                    onPick = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("/recompact").assertIsDisplayed()
+
+        compose.runOnUiThread { items = expanded }
+        compose.waitForIdle()
+        compose.onNodeWithText("/compact", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun fileMentionSuggestionsExactMatchPromotionKeepsNewTopEntryDisplayed() {
+        val backup = MentionFileEntry("af.kt.bak", "af.kt.bak")
+        val exact = MentionFileEntry("d1/d2/af.kt", "af.kt")
+        val others =
+            (1..18).map { MentionFileEntry("other%02d.kt".format(it), "other%02d.kt".format(it)) }
+        var items by mutableStateOf(listOf(backup, exact) + others)
+        compose.setContent {
+            ZetaTheme {
+                FileMentionSuggestions(
+                    suggestions = items,
+                    onPick = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText("@af.kt.bak").assertIsDisplayed()
+
+        compose.runOnUiThread { items = listOf(exact, backup) + others }
+        compose.waitForIdle()
+        compose.onNodeWithText("@af.kt").assertIsDisplayed()
+        compose.onNodeWithText("d1/d2").assertIsDisplayed()
     }
 }
