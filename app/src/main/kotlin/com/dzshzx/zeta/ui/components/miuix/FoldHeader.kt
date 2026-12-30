@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -54,7 +55,6 @@ import com.dzshzx.zeta.ui.components.FirstLineTrailingAlignment
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.IndicatorPace
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.ZetaControlSize
 import com.dzshzx.zeta.ui.components.ZetaDotSize
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
@@ -64,6 +64,7 @@ import com.dzshzx.zeta.ui.components.ZetaStroke
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import top.yukonga.miuix.kmp.basic.Icon
@@ -299,7 +300,10 @@ fun FoldHeaderRow(
             else -> ink.muted
         }
     val hintStyle =
-        (if (hintMono) ZetaType.Micro.copy(fontFamily = MonoFont) else small).copy(
+        foldHintTextStyle(
+            hintMono = hintMono,
+            smallStyle = small,
+            microStyle = ZetaType.Micro,
             color = ink.subtle,
         )
     FirstLineAlignedRow(
@@ -342,6 +346,13 @@ fun FoldHeaderRow(
         )
     }
 }
+
+internal fun foldHintTextStyle(
+    hintMono: Boolean,
+    smallStyle: TextStyle,
+    microStyle: TextStyle,
+    color: Color,
+): TextStyle = (if (hintMono) microStyle.mono() else smallStyle).copy(color = color)
 
 @Composable
 private fun StepNodeIcon(

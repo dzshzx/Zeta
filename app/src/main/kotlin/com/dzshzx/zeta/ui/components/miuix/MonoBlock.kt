@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.safeCut
 import com.dzshzx.zeta.ui.components.MonoFont
@@ -23,6 +24,7 @@ import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaType
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.lockHorizontalDrag
+import com.dzshzx.zeta.ui.components.mono
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -73,12 +75,7 @@ fun MonoBlock(
             )
     val surface =
         if (onPage) Modifier.pageBlock(outlined = title != null) else Modifier.nestedBlock()
-    val textStyle =
-        if (onPage) {
-            ZetaType.Caption.copy(fontFamily = MonoFont)
-        } else {
-            ZetaType.CodeCompact
-        }
+    val textStyle = monoBlockTextStyle(onPage = onPage, captionStyle = ZetaType.Caption)
     val textColor = if (muted) colors.onSurfaceVariantSummary else colors.onBackground
     Column(modifier.fillMaxWidth().then(surface)) {
         if (title != null) {
@@ -121,6 +118,13 @@ fun MonoBlock(
         }
     }
 }
+
+internal fun monoBlockTextStyle(onPage: Boolean, captionStyle: TextStyle): TextStyle =
+    if (onPage) {
+        captionStyle.copy(fontFamily = MonoFont)
+    } else {
+        captionStyle.mono()
+    }
 
 internal fun clipMonoBlockText(text: String, tail: Boolean): String {
     if (text.length <= MONO_BLOCK_MAX_CHARS) return text

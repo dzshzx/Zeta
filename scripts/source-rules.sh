@@ -89,25 +89,25 @@ ban_code '全应用已在 ZetaTheme.kt 统一启用 Miuix 原生超椭圆，禁�
   '(^|[^[:alnum:]_])LocalSquircleEnabled[[:space:]]+provides[[:space:]]+false([^[:alnum:]_]|$)' \
   app/src/main/kotlin
 
-ban_code '业务代码禁直接调用裸 DisableSelection（会漏清 LocalSelectableBlockRegistry 导致串选），统一改用 DisableTextSelection' \
+ban_api '业务代码禁直接调用裸 DisableSelection（会漏清 LocalSelectableBlockRegistry 导致串选），统一改用 DisableTextSelection' \
   '(^|[^[:alnum:]_])DisableSelection([^[:alnum:]_]|$)' \
   app/src/main/kotlin \
   ':!app/src/main/kotlin/com/dzshzx/zeta/ui/components/TextSelection.kt'
 
-ban_code '横向滚动区直接裁切、不画左右边缘渐隐（仅保留纵向 overflowFade）' \
+ban_api '横向滚动区直接裁切、不画左右边缘渐隐（仅保留纵向 overflowFade）' \
   '(\.overflowFade[[:space:]]*\([^)]*Orientation\.Horizontal|(^|[^[:alnum:]_])fadeHorizontalEdge([^[:alnum:]_]|$))' \
   app/src/main/kotlin
 
-ban_code '流式逐字显现走整字素单次裁剪，禁止在 markdown 显现修饰符分配 saveLayer / saveLayerAlpha' \
+ban_api '流式逐字显现走整字素单次裁剪，禁止在 markdown 显现修饰符分配 saveLayer / saveLayerAlpha' \
   '(^|[^[:alnum:]_])saveLayer(Alpha)?([^[:alnum:]_]|$)' \
   app/src/main/kotlin/com/dzshzx/zeta/ui/markdown
 
-ban_code '全仓禁止使用离屏 squircleSurface / squircleClip，改用 squircleBackground / clip(rememberSquircleShape(...)) / rememberSquircleIndication' \
+ban_api '全仓禁止使用离屏 squircleSurface / squircleClip，改用 squircleBackground / clip(rememberSquircleShape(...)) / rememberSquircleIndication' \
   '(^|[^[:alnum:]_])(squircleSurface|squircleClip)([^[:alnum:]_]|$)' \
   app/src/main/kotlin
 
-ban_api '全仓禁止直接导入离屏 Miuix Card，改用零离屏 ZetaCard' \
-  '^[[:space:]]*import[[:space:]]+top\.yukonga\.miuix\.kmp\.basic\.Card([^[:alnum:]_]|$)' \
+ban_api '全仓禁止直接导入或调用离屏 Miuix Card，改用零离屏 ZetaCard' \
+  'top\.yukonga\.miuix\.kmp\.basic\.Card([^[:alnum:]_]|$)' \
   app/src/main/kotlin
 
 # ── Android UI Design Token 确定性硬禁令（跨行语义槽棘轮另见 tools/uidlint/） ──
