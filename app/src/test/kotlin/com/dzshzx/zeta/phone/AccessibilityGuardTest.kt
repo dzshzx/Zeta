@@ -272,4 +272,13 @@ class AccessibilityGuardTest {
         assertFalse(ok)
         assertEquals(listOf("append:要用手机工具", "await"), events)
     }
+
+    @Test
+    fun enableReturnsPromptlyWithoutWaitingWhenNoPrivilegedBackendIsAvailable() {
+        val startMs = System.nanoTime() / 1_000_000L
+        val ok = AccessibilityGuard.enable(testContext())
+        val elapsedMs = System.nanoTime() / 1_000_000L - startMs
+        assertFalse(ok)
+        assertTrue("无特权后端 append 返回 NoRoot 时不得空等 5 秒连接轮询，实际耗时 ${elapsedMs}ms", elapsedMs < 500L)
+    }
 }
