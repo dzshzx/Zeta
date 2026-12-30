@@ -53,6 +53,7 @@ import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionAnswer
 import com.dzshzx.zeta.core.QuestionDrafts
 import com.dzshzx.zeta.core.UserPrompt
+import com.dzshzx.zeta.core.delegatedWorktreeTarget
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentAvatar
@@ -227,10 +228,32 @@ internal fun <T : UserPrompt> PromptCardSheet(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Md),
             ) {
+                if (target.isDelegated) {
+                    DelegatedPromptScopeNotice(target)
+                }
                 content(target)
             }
         }
     }
+}
+
+@Composable
+internal fun DelegatedPromptScopeNotice(prompt: UserPrompt) {
+    val badge =
+        if (prompt.isDelegatedWrite) Strings.promptDelegatedWriteBadge()
+        else Strings.promptDelegatedReadOnlyBadge()
+    val target =
+        delegatedWorktreeTarget(
+            branch = prompt.delegatedWorktreeBranch,
+            path = prompt.delegatedWorktreePath,
+        )
+    val summary = target.takeIf { it.isNotEmpty() }?.let { Strings.promptDelegatedWorktree(it) }
+    NoticeBlock(
+        text = badge,
+        tone = if (prompt.isDelegatedWrite) StatusTone.Warning else StatusTone.Neutral,
+        summary = summary,
+        permission = prompt.isDelegatedWrite,
+    )
 }
 
 @Composable

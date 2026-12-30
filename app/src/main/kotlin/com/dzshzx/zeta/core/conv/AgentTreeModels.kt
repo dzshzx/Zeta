@@ -2,6 +2,36 @@ package com.dzshzx.zeta.core.conv
 
 import androidx.compose.runtime.Immutable
 
+/** 跨工具可写委派节点关联的 Git worktree 状态（对应 `helper/sessionproto.AgentTreeWorktree`）。 */
+@Immutable
+data class AgentTreeWorktree(
+    val path: String = "",
+    val branch: String = "",
+    val baseCommit: String = "",
+    val dirty: Boolean = false,
+    val changedFiles: Int = 0,
+    val aheadCommits: Int = 0,
+    val status: String = "",
+) {
+    /** 尚未清理且存在未提交改动或变动文件。 */
+    val isDirtyPreserved: Boolean
+        get() = status != STATUS_CLEANED && (dirty || changedFiles > 0)
+
+    companion object {
+        const val STATUS_ACTIVE = "active"
+        const val STATUS_PRESERVED = "preserved"
+        const val STATUS_CLEANED = "cleaned"
+    }
+}
+
+/** 提取 worktree 路径的末级目录名（与核心 `worktreeBaseName` 口径一致）。 */
+internal fun worktreeBaseName(path: String): String {
+    val trimmed = path.trim().trimEnd('/', '\\')
+    if (trimmed.isEmpty()) return ""
+    val slash = maxOf(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'))
+    return if (slash >= 0) trimmed.substring(slash + 1) else trimmed
+}
+
 /** 对话慢变状态里的单个顶层子代理根节点摘要（对应 `hub/mobile.ChatAgentTreeRoot`）。 */
 @Immutable
 data class ChatAgentTreeRoot(
@@ -27,6 +57,10 @@ data class ChatAgentTreeRoot(
     val ongoing: Boolean = false,
     /** [ongoing] 的里面在等的。 */
     val waiting: Boolean = false,
+    /** 该根子树是否包含可写委派或关联 worktree 的节点。 */
+    val hasWritableWorktree: Boolean = false,
+    /** 该根子树中未清理且存在脏态/改动文件的 worktree 数量。 */
+    val dirtyWorktrees: Int = 0,
 )
 
 /** 汇报流节点筛选芯片项（同角色重名节点已由中枢消歧，对应 `hub/chat.AgentTreeFilterChoice`）。 */
@@ -78,6 +112,12 @@ data class AgentTreeNode(
     val typeName: String = "",
     val role: String = "",
     val label: String = "",
+    val harness: String = "",
+    val delegated: Boolean = false,
+    val round: Int = 0,
+    val accessMode: String = "",
+    val worktree: AgentTreeWorktree? = null,
+    val worktreeLabel: String = "",
     val model: String = "",
     val modelName: String = "",
     /** 单独成行时的状态词。 */

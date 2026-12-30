@@ -4,6 +4,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -119,6 +120,7 @@ import com.dzshzx.zeta.ui.markdown.LocalOpenConversationLink
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.tasks.StopTaskRow
 import com.dzshzx.zeta.ui.tasks.TaskLabels
+import com.dzshzx.zeta.ui.tasks.formatAgentTreeWorktreeLabel
 import com.dzshzx.zeta.ui.tasks.label
 import com.dzshzx.zeta.ui.tasks.stopSummary
 import com.dzshzx.zeta.ui.tasks.taskStateColor
@@ -860,33 +862,50 @@ private fun SubagentInfoLine(
         log.modelText.ifBlank {
             listOf(model, effort).filter(String::isNotBlank).joinToString(" · ")
         }
-    Row(
+    val worktreeText = formatAgentTreeWorktreeLabel(log.worktree, log.worktreeLabel)
+    Column(
         Modifier.fillMaxWidth().padding(horizontal = CardTextInset),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(ZetaSpacing.Xxs),
     ) {
-        if (modelLabel.isNotEmpty())
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (modelLabel.isNotEmpty())
+                Text(
+                    text = modelLabel,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
             Text(
-                text = modelLabel,
+                text = state,
                 style = MiuixTheme.textStyles.footnote1,
-                color = secondary,
+                color = if (color == Color.Unspecified) secondary else color,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
             )
-        Text(
-            text = state,
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (color == Color.Unspecified) secondary else color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (modelLabel.isEmpty()) Spacer(Modifier.weight(1f))
-        elapsed(log, root, task)?.let {
+            if (modelLabel.isEmpty()) Spacer(Modifier.weight(1f))
+            elapsed(log, root, task)?.let {
+                Text(
+                    text = it,
+                    style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
+                    color = secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (worktreeText.isNotEmpty()) {
             Text(
-                text = it,
-                style = MiuixTheme.textStyles.footnote1.copy(fontFeatureSettings = "tnum"),
-                color = secondary,
+                text = Strings.promptDelegatedWorktree(worktreeText),
+                style = MiuixTheme.textStyles.footnote1,
+                color =
+                    if (log.worktree?.isDirtyPreserved == true) statusTextColor(StatusTone.Warning)
+                    else secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -928,6 +947,18 @@ private fun SubagentSummary(
             }
         if (model.isNotBlank()) ValueRow(Strings.chatModel(), model)
         if (effort.isNotBlank()) ValueRow(Strings.chatEffort(), effort)
+        val worktreeText = formatAgentTreeWorktreeLabel(log.worktree, log.worktreeLabel)
+        val worktreePath = log.worktree?.path?.trim().orEmpty()
+        if (worktreeText.isNotEmpty() || worktreePath.isNotEmpty()) {
+            ValueRow(
+                title = Strings.agentTreeWorktreeLabel(),
+                value = worktreeText.ifBlank { worktreePath },
+                summary = worktreePath.takeIf { it.isNotEmpty() && it != worktreeText },
+                color =
+                    if (log.worktree?.isDirtyPreserved == true) statusTextColor(StatusTone.Warning)
+                    else Color.Unspecified,
+            )
+        }
         val uses = log.toolUses.takeIf { it > 0 } ?: entry?.toolUses
         if (uses != null) ValueRow(Strings.chatToolCalls(), Strings.chatTimes(uses))
         owner?.let { ValuePickerRow(Strings.tasksConversation(), it.label, it.onOpen) }

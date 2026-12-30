@@ -26,9 +26,46 @@ sealed interface UserPrompt {
     val agentId: String
         get() = ""
 
+    /** 跨工具委派子会话的工具标识（非委派请求为空）。 */
+    val delegatedHarness: String
+        get() = ""
+
     /** 跨工具委派子会话的会话 ID（非委派请求为空）。 */
     val delegatedSession: String
         get() = ""
+
+    /** 跨工具委派子会话的轮次编号（非委派请求为 0）。 */
+    val delegatedRound: Int
+        get() = 0
+
+    /** 跨工具委派子会话的标题（非委派请求为空）。 */
+    val delegatedTitle: String
+        get() = ""
+
+    /** 跨工具委派子会话的访问模式（`"read-only"` 或 `"write"`，非委派请求为空）。 */
+    val delegatedAccessMode: String
+        get() = ""
+
+    /** 跨工具委派子会话关联的 worktree 目录路径（非委派或无 worktree 时为空）。 */
+    val delegatedWorktreePath: String
+        get() = ""
+
+    /** 跨工具委派子会话关联的 worktree 分支名（非委派或无 worktree 时为空）。 */
+    val delegatedWorktreeBranch: String
+        get() = ""
+
+    /** 是否为跨工具委派子会话代理审批。 */
+    val isDelegated: Boolean
+        get() = delegatedTaskId.isNotEmpty()
+
+    /** 是否为可写模式的跨工具委派审批。 */
+    val isDelegatedWrite: Boolean
+        get() = delegatedAccessMode == DELEGATED_ACCESS_WRITE
+
+    companion object {
+        const val DELEGATED_ACCESS_READ_ONLY = "read-only"
+        const val DELEGATED_ACCESS_WRITE = "write"
+    }
 
     /** 通知里的一句：在等什么（源语言；有 [noticeCode] 时按它出字，见 [noticeSaid]）。 */
     val notice: String
@@ -138,7 +175,13 @@ data class PermissionRequest(
     override val noticeArgs: JsonObject? = null,
     override val asksInput: Boolean = false,
     override val delegatedTaskId: String = "",
+    override val delegatedHarness: String = "",
     override val delegatedSession: String = "",
+    override val delegatedRound: Int = 0,
+    override val delegatedTitle: String = "",
+    override val delegatedAccessMode: String = "",
+    override val delegatedWorktreePath: String = "",
+    override val delegatedWorktreeBranch: String = "",
 ) : UserPrompt {
     /** “以后不再问”的几句用界面语言说出来；种类码和文字对不上条数时照文字。 */
     fun suggestionLinesSaid(): List<String> =
@@ -164,7 +207,13 @@ data class ElicitationRequest(
     override val asksInput: Boolean = true,
     override val agentId: String = "",
     override val delegatedTaskId: String = "",
+    override val delegatedHarness: String = "",
     override val delegatedSession: String = "",
+    override val delegatedRound: Int = 0,
+    override val delegatedTitle: String = "",
+    override val delegatedAccessMode: String = "",
+    override val delegatedWorktreePath: String = "",
+    override val delegatedWorktreeBranch: String = "",
 ) : UserPrompt
 
 /** 跨对话入站消息被扣留（核心权限对等扣留），等待用户放行或丢弃。 */
@@ -214,6 +263,17 @@ data class ElicitField(
     }
 
     @Immutable data class Choice(val value: String, val label: String)
+}
+
+/** 格式化委派审批或详情里展示的目标 worktree（优先分支 + 路径）。 */
+internal fun delegatedWorktreeTarget(branch: String, path: String): String {
+    val cleanBranch = branch.trim()
+    val cleanPath = path.trim()
+    return when {
+        cleanBranch.isNotEmpty() && cleanPath.isNotEmpty() -> "$cleanBranch · $cleanPath"
+        cleanBranch.isNotEmpty() -> cleanBranch
+        else -> cleanPath
+    }
 }
 
 /** 用户对一个 can_use_tool 的回应（conv.answer 的 reply）。 */

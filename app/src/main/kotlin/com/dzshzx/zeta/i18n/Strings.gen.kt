@@ -13833,6 +13833,69 @@ object Strings {
     fun agentTreeStatusKilled(): String = catalog.say("agentTreeStatusKilled")
 
     /**
+     * 「可写委派」
+     *
+     * 跨工具可写委派审批弹窗与看板审批卡片的范围标签。
+     */
+    fun promptDelegatedWriteBadge(): String = catalog.say("promptDelegatedWriteBadge")
+
+    /**
+     * 「只读委派」
+     *
+     * 跨工具只读委派审批弹窗与看板审批卡片的范围标签。
+     */
+    fun promptDelegatedReadOnlyBadge(): String = catalog.say("promptDelegatedReadOnlyBadge")
+
+    /**
+     * 「目标 worktree：{target}」
+     *
+     * 委派审批卡片与子代理详情头部展示的目标 worktree 分支/路径或摘要。
+     */
+    fun promptDelegatedWorktree(target: String): String = catalog.say("promptDelegatedWorktree", mapOf("target" to target))
+
+    /**
+     * 「Worktree」
+     *
+     * 子代理详情页属性卡片里的 worktree 字段标题。
+     */
+    fun agentTreeWorktreeLabel(): String = catalog.say("agentTreeWorktreeLabel")
+
+    /**
+     * 「有未提交改动」
+     *
+     * 执行树节点关联的 worktree 存在未提交改动时的回退摘要文案。
+     */
+    fun agentTreeWorktreeDirty(): String = catalog.say("agentTreeWorktreeDirty")
+
+    /**
+     * 「{count} 个改动文件」
+     *
+     * 执行树节点关联的 worktree 改动文件数量回退摘要。
+     */
+    fun agentTreeWorktreeChangedFiles(count: Int): String = catalog.say("agentTreeWorktreeChangedFiles", mapOf("count" to count))
+
+    /**
+     * 「领先 {count} 个提交」
+     *
+     * 执行树节点关联的 worktree 领先提交数回退摘要。
+     */
+    fun agentTreeWorktreeAheadCommits(count: Int): String = catalog.say("agentTreeWorktreeAheadCommits", mapOf("count" to count))
+
+    /**
+     * 「已保留」
+     *
+     * 执行树节点关联的 worktree 已保留状态回退摘要。
+     */
+    fun agentTreeWorktreePreserved(): String = catalog.say("agentTreeWorktreePreserved")
+
+    /**
+     * 「worktree 已清理」
+     *
+     * 执行树节点关联的 worktree 已清理状态回退摘要。
+     */
+    fun agentTreeWorktreeCleaned(): String = catalog.say("agentTreeWorktreeCleaned")
+
+    /**
      * 「暂无活跃的子代理」
      *
      * 只有已结束的子代理时，进行中分组的空态。

@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.conv.BoostPipeline
 import com.dzshzx.zeta.core.conv.BoostRound
 import com.dzshzx.zeta.core.conv.ChatAgentTree
 import com.dzshzx.zeta.core.conv.ChatAgentTreeRoot
+import com.dzshzx.zeta.core.conv.agentTreeWorktreeOf
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.wire.AgentTreeEntrySummaryWire
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeRootWire
@@ -70,6 +71,8 @@ internal object HubAgentTreeDecoder {
             ongoing = wire.ongoing,
             waiting = wire.waiting,
             stageKind = wire.stageKind,
+            hasWritableWorktree = wire.hasWritableWorktree,
+            dirtyWorktrees = wire.dirtyWorktrees,
         )
 
     fun decodeAgentTreePage(obj: JsonObject): AgentTreePage =
@@ -146,6 +149,12 @@ internal object HubAgentTreeDecoder {
             typeName = obj.str("typeName").orEmpty(),
             role = obj.str("role").orEmpty(),
             label = obj.str("label").orEmpty(),
+            harness = obj.str("harness").orEmpty(),
+            delegated = obj.flag("delegated"),
+            round = obj.int("round") ?: 0,
+            accessMode = obj.str("access_mode").orEmpty(),
+            worktree = obj.obj("worktree")?.let(::agentTreeWorktreeOf),
+            worktreeLabel = obj.str("worktreeLabel").orEmpty(),
             model = obj.str("model").orEmpty(),
             modelName = obj.str("modelName").orEmpty(),
             displayStatusText = obj.str("displayStatusText").orEmpty(),

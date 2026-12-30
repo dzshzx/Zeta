@@ -13,18 +13,24 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.conv.AgentTreeNode
 import com.dzshzx.zeta.core.conv.AgentTreePage
+import com.dzshzx.zeta.core.conv.AgentTreeWorktree
 import com.dzshzx.zeta.core.conv.BoostPipeline
+import com.dzshzx.zeta.core.conv.worktreeBaseName
+import com.dzshzx.zeta.core.delegatedWorktreeTarget
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.AgentEmptyActiveNote
 import com.dzshzx.zeta.ui.components.AgentListRow
 import com.dzshzx.zeta.ui.components.AgentSectionTitle
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
+import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.agentTimeText
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.CardRowPadding
@@ -32,6 +38,7 @@ import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -230,6 +237,35 @@ private fun LazyListScope.genericTreeNodes(
     }
 }
 
+/** 优先复用中枢预格式化的 worktree 摘要；缺失时按节点 worktree 字段就地拼出单行摘要。 */
+internal fun formatAgentTreeWorktreeLabel(
+    worktree: AgentTreeWorktree?,
+    preformatted: String = "",
+): String {
+    val ready = preformatted.trim()
+    if (ready.isNotEmpty()) return ready
+    if (worktree == null) return ""
+    val parts = mutableListOf<String>()
+    val head = worktree.branch.trim().ifEmpty { worktreeBaseName(worktree.path) }
+    if (head.isNotEmpty()) parts += head
+    if (worktree.status == AgentTreeWorktree.STATUS_CLEANED) {
+        parts += Strings.agentTreeWorktreeCleaned()
+    } else {
+        when {
+            worktree.changedFiles > 0 ->
+                parts += Strings.agentTreeWorktreeChangedFiles(worktree.changedFiles)
+            worktree.dirty -> parts += Strings.agentTreeWorktreeDirty()
+        }
+        if (worktree.aheadCommits > 0) {
+            parts += Strings.agentTreeWorktreeAheadCommits(worktree.aheadCommits)
+        }
+        if (worktree.status == AgentTreeWorktree.STATUS_PRESERVED) {
+            parts += Strings.agentTreeWorktreePreserved()
+        }
+    }
+    return parts.joinToString(" · ")
+}
+
 @Composable
 private fun AgentTreeNodeRow(
     node: AgentTreeNode,
@@ -242,8 +278,13 @@ private fun AgentTreeNodeRow(
     val (tag, title, secondary) = resolveNodeTitleParts(node, showStagePill)
     val time = agentTimeText(node.startedAt, node.updatedAt, node.ongoing)
     val preview = node.detailText.ifBlank { secondary }
+    val worktreeText = formatAgentTreeWorktreeLabel(node.worktree, node.worktreeLabel)
     val meta =
-        listOf(secondary.takeUnless { it == preview }.orEmpty(), node.metaLine)
+        listOf(
+                worktreeText,
+                secondary.takeUnless { it == preview }.orEmpty(),
+                node.metaLine,
+            )
             .filter { it.isNotBlank() }
             .joinToString(" · ")
     AgentListRow(
@@ -349,6 +390,38 @@ private fun AgentTreeApprovalsCard(
                         fontWeight = ZetaFontWeight.ItemTitle,
                         color = MiuixTheme.colorScheme.onBackground,
                     )
+                    if (prompt.isDelegated) {
+                        val scopeBadge =
+                            if (prompt.isDelegatedWrite) Strings.promptDelegatedWriteBadge()
+                            else Strings.promptDelegatedReadOnlyBadge()
+                        val worktreeTarget =
+                            delegatedWorktreeTarget(
+                                branch = prompt.delegatedWorktreeBranch,
+                                path = prompt.delegatedWorktreePath,
+                            )
+                        val scopeText =
+                            listOfNotNull(
+                                    scopeBadge,
+                                    worktreeTarget
+                                        .takeIf { it.isNotEmpty() }
+                                        ?.let { Strings.promptDelegatedWorktree(it) },
+                                )
+                                .joinToString(" · ")
+                        Spacer(Modifier.height(ZetaSpacing.Xs))
+                        Text(
+                            text = scopeText,
+                            style = MiuixTheme.textStyles.footnote1,
+                            fontWeight = ZetaFontWeight.Label,
+                            color =
+                                if (prompt.isDelegatedWrite) {
+                                    statusTextColor(StatusTone.Warning)
+                                } else {
+                                    MiuixTheme.colorScheme.onSurfaceVariantSummary
+                                },
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (summary != null) {
                         Spacer(Modifier.height(4.dp))
                         Text(

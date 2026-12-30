@@ -111,6 +111,8 @@ internal data class ChatAgentTreeRootWire(
     val pureSwarm: Boolean = false,
     val ongoing: Boolean = false,
     val waiting: Boolean = false,
+    val hasWritableWorktree: Boolean = false,
+    val dirtyWorktrees: Int = 0,
 )
 
 @Serializable

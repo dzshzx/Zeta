@@ -10159,6 +10159,57 @@
   "@agentTreeStatusKilled": {
     "description": "子代理通用状态：已终止。"
   },
+  "promptDelegatedWriteBadge": "可写委派",
+  "@promptDelegatedWriteBadge": {
+    "description": "跨工具可写委派审批弹窗与看板审批卡片的范围标签。"
+  },
+  "promptDelegatedReadOnlyBadge": "只读委派",
+  "@promptDelegatedReadOnlyBadge": {
+    "description": "跨工具只读委派审批弹窗与看板审批卡片的范围标签。"
+  },
+  "promptDelegatedWorktree": "目标 worktree：{target}",
+  "@promptDelegatedWorktree": {
+    "description": "委派审批卡片与子代理详情头部展示的目标 worktree 分支/路径或摘要。",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      }
+    }
+  },
+  "agentTreeWorktreeLabel": "Worktree",
+  "@agentTreeWorktreeLabel": {
+    "description": "子代理详情页属性卡片里的 worktree 字段标题。"
+  },
+  "agentTreeWorktreeDirty": "有未提交改动",
+  "@agentTreeWorktreeDirty": {
+    "description": "执行树节点关联的 worktree 存在未提交改动时的回退摘要文案。"
+  },
+  "agentTreeWorktreeChangedFiles": "{count} 个改动文件",
+  "@agentTreeWorktreeChangedFiles": {
+    "description": "执行树节点关联的 worktree 改动文件数量回退摘要。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeWorktreeAheadCommits": "领先 {count} 个提交",
+  "@agentTreeWorktreeAheadCommits": {
+    "description": "执行树节点关联的 worktree 领先提交数回退摘要。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "agentTreeWorktreePreserved": "已保留",
+  "@agentTreeWorktreePreserved": {
+    "description": "执行树节点关联的 worktree 已保留状态回退摘要。"
+  },
+  "agentTreeWorktreeCleaned": "worktree 已清理",
+  "@agentTreeWorktreeCleaned": {
+    "description": "执行树节点关联的 worktree 已清理状态回退摘要。"
+  },
   "subagentsNoActive": "暂无活跃的子代理",
   "@subagentsNoActive": {
     "description": "只有已结束的子代理时，进行中分组的空态。"

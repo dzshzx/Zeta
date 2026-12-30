@@ -463,7 +463,13 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 noticeArgs = o.obj("notice_args"),
                 asksInput = o.bool("asks_input") == true,
                 delegatedTaskId = o.str("delegated_task_id").orEmpty(),
+                delegatedHarness = o.str("delegated_harness").orEmpty(),
                 delegatedSession = o.str("delegated_session").orEmpty(),
+                delegatedRound = o.int("delegated_round") ?: 0,
+                delegatedTitle = o.str("delegated_title").orEmpty(),
+                delegatedAccessMode = o.str("delegated_access_mode").orEmpty(),
+                delegatedWorktreePath = o.str("delegated_worktree_path").orEmpty(),
+                delegatedWorktreeBranch = o.str("delegated_worktree_branch").orEmpty(),
             )
         "elicitation" ->
             ElicitationRequest(
@@ -480,7 +486,13 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 asksInput = o.bool("asks_input") != false,
                 agentId = o.str("agent_id").orEmpty(),
                 delegatedTaskId = o.str("delegated_task_id").orEmpty(),
+                delegatedHarness = o.str("delegated_harness").orEmpty(),
                 delegatedSession = o.str("delegated_session").orEmpty(),
+                delegatedRound = o.int("delegated_round") ?: 0,
+                delegatedTitle = o.str("delegated_title").orEmpty(),
+                delegatedAccessMode = o.str("delegated_access_mode").orEmpty(),
+                delegatedWorktreePath = o.str("delegated_worktree_path").orEmpty(),
+                delegatedWorktreeBranch = o.str("delegated_worktree_branch").orEmpty(),
             )
         "peer_hold" ->
             PeerHoldRequest(
@@ -611,7 +623,25 @@ data class ConvSubagent(
     val modelName: String = "",
     /** 顶栏摘要用的「模型名 · 思考强度」（模型名已含同一强度时由中枢去重）；缺省时回退本地拼接。 */
     val modelText: String = "",
+    /** 跨工具委派节点的访问模式（`"read-only"` 或 `"write"`），无则为空。 */
+    val accessMode: String = "",
+    /** 跨工具可写委派节点关联的 Git worktree 状态。 */
+    val worktree: AgentTreeWorktree? = null,
+    /** worktree 的单行本地化摘要（由中枢出字）。 */
+    val worktreeLabel: String = "",
 )
+
+/** 解码执行树或子代理载荷里的 Git worktree 状态对象。 */
+internal fun agentTreeWorktreeOf(o: JsonObject): AgentTreeWorktree =
+    AgentTreeWorktree(
+        path = o.str("path").orEmpty(),
+        branch = o.str("branch").orEmpty(),
+        baseCommit = o.str("base_commit").orEmpty(),
+        dirty = o.bool("dirty") == true,
+        changedFiles = o.int("changed_files") ?: 0,
+        aheadCommits = o.int("ahead_commits") ?: 0,
+        status = o.str("status").orEmpty(),
+    )
 
 /**
  * conv.subagent 里条目以外的字段；条目由调用方按整份或替换合并后给 [items]。state 为 null 或空串时表示核心首次推送尚未到达，映射为
@@ -632,6 +662,9 @@ internal fun convSubagentOf(toolUseId: String, o: JsonObject, items: List<ChatIt
         swarmStatusText = o.str("swarmStatusText").orEmpty(),
         modelName = o.str("modelName").orEmpty(),
         modelText = o.str("modelText").orEmpty(),
+        accessMode = o.str("access_mode").orEmpty(),
+        worktree = o.obj("worktree")?.let(::agentTreeWorktreeOf),
+        worktreeLabel = o.str("worktreeLabel").orEmpty(),
     )
 
 private fun parseSubagentState(raw: String?): SubagentState =
