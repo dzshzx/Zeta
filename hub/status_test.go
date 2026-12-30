@@ -46,7 +46,7 @@ func TestStatusFollowsTheCore(t *testing.T) {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method == "conv.open" && c.Str("session") == "s2" {
-				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s2","busy":false,"loading_history":false,"turn_end":9}`)
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s2","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":9}`)
 			}
 			return nil, nil
 		})

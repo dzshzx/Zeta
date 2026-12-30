@@ -142,7 +142,7 @@ type SessionWatch struct {
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	return d.startServe(h, d.hasConnected(h), true, hostlink.ServeOptions{
 		Name:          "sessions:" + h.ID,
-		Subscriptions: []string{"sessions.watch", "conv.activity", "readstate.watch", "system.settings_watch"},
+		Subscriptions: []string{"readstate.watch", "sessions.watch", "conv.activity", "system.settings_watch"},
 		Hello:         w.Hello,
 		Message: func(kind string, line []byte) {
 			switch kind {

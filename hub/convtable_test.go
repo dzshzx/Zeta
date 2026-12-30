@@ -81,7 +81,7 @@ func TestConvTableKeepAliveSurvivesFocusAndDefocus(t *testing.T) {
 	})
 	link := d.Chat(remote.ID)
 	bgConv := h.Conv(bgID).Conv
-	link.Push(`{"type":"conv.state","conv":"` + bgConv.Name() + `","full":true,"session":"s-sched","busy":false,"loading_history":false,"turn_end":100}`)
+	link.Push(`{"type":"conv.state","conv":"` + bgConv.Name() + `","full":true,"session":"s-sched","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":100}`)
 	link.Took()
 
 	d.PushReadState(remote.ID, hostlink.ReadStateUpdate{

@@ -13,6 +13,8 @@ import (
 type Events struct {
 	// OnState 在 conv.state 合并完成后触发，携带前后两份 State 快照。
 	OnState func(conv *Conversation, prev, next State)
+	// OnReadReady 在对话从非就绪转为满足 ReadyForRead() 时触发（例如 conv.items 落地或 markOpened 置 connected=true）。
+	OnReadReady func(conv *Conversation)
 	// OnTurnFinish 在收到 conv.turn(finished) 时触发，此时 conv.Busy() 仍为 true。
 	// 调用方应先触发 turnEnding，再调用 clearBusy() 将 busy 置为 false，最后触发 turnFinished。
 	// 未设置时由 Conversation 同步清除 busy。

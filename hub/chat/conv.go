@@ -82,6 +82,7 @@ type Conversation struct {
 	connected, opened     bool
 	openedWithSlot        bool
 	liveStateSeen         bool
+	itemsSynced           bool
 	observedTurnEnd       int64
 	stale                 bool
 	closed                bool
@@ -535,13 +536,18 @@ func (c *Conversation) open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	connected, wasClosed := c.markOpened(drops, optSeq)
+	connected, becameReady, wasClosed := c.markOpened(drops, optSeq)
 	if wasClosed {
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeBeforeReopenTimeout)
 		_ = c.api.Close(closeCtx)
 		cancel()
 		c.client.forget(c)
 		return nil
+	}
+	if becameReady {
+		if fn := c.client.eventsSnapshot().OnReadReady; fn != nil {
+			fn(c)
+		}
 	}
 	if connected {
 		c.rewatch(ctx)
@@ -553,12 +559,13 @@ func (c *Conversation) open(ctx context.Context) error {
 	return nil
 }
 
-func (c *Conversation) markOpened(drops int, optSeq uint64) (connected, wasClosed bool) {
+func (c *Conversation) markOpened(drops int, optSeq uint64) (connected, becameReady, wasClosed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {
-		return false, true
+		return false, false, true
 	}
+	wasReady := c.readyForReadLocked()
 	prevConn := c.connected
 	c.opened = true
 	c.slot = ""
@@ -578,7 +585,7 @@ func (c *Conversation) markOpened(drops int, optSeq uint64) (connected, wasClose
 		}
 		c.resetWatchStreamsLocked()
 	}
-	return c.connected, false
+	return c.connected, !wasReady && c.readyForReadLocked(), false
 }
 
 func (c *Conversation) hasPendingOptions() bool {
@@ -594,6 +601,7 @@ func (c *Conversation) disconnected() {
 	prevBusy := c.state.Busy || c.turnRunning
 	c.connected = false
 	c.liveStateSeen = false
+	c.itemsSynced = false
 	c.observedTurnEnd = 0
 	c.turnRunning = false
 	c.state.Busy, c.state.TurnStartedAt, c.state.TurnEnd = false, 0, 0
@@ -671,7 +679,7 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		var answer string
 		c.mu.Lock()
 		c.turnRunning = true
-		if t.TurnEnd > c.observedTurnEnd {
+		if t.Outcome != OutcomeStopped && t.TurnEnd > c.observedTurnEnd {
 			c.observedTurnEnd = t.TurnEnd
 		}
 		if fn != nil {
@@ -725,14 +733,18 @@ func (c *Conversation) applyState(line []byte) bool {
 			state.TurnEnd = 0
 		}
 		c.observedTurnEnd = c.state.TurnEnd
+		c.itemsSynced = false
 	} else if state.TurnEnd > c.observedTurnEnd {
 		c.observedTurnEnd = state.TurnEnd
+	}
+	if state.LoadingHistory {
+		c.itemsSynced = false
 	}
 	if msg.Full {
 		c.turnRunning = state.Busy
 		c.busyBeforeDisconnect = false
 	}
-	if msg.ItemsSync == "unchanged" {
+	if _, hasSync := msg.present["items_sync"]; hasSync && msg.ItemsSync == "unchanged" {
 		c.syncCursor = SyncCursor{
 			Epoch:      msg.ItemsEpoch,
 			Count:      len(c.items),
@@ -741,6 +753,7 @@ func (c *Conversation) applyState(line []byte) bool {
 			Earlier:    state.Earlier,
 		}
 		if !state.LoadingHistory {
+			c.itemsSynced = true
 			c.openedWithSlot = false
 		}
 	} else if _, hasEarlier := msg.present["earlier"]; hasEarlier {
@@ -906,7 +919,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 	epoch, digest, prevDigest := msg.Epoch, msg.Digest, msg.PrevDigest
 	msg.Epoch, msg.Digest, msg.PrevDigest = "", "", ""
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	wasReady := c.readyForReadLocked()
 	prevHasItems := c.state.hasItems
 	updateCursor := func() {
 		if epoch != "" {
@@ -944,6 +957,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 	}
 	if err != nil {
 		c.syncCursor = SyncCursor{}
+		c.mu.Unlock()
 		log.Printf("chat: %s：%v，重新打开", c.name, err)
 		go c.resync()
 		return false
@@ -951,6 +965,7 @@ func (c *Conversation) applyItems(line []byte) bool {
 	c.items = next
 	c.state.hasItems = len(c.items) > 0
 	if !c.state.LoadingHistory {
+		c.itemsSynced = true
 		c.openedWithSlot = false
 	}
 	updateCursor()
@@ -962,12 +977,20 @@ func (c *Conversation) applyItems(line []byte) bool {
 		c.revs.Core++
 		c.revs.Composer++
 	}
+	becameReady := !wasReady && c.readyForReadLocked()
+	c.mu.Unlock()
+	if becameReady {
+		if fn := c.client.eventsSnapshot().OnReadReady; fn != nil {
+			fn(c)
+		}
+	}
 	return true
 }
 
 func (c *Conversation) resync() {
 	c.mu.Lock()
 	c.syncCursor = SyncCursor{}
+	c.itemsSynced = false
 	c.openedWithSlot = false
 	c.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), OpenTimeout)
@@ -1011,11 +1034,15 @@ func (c *Conversation) Connected() bool {
 	return c.connected
 }
 
-// ReadyForRead 报告本对话是否已在当前连接完成实时状态同步且不在载入历史中（排除离线或 SWR 快照态）。
+func (c *Conversation) readyForReadLocked() bool {
+	return c.connected && c.liveStateSeen && c.itemsSynced && !c.state.LoadingHistory
+}
+
+// ReadyForRead 报告本对话是否已在当前连接完成实时状态与条目同步且不在载入历史中（排除离线或 SWR 快照态）。
 func (c *Conversation) ReadyForRead() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.connected && c.liveStateSeen && !c.state.LoadingHistory
+	return c.readyForReadLocked()
 }
 
 // ObservedTurnEnd 返回当前会话在当前连接上观测到的最大完成回合水位（取 conv.state 与 conv.turn 的最大值）。

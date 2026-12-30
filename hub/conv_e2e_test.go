@@ -130,11 +130,11 @@ func TestConversationThroughCore(t *testing.T) {
 }
 
 type e2e struct {
-	hub        *Hub
-	server     *sshtest.Server
-	posts      chan func()
-	another    func(t *testing.T) *Hub
-	anotherTee func(t *testing.T, tee func([]byte)) *Hub
+	hub         *Hub
+	server      *sshtest.Server
+	posts       chan func()
+	another     func(t *testing.T) *Hub
+	anotherTee  func(t *testing.T, tee func([]byte)) *Hub
 	anotherWrap func(t *testing.T, wrap func(*host.Devices) Connector) *Hub
 
 	conv      *chat.Conversation

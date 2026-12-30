@@ -113,27 +113,29 @@ type Hub struct {
 	run       func(func())
 	post      func(func())
 
-	started           bool
-	closed            bool
-	hosts             []sshlink.Host
-	coreSettings      map[string]*coreSettingsState
-	pins              localPins
-	watches           map[string]io.Closer
-	sessions          []hostlink.Session
-	problems          map[string]func() string
-	activity           map[string]map[string]hostlink.Activity
-	lastKnownActivity  map[string]map[string]hostlink.Activity
-	readState          map[string]map[string]hostlink.ReadStateEntry
-	pendingRead        map[string]int64
-	readInFlight       map[string]int64
-	lastAlertedTurnEnd map[string]int64
-	windowFocused      bool
-	readingAtBottom    bool
-	search             search
-	view              view
-	archiveGen        map[string]uint64
-	unarchiving       map[string]int
-	pendingRanks      map[string]*pendingRank
+	started              bool
+	closed               bool
+	hosts                []sshlink.Host
+	coreSettings         map[string]*coreSettingsState
+	pins                 localPins
+	watches              map[string]io.Closer
+	sessions             []hostlink.Session
+	problems             map[string]func() string
+	activity             map[string]map[string]hostlink.Activity
+	lastKnownActivity    map[string]map[string]hostlink.Activity
+	readState            map[string]map[string]hostlink.ReadStateEntry
+	pendingRead          map[string]int64
+	readInFlight         map[string]int64
+	readRetry            map[string]bool
+	lastAlertedTurnEnd   map[string]int64
+	localFinishedTurnEnd map[string]int64
+	windowFocused        bool
+	readingAtBottom      bool
+	search               search
+	view                 view
+	archiveGen           map[string]uint64
+	unarchiving          map[string]int
+	pendingRanks         map[string]*pendingRank
 
 	revs               StateRevs
 	connProblemRev     map[string]uint64
@@ -180,37 +182,39 @@ func New(s *settings.Settings, p Ports, run, post func(func())) *Hub {
 		panic("hub.New: Conn and Files ports are required")
 	}
 	h := &Hub{
-		settings:          s,
-		conn:              gatedConn{p.Conn},
-		files:             gatedFiles{p.Files},
-		sshConfig:         p.SSHConfig,
-		run:               safeWrap("hub.run", run),
-		post:              safeWrap("hub.post", post),
-		hosts:             s.Hosts(),
-		coreSettings:      map[string]*coreSettingsState{},
-		pins:              loadPins(s),
-		watches:           map[string]io.Closer{},
-		problems:          map[string]func() string{},
-		conns:             map[string]*chatConn{},
-		remotes:           map[string]*Remote{},
-		connProblemRev:    map[string]uint64{},
-		modelLists:        map[modelKey]*ModelSource{},
-		activity:           map[string]map[string]hostlink.Activity{},
-		lastKnownActivity:  map[string]map[string]hostlink.Activity{},
-		readState:          map[string]map[string]hostlink.ReadStateEntry{},
-		pendingRead:        map[string]int64{},
-		readInFlight:       map[string]int64{},
-		lastAlertedTurnEnd: map[string]int64{},
-		windowFocused:      true,
-		readingAtBottom:    true,
-		convCache:          newConvSnapshotCache(defaultConvCacheBudget),
-		archiveGen:        map[string]uint64{},
-		unarchiving:       map[string]int{},
-		pendingRanks:      map[string]*pendingRank{},
-		SearchDelay:       searchDelay,
-		bulks:             map[string]*bulkLink{},
-		bulkIdle:          bulkIdle,
-		convs:             newConvTable(),
+		settings:             s,
+		conn:                 gatedConn{p.Conn},
+		files:                gatedFiles{p.Files},
+		sshConfig:            p.SSHConfig,
+		run:                  safeWrap("hub.run", run),
+		post:                 safeWrap("hub.post", post),
+		hosts:                s.Hosts(),
+		coreSettings:         map[string]*coreSettingsState{},
+		pins:                 loadPins(s),
+		watches:              map[string]io.Closer{},
+		problems:             map[string]func() string{},
+		conns:                map[string]*chatConn{},
+		remotes:              map[string]*Remote{},
+		connProblemRev:       map[string]uint64{},
+		modelLists:           map[modelKey]*ModelSource{},
+		activity:             map[string]map[string]hostlink.Activity{},
+		lastKnownActivity:    map[string]map[string]hostlink.Activity{},
+		readState:            map[string]map[string]hostlink.ReadStateEntry{},
+		pendingRead:          map[string]int64{},
+		readInFlight:         map[string]int64{},
+		readRetry:            map[string]bool{},
+		lastAlertedTurnEnd:   map[string]int64{},
+		localFinishedTurnEnd: map[string]int64{},
+		windowFocused:        true,
+		readingAtBottom:      true,
+		convCache:            newConvSnapshotCache(defaultConvCacheBudget),
+		archiveGen:           map[string]uint64{},
+		unarchiving:          map[string]int{},
+		pendingRanks:         map[string]*pendingRank{},
+		SearchDelay:          searchDelay,
+		bulks:                map[string]*bulkLink{},
+		bulkIdle:             bulkIdle,
+		convs:                newConvTable(),
 	}
 	h.settleBackend()
 	return h

@@ -242,6 +242,9 @@ type (
 	readingBottomParams struct {
 		AtBottom bool `json:"at_bottom"`
 	}
+	windowFocusedParams struct {
+		Focused bool `json:"focused"`
+	}
 	moveParams struct {
 		sessionRef
 		Target       *sessionRef `json:"target,omitempty"`
@@ -359,6 +362,10 @@ func init() {
 	})
 	onLoop("session.reading_bottom", func(c *Core, p readingBottomParams) (any, error) {
 		c.hub.SetReadingAtBottom(p.AtBottom)
+		return ok, nil
+	})
+	onLoop("session.window_focused", func(c *Core, p windowFocusedParams) (any, error) {
+		c.hub.SetWindowFocused(p.Focused)
 		return ok, nil
 	})
 	onLoop("move", func(c *Core, p moveParams) (any, error) {

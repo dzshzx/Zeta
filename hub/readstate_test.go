@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -197,6 +198,17 @@ func TestReadStateAutoMarkGates(t *testing.T) {
 		}
 		convName := ah.hub.Conv(convID).Conv.Name()
 		d.Chat(hostID).Push(`{"type":"conv.state","conv":"` + convName + `","session":"s1","loading_history":false,"turn_end":100}`)
+	})
+	ah.waitFor(t, 3*time.Second, "loading_history=false received", func() bool {
+		return !ah.hub.Conv(convID).Conv.State().LoadingHistory
+	})
+	ah.do(func() {
+		// F2: 仅收到 conv.state(loading_history=false) 而未收到 conv.items / items_sync=unchanged 前，仍不得 ReadyForRead。
+		if ah.hub.Conv(convID).Conv.ReadyForRead() {
+			t.Fatal("conv.state(loading_history=false) without conv.items or items_sync=unchanged must not be ReadyForRead")
+		}
+		convName := ah.hub.Conv(convID).Conv.Name()
+		d.Chat(hostID).Push(`{"type":"conv.items","conv":"` + convName + `","full":true,"items":[{"kind":"answer","id":"i2","text":"live"}]}`)
 	})
 	ah.waitFor(t, 3*time.Second, "ReadyForRead true", func() bool {
 		return ah.hub.Conv(convID).Conv.ReadyForRead()
@@ -576,7 +588,9 @@ func TestReadStateArchiveDeleteExtraAndRemoveHostCleanup(t *testing.T) {
 	keyHost := Key(hostlink.Session{Backend: a.ID, ID: "s-host"})
 	h.pendingRead[keyHost] = 100
 	h.readInFlight[keyHost] = 100
+	h.readRetry[keyHost] = true
 	h.lastAlertedTurnEnd[keyHost] = 400
+	h.localFinishedTurnEnd[keyHost] = 400
 	if err := h.RemoveHost(a.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -588,8 +602,9 @@ func TestReadStateArchiveDeleteExtraAndRemoveHostCleanup(t *testing.T) {
 	if _, exists := h.readState[a.ID]; exists {
 		t.Fatal("RemoveHost leaked readState map")
 	}
-	if len(h.readInFlight) != 0 || len(h.lastAlertedTurnEnd) != 0 {
-		t.Fatalf("RemoveHost leaked maps: inFlight=%v alerted=%v", h.readInFlight, h.lastAlertedTurnEnd)
+	if len(h.readInFlight) != 0 || len(h.readRetry) != 0 || len(h.lastAlertedTurnEnd) != 0 || len(h.localFinishedTurnEnd) != 0 {
+		t.Fatalf("RemoveHost leaked maps: inFlight=%v retry=%v alerted=%v localFin=%v",
+			h.readInFlight, h.readRetry, h.lastAlertedTurnEnd, h.localFinishedTurnEnd)
 	}
 }
 
@@ -599,7 +614,7 @@ func TestReadStateConversationResetAndDisconnect(t *testing.T) {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 			if c.Method == "conv.open" {
-				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"turn_end":150}`)
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":150}`)
 			}
 			return nil, nil
 		})
@@ -611,10 +626,13 @@ func TestReadStateConversationResetAndDisconnect(t *testing.T) {
 	if !conv.ReadyForRead() || conv.ObservedTurnEnd() != 150 {
 		t.Fatalf("expected ReadyForRead=true observed=150, got ready=%v observed=%d", conv.ReadyForRead(), conv.ObservedTurnEnd())
 	}
-	// 会话切换/重置到 s2 后，ObservedTurnEnd 必须归零到 s2 的水位。
+	// 会话切换/重置到 s2 后，ObservedTurnEnd 归零且 itemsSynced 复位。
 	d.Chat(a.ID).Push(`{"type":"conv.state","conv":"` + conv.Name() + `","full":true,"session":"s2","busy":false,"loading_history":false,"turn_end":0}`)
 	if conv.ObservedTurnEnd() != 0 {
 		t.Fatalf("session reset should reset ObservedTurnEnd to 0, got %d", conv.ObservedTurnEnd())
+	}
+	if conv.ReadyForRead() {
+		t.Fatal("session reset without conv.items/items_sync must reset ReadyForRead=false")
 	}
 	// 断线后 ReadyForRead 与 ObservedTurnEnd 均复位。
 	d.Chat(a.ID).Push(`{"type":"conv.state","conv":"` + conv.Name() + `","session":"s2","turn_end":80}`)
@@ -624,6 +642,490 @@ func TestReadStateConversationResetAndDisconnect(t *testing.T) {
 	d.Chat(a.ID).Drop("lost")
 	if conv.ReadyForRead() || conv.ObservedTurnEnd() != 0 {
 		t.Fatalf("disconnect must reset ReadyForRead=false observed=0, got ready=%v observed=%d", conv.ReadyForRead(), conv.ObservedTurnEnd())
+	}
+}
+
+func TestReadStateStoppedTurnIgnoredInObservedTurnEnd(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":1000}`)
+			}
+			return nil, nil
+		})
+	}
+	h, _ := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	convID := h.OpenSession(hostlink.Session{Backend: a.ID, ID: "s1"})
+	conv := h.Conv(convID).Conv
+	d.Chat(a.ID).Push(`{"type":"conv.turn","conv":"` + conv.Name() + `","phase":"finished","outcome":"stopped","turn_end":5000}`)
+	if got := conv.ObservedTurnEnd(); got != 1000 {
+		t.Fatalf("stopped conv.turn must not advance ObservedTurnEnd, got %d want 1000", got)
+	}
+}
+
+func TestReadStateItemsSyncedGateAndCallback(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"turn_end":100}`)
+			}
+			return nil, nil
+		})
+	}
+	ah := newAsyncHub(t, testPorts(d))
+	var hostID, convID string
+	ah.do(func() {
+		x, _ := ah.hub.AddHost("a", "", d.Found("a"))
+		hostID = x.ID
+		ah.hub.Start()
+		ah.hub.snapshotCache().Put(hostID, "s1", chat.Snapshot{
+			State:  chat.State{Session: "s1", Title: "SWR", Harness: "agy"},
+			Items:  []items.Item{{Kind: "answer", ID: "old", Text: "old"}},
+			Cursor: chat.SyncCursor{Epoch: "e1", Count: 1, Digest: "d1"},
+		})
+		d.PushReadState(hostID, hostlink.ReadStateUpdate{
+			Full: true,
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 100, TurnOutcome: chat.OutcomeDone, TurnPreview: "unread"},
+			},
+		})
+		convID = ah.hub.OpenSession(hostlink.Session{Backend: hostID, ID: "s1", Harness: "agy"})
+	})
+	ah.waitFor(t, 3*time.Second, "conv ready without itemsSynced", func() bool {
+		ch := ah.hub.Conv(convID)
+		return ch != nil && !ch.Opening && ch.Conv != nil
+	})
+	ah.do(func() {
+		if ah.hub.Conv(convID).Conv.ReadyForRead() {
+			t.Fatal("must not be ReadyForRead before conv.items arrives")
+		}
+		if got := ah.hub.Status(hostlink.Session{Backend: hostID, ID: "s1"}, Local{}).Activity; got != Unread {
+			t.Fatalf("must stay Unread before conv.items arrives, got %v", got)
+		}
+		// 推送实时 conv.items -> OnReadReady 立即触发 auto-mark-read。
+		convName := ah.hub.Conv(convID).Conv.Name()
+		d.Chat(hostID).Push(`{"type":"conv.items","conv":"` + convName + `","full":true,"items":[{"kind":"answer","id":"new","text":"fresh"}]}`)
+	})
+	ah.waitFor(t, 3*time.Second, "auto-mark-read after conv.items", func() bool {
+		return d.ReadState(hostID)["s1"].SeenAt == 100
+	})
+	// 再次进入 loading_history=true 后复位 itemsSynced；仅收到 loading_history=false 仍不可 ReadyForRead，收到 items_sync=unchanged 才就绪。
+	ah.do(func() {
+		convName := ah.hub.Conv(convID).Conv.Name()
+		d.Chat(hostID).Push(`{"type":"conv.state","conv":"` + convName + `","session":"s1","loading_history":true,"turn_end":200}`)
+		d.PushReadState(hostID, hostlink.ReadStateUpdate{
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, SeenAt: 100, TurnPreview: "T2"},
+			},
+		})
+	})
+	ah.waitFor(t, 3*time.Second, "loading_history=true applied", func() bool {
+		return ah.hub.Conv(convID).Conv.State().LoadingHistory
+	})
+	ah.do(func() {
+		convName := ah.hub.Conv(convID).Conv.Name()
+		d.Chat(hostID).Push(`{"type":"conv.state","conv":"` + convName + `","session":"s1","loading_history":false,"turn_end":200}`)
+	})
+	ah.waitFor(t, 3*time.Second, "loading_history=false applied", func() bool {
+		return !ah.hub.Conv(convID).Conv.State().LoadingHistory
+	})
+	ah.do(func() {
+		if ah.hub.Conv(convID).Conv.ReadyForRead() {
+			t.Fatal("loading_history=false alone must not set ReadyForRead after reload")
+		}
+		if d.ReadState(hostID)["s1"].SeenAt != 100 {
+			t.Fatalf("must not mark 200 read before items_sync=unchanged, seen=%d", d.ReadState(hostID)["s1"].SeenAt)
+		}
+		convName := ah.hub.Conv(convID).Conv.Name()
+		d.Chat(hostID).Push(`{"type":"conv.state","conv":"` + convName + `","session":"s1","loading_history":false,"items_sync":"unchanged","turn_end":200}`)
+	})
+	ah.waitFor(t, 3*time.Second, "items_sync=unchanged marks T2 read", func() bool {
+		return d.ReadState(hostID)["s1"].SeenAt == 200
+	})
+}
+
+func TestReadStateReconnectMarkOpenedTriggersAutoMarkRead(t *testing.T) {
+	d := hubtest.NewDevices()
+	openCount := 0
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				openCount++
+				if openCount == 1 {
+					l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":100}`)
+				} else {
+					// 重连时在 zeta_reply 之前先推 conv.state + items_sync=unchanged（此时 markOpened 尚未置 connected=true）。
+					l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":200}`)
+				}
+			}
+			return nil, nil
+		})
+	}
+	ah := newAsyncHub(t, testPorts(d))
+	var hostID, convID string
+	ah.do(func() {
+		x, _ := ah.hub.AddHost("a", "", d.Found("a"))
+		hostID = x.ID
+		ah.hub.Start()
+		d.PushReadState(hostID, hostlink.ReadStateUpdate{
+			Full: true,
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 100, TurnOutcome: chat.OutcomeDone},
+			},
+		})
+		convID = ah.hub.OpenSession(hostlink.Session{Backend: hostID, ID: "s1", Harness: "agy"})
+	})
+	ah.waitFor(t, 3*time.Second, "initial open marked 100", func() bool {
+		return d.ReadState(hostID)["s1"].SeenAt == 100 && ah.hub.Conv(convID).Conv.ReadyForRead()
+	})
+	ah.do(func() {
+		d.Chat(hostID).Drop("network blip")
+		d.PushReadState(hostID, hostlink.ReadStateUpdate{
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, SeenAt: 100, TurnPreview: "reconn"},
+			},
+		})
+		d.Chat(hostID).Connect()
+	})
+	ah.waitFor(t, 3*time.Second, "reconnect markOpened auto-marked 200", func() bool {
+		return d.ReadState(hostID)["s1"].SeenAt == 200
+	})
+}
+
+func TestReadStatePendingReadRetryAcrossInFlightAndChatConnReconnect(t *testing.T) {
+	d := hubtest.NewDevices()
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var mu sync.Mutex
+	var calls int
+	d.Handle("readstate.mark_read", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		mu.Lock()
+		calls++
+		n := calls
+		mu.Unlock()
+		if n == 1 {
+			close(firstStarted)
+			<-releaseFirst
+			return nil, errors.New("stale connection failed")
+		}
+		upTo := int64(c.Uint64("up_to"))
+		cur := d.ReadState(l.Host)[c.Str("session")]
+		if upTo > cur.SeenAt {
+			cur.SeenAt = min(upTo, cur.TurnEnd)
+			d.PushReadState(l.Host, hostlink.ReadStateUpdate{
+				Entries: map[string]hostlink.ReadStateEntry{c.Str("session"): cur},
+			})
+		}
+		return hubtest.JSON(cur)
+	})
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+
+	ah := newAsyncHub(t, testPorts(d))
+	var hostID string
+	ah.do(func() {
+		x, _ := ah.hub.AddHost("a", "", d.Found("a"))
+		hostID = x.ID
+		ah.hub.Start()
+		d.PushReadState(hostID, hostlink.ReadStateUpdate{
+			Full: true,
+			Entries: map[string]hostlink.ReadStateEntry{
+				"s1": {TurnEnd: 100, TurnOutcome: chat.OutcomeDone, TurnPreview: "retry"},
+			},
+		})
+	})
+	ah.waitFor(t, 3*time.Second, "T1 received", func() bool {
+		return ah.hub.readState[hostID]["s1"].TurnEnd == 100
+	})
+	ah.do(func() {
+		ah.hub.MarkSeen(hostlink.Session{Backend: hostID, ID: "s1"})
+	})
+	<-firstStarted
+	// 在首个 RPC 仍在途时重连 chatConn（不推送 readstate.update(Full=true)），应登记 readRetry。
+	ah.do(func() {
+		d.Chat(hostID).Drop("lost")
+		d.Chat(hostID).Connect()
+	})
+	ah.waitFor(t, 3*time.Second, "readRetry armed on chatConn reconnect", func() bool {
+		return ah.hub.readRetry[Key(hostlink.Session{Backend: hostID, ID: "s1"})]
+	})
+	// 首个陈旧 RPC 失败后应立即重试第二次并成功收敛。
+	close(releaseFirst)
+	ah.waitFor(t, 3*time.Second, "retried mark_read succeeded", func() bool {
+		return d.ReadState(hostID)["s1"].SeenAt == 100 &&
+			len(ah.hub.pendingRead) == 0 &&
+			len(ah.hub.readRetry) == 0 &&
+			len(ah.hub.readInFlight) == 0
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 {
+		t.Fatalf("expected exactly 2 mark_read calls, got %d", calls)
+	}
+}
+
+func TestReadStateDeltaMonotonicMergeAndFinishMarkReadAlert(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.Handle("readstate.mark_read", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		// 模拟主机在 RPC 返回时已经完成 T2=200，但本端仅标读到 T1=100。
+		return hubtest.JSON(sessionproto.ReadStateEntry{
+			TurnEnd:     200,
+			TurnOutcome: chat.OutcomeDone,
+			TurnPreview: "新回合二",
+			SeenAt:      100,
+		})
+	})
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+
+	h, _ := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	var alerts []Alert
+	h.OnAlert(func(al Alert) { alerts = append(alerts, al) })
+
+	// 1) finishMarkRead 返回 TurnEnd=200 > prevTurnEnd=100 且 SeenAt=100 < 200 -> 应弹出 AlertFinished 并保持 Unread。
+	d.PushReadState(a.ID, hostlink.ReadStateUpdate{
+		Full: true,
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 100, TurnOutcome: chat.OutcomeDone, TurnPreview: "一"},
+		},
+	})
+	h.MarkSeen(hostlink.Session{Backend: a.ID, ID: "s1"})
+	if got := h.readState[a.ID]["s1"]; got.TurnEnd != 200 || got.SeenAt != 100 {
+		t.Fatalf("unexpected entry after finishMarkRead: %+v", got)
+	}
+	if got := h.Status(hostlink.Session{Backend: a.ID, ID: "s1"}, Local{}).Activity; got != Unread {
+		t.Fatalf("s1 should remain Unread after partial mark_read(100/200), got %v", got)
+	}
+	foundT2 := false
+	for _, al := range alerts {
+		if al.Kind == AlertFinished && al.Preview == "新回合二" {
+			foundT2 = true
+		}
+	}
+	if !foundT2 {
+		t.Fatalf("finishMarkRead discovering TurnEnd=200 should emit AlertFinished, got %+v", alerts)
+	}
+
+	// 2) 乱序旧增量 update(TurnEnd=200, SeenAt=0) 不得把 SeenAt 从 100 回退到 0。
+	d.PushReadState(a.ID, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, TurnPreview: "旧预览", SeenAt: 0},
+		},
+	})
+	if got := h.readState[a.ID]["s1"].SeenAt; got != 100 {
+		t.Fatalf("out-of-order delta regressed SeenAt to %d, want 100", got)
+	}
+
+	// 3) 已读完时乱序旧增量不得复活 TurnPreview。
+	d.PushReadState(a.ID, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, SeenAt: 200},
+		},
+	})
+	d.PushReadState(a.ID, hostlink.ReadStateUpdate{
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, TurnPreview: "复活预览", SeenAt: 0},
+		},
+	})
+	if got := h.readState[a.ID]["s1"]; got.SeenAt != 200 || got.TurnPreview != "" {
+		t.Fatalf("out-of-order delta regressed read entry: %+v", got)
+	}
+}
+
+func TestReadStateUnwatchedForegroundHostAutoMarksRead(t *testing.T) {
+	d := hubtest.NewDevices()
+	var mu sync.Mutex
+	var markCalls []int64
+	d.Handle("readstate.mark_read", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		upTo := int64(c.Uint64("up_to"))
+		mu.Lock()
+		markCalls = append(markCalls, upTo)
+		mu.Unlock()
+		return hubtest.JSON(sessionproto.ReadStateEntry{
+			TurnEnd:     upTo,
+			TurnOutcome: chat.OutcomeDone,
+			SeenAt:      upTo,
+		})
+	})
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":200}`)
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, testPorts(d))
+	var hostA, hostB, convID string
+	ah.do(func() {
+		a, _ := ah.hub.AddHost("a", "", d.Found("a"))
+		b, _ := ah.hub.AddHost("b", "", d.Found("b"))
+		hostA, hostB = a.ID, b.ID
+		ah.hub.Start()
+		ah.hub.ListOnly(hostB)
+		if ah.hub.watches[hostA] != nil {
+			t.Fatal("hostA must be unwatched under ListOnly(hostB)")
+		}
+		// 即使 h.readState[hostA] 为空，前台打开 hostA 的会话收到 turn_end=200 也应主动上报已读。
+		convID = ah.hub.OpenSession(hostlink.Session{Backend: hostA, ID: "s1", Harness: "agy"})
+	})
+	ah.waitFor(t, 3*time.Second, "unwatched hostA auto-marked 200", func() bool {
+		return ah.hub.IsTurnRead(hostA, "s1", 200) && len(ah.hub.pendingRead) == 0
+	})
+	// 随后 chatConn 推进到 turn_end=300（哪怕 h.readState[hostA] 停留在 200 旧值），仍应自动推进到 300。
+	ah.do(func() {
+		convName := ah.hub.Conv(convID).Conv.Name()
+		d.Chat(hostA).Push(`{"type":"conv.turn","conv":"` + convName + `","phase":"finished","outcome":"done","turn_end":300}`)
+	})
+	ah.waitFor(t, 3*time.Second, "unwatched hostA auto-marked 300", func() bool {
+		return ah.hub.IsTurnRead(hostA, "s1", 300) && len(ah.hub.pendingRead) == 0
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(markCalls, []int64{200, 300}) {
+		t.Fatalf("expected mark_read calls [200 300], got %v", markCalls)
+	}
+}
+
+func TestReadStateBackgroundTurnFinishWithdrawnOnFullReconnect(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s1","busy":false,"loading_history":false,"items_sync":"unchanged","turn_end":100}`)
+			}
+			return nil, nil
+		})
+	}
+	h, _ := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	var alerts []Alert
+	var events []ConvEvent
+	h.OnAlert(func(al Alert) { alerts = append(alerts, al) })
+	h.OnConvEvent(func(ev ConvEvent) { events = append(events, ev) })
+
+	// 模拟 Android 退后台断开 WatchSessions，但在 chatConn 收到 conv.turn(finished, turn_end=200)。
+	convID := h.OpenSession(hostlink.Session{Backend: a.ID, ID: "s1", Harness: "agy"})
+	convName := h.Conv(convID).Conv.Name()
+	h.SetAway(true)
+	if h.watches[a.ID] != nil {
+		t.Fatal("SetAway(true) should unwatch host")
+	}
+	d.Chat(a.ID).Push(`{"type":"conv.turn","conv":"` + convName + `","phase":"finished","outcome":"done","turn_end":200,"preview":"后台完成"}`)
+	if got := h.localFinishedTurnEnd[Key(hostlink.Session{Backend: a.ID, ID: "s1"})]; got != 200 {
+		t.Fatalf("expected localFinishedTurnEnd=200, got %d", got)
+	}
+
+	// 回前台时未聚焦/不在底部阅读 s1，Full=true 但 SeenAt=100 < 200：不应撤通知。
+	h.SetWindowFocused(false)
+	h.SetAway(false)
+	alerts = nil
+	events = nil
+	h.readStateReceived(a.ID, hostlink.ReadStateUpdate{
+		Full: true,
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, SeenAt: 100},
+		},
+	})
+	for _, ev := range events {
+		if ev.Type == EventSessionRead {
+			t.Fatalf("SeenAt=100 < 200 must not emit EventSessionRead: %+v", events)
+		}
+	}
+
+	// 另一台设备读完 200 后重连 Full=true（SeenAt=200 >= 200）：必须立即发 AlertRead + EventSessionRead 撤通知并清理。
+	h.readStateReceived(a.ID, hostlink.ReadStateUpdate{
+		Full: true,
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, SeenAt: 200},
+		},
+	})
+	hasAlertRead := false
+	for _, al := range alerts {
+		if al.Kind == AlertRead && al.Session.ID == "s1" {
+			hasAlertRead = true
+		}
+	}
+	hasEvRead := false
+	for _, ev := range events {
+		if ev.Type == EventSessionRead && ev.SessionID == "s1" {
+			hasEvRead = true
+		}
+	}
+	if !hasAlertRead || !hasEvRead {
+		t.Fatalf("expected AlertRead and EventSessionRead on full reconnect, alerts=%+v events=%+v", alerts, events)
+	}
+	if _, exists := h.localFinishedTurnEnd[Key(hostlink.Session{Backend: a.ID, ID: "s1"})]; exists {
+		t.Fatal("localFinishedTurnEnd should be deleted after withdrawal")
+	}
+}
+
+func TestReadStateIsTurnRead(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	key := Key(hostlink.Session{Backend: a.ID, ID: "s1"})
+
+	if h.IsTurnRead(a.ID, "s1", 0) || h.IsTurnRead(a.ID, "s1", 100) {
+		t.Fatal("expected false for turnEnd<=0 or unseen session")
+	}
+	h.readState[a.ID] = map[string]hostlink.ReadStateEntry{
+		"s1": {TurnEnd: 200, SeenAt: 100},
+	}
+	if !h.IsTurnRead(a.ID, "s1", 100) {
+		t.Fatal("expected true when SeenAt == turnEnd")
+	}
+	if h.IsTurnRead(a.ID, "s1", 150) {
+		t.Fatal("expected false when SeenAt < turnEnd")
+	}
+	h.pendingRead[key] = 150
+	if !h.IsTurnRead(a.ID, "s1", 150) {
+		t.Fatal("expected true when pendingRead >= turnEnd")
+	}
+	if h.IsTurnRead(a.ID, "s1", 200) {
+		t.Fatal("expected false when max(SeenAt, pendingRead) < turnEnd")
+	}
+}
+
+func TestReadStateReconnectOrderSuppressesStaleAlertBeforeActivity(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	var alerts []Alert
+	h.OnAlert(func(al Alert) { alerts = append(alerts, al) })
+
+	// 1) 建立 answering 的 activity 基线后退后台断开 WatchSessions（保留 lastKnownActivity）。
+	d.PushActivity(a.ID, map[string]hostlink.Activity{
+		"s1": {State: "answering", TurnEnd: 100},
+	})
+	h.SetPresence(true, boolPtr(false), boolPtr(true), boolPtr(false))
+	if slices.Contains(d.Watching(), a.ID) {
+		t.Fatal("expected host unwatched while screen off")
+	}
+
+	// 2) 重连后按 hub/host/devices.go 的顺序先收到 readstate.update(Full=true, SeenAt=200)，再收到 conv.activity(idle, TurnEnd=200)。
+	h.SetPresence(false, boolPtr(false), boolPtr(false), boolPtr(false))
+	d.PushReadState(a.ID, hostlink.ReadStateUpdate{
+		Full: true,
+		Entries: map[string]hostlink.ReadStateEntry{
+			"s1": {TurnEnd: 200, TurnOutcome: chat.OutcomeDone, SeenAt: 200},
+		},
+	})
+	d.PushActivity(a.ID, map[string]hostlink.Activity{
+		"s1": {State: "idle", TurnEnd: 200, TurnOutcome: chat.OutcomeDone, TurnPreview: "already read"},
+	})
+	for _, al := range alerts {
+		if al.Kind == AlertFinished {
+			t.Fatalf("already-read session must suppress AlertFinished on reconnect: %+v", alerts)
+		}
 	}
 }
 

@@ -1014,14 +1014,18 @@ func (c *Conversation) turnFinished(outcome string) {
 	now := c.deps.now()
 	c.turnOutcome = outcome
 	c.turnPreview = turnPreviewOf(c.r.Items, outcome, c.cwd, c.deps.Store.Home)
-	if c.session != "" && c.delegatedTaskID == "" && outcome != outcomeStopped && c.deps.ReadState.RecordTurnFinish != nil {
-		if entry, ok := c.deps.ReadState.RecordTurnFinish(c.session, now, outcome, c.turnPreview); ok {
-			c.turnEnd = entry.TurnEnd
+	var msgTurnEnd int64
+	if outcome != outcomeStopped {
+		if c.session != "" && c.delegatedTaskID == "" && c.deps.ReadState.RecordTurnFinish != nil {
+			if entry, ok := c.deps.ReadState.RecordTurnFinish(c.session, now, outcome, c.turnPreview); ok {
+				c.turnEnd = entry.TurnEnd
+			} else {
+				c.turnEnd = max(c.turnEnd, now)
+			}
 		} else {
 			c.turnEnd = max(c.turnEnd, now)
 		}
-	} else {
-		c.turnEnd = max(c.turnEnd, now)
+		msgTurnEnd = c.turnEnd
 	}
 	var answer string
 	if c.hasSilentHolder() {
@@ -1037,7 +1041,7 @@ func (c *Conversation) turnFinished(outcome string) {
 			Phase:      "finished",
 			Outcome:    outcome,
 			StopReason: c.lastStopReason,
-			TurnEnd:    c.turnEnd,
+			TurnEnd:    msgTurnEnd,
 			Text:       said.String(),
 			Code:       said.Key,
 			Preview:    c.turnPreview,

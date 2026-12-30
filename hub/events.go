@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -269,6 +270,9 @@ func (h *Hub) wireClientEvents(backend string, cl *chat.Client) {
 	cl.SetEvents(chat.Events{
 		OnState: func(conv *chat.Conversation, prev, next chat.State) {
 			h.post(func() { h.handleStateEvent(backend, conv, prev, next) })
+		},
+		OnReadReady: func(conv *chat.Conversation) {
+			h.post(h.maybeAutoMarkRead)
 		},
 		OnTurnFinish: func(conv *chat.Conversation, turn chat.Turn, answer string, clearBusy func()) {
 			if !h.hasEventHandler.Load() {
@@ -536,6 +540,10 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 
 	ev.Type = EventTurnFinished
 	ev.Busy = conv.Busy()
+	if !stopped && turn.TurnEnd > 0 && sid != "" {
+		key := Key(hostlink.Session{Backend: backend, ID: sid})
+		h.localFinishedTurnEnd[key] = max(h.localFinishedTurnEnd[key], turn.TurnEnd)
+	}
 	h.emitConvEvent(ev)
 
 	h.maybeAutoMarkRead()

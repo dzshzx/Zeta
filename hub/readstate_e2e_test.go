@@ -434,3 +434,57 @@ func TestReadStateE2EArchiveAndDeleteCleanup(t *testing.T) {
 		t.Fatalf("archived session %s should be marked read in read_state.json: %s", sidArch, data)
 	}
 }
+
+func TestReadStateE2EReconnectSuppressesReadAlertBeforeActivity(t *testing.T) {
+	e := newE2E(t, `{"steps":[{"text":"重连期间已读"}]}`+"\n")
+	const sid = "aaaaaaaa-0000-4000-8000-000000000108"
+	seedAgySession(t, e.server.Home, sid, e.server.Home, "", "防重连误报")
+
+	hubA := e.hub
+	hubB := e.another(t)
+	var muB sync.Mutex
+	var alertsB []Alert
+	hubB.OnAlert(func(al Alert) { muB.Lock(); alertsB = append(alertsB, al); muB.Unlock() })
+
+	hubA.Start()
+	hubB.Start()
+	hostID := hubA.Hosts()[0].ID
+	sess := hostlink.Session{ID: sid, Backend: hostID, Harness: "agy"}
+	e.until(t, "hubB 初始就绪", func() bool { return find(hubB, sid).ID != "" })
+
+	// hubB 先看到会话在 answering 状态以建立 activity 基线（或直接写入真实 turn 并验证重连后无误报）。
+	openAndWaitConv(t, e, hubA, sid)
+	hubA.SetWindowFocused(true)
+	hubB.SetAway(false)
+	// hubB 退后台断订阅（保留 lastKnownActivity），期间 hubA 完成一轮并已读。
+	hubB.SetAway(true)
+	runOneTurn(t, e, hubA, sid, "完成并已读")
+	e.until(t, "hubA 已自动标已读", func() bool {
+		rs := hubA.readState[hostID][sid]
+		return rs.TurnEnd > 0 && rs.SeenAt >= rs.TurnEnd
+	})
+
+	// 预设 hubB 的 lastKnownActivity 为 answering，确保重连时若 conv.activity 先于 readstate.update 到达必会误弹 AlertFinished。
+	hubB.lastKnownActivity[hostID] = map[string]hostlink.Activity{
+		sid: {State: "answering", TurnEnd: 1},
+	}
+
+	// hubB 回前台重连：readstate.watch 排在 conv.activity 之前，必先应用 SeenAt==TurnEnd 再处理 activity，绝不误弹 AlertFinished。
+	hubB.SetAway(false)
+	e.until(t, "hubB 重连同步已读水位", func() bool {
+		rs := hubB.readState[hostID][sid]
+		return rs.TurnEnd > 0 && rs.SeenAt >= rs.TurnEnd
+	})
+	e.until(t, "hubB 收到 conv.activity", func() bool {
+		_, ok := hubB.activity[hostID][sid]
+		return ok
+	})
+	if hasAlert(&muB, &alertsB, AlertFinished, sid) {
+		muB.Lock()
+		defer muB.Unlock()
+		t.Fatalf("readstate.watch before conv.activity must suppress already-read AlertFinished on reconnect: %+v", alertsB)
+	}
+	if hubB.Status(sess, Local{}).Activity == Unread {
+		t.Fatal("hubB should not show Unread after reconnect")
+	}
+}

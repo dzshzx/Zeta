@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -13,8 +14,9 @@ func TestConvReadStateIntegration(t *testing.T) {
 	const sid2 = "22222222-2222-4222-8222-222222222222"
 
 	h := newHarness(t)
-	nowMs := int64(2000)
-	h.m.deps.Now = func() time.Time { return time.UnixMilli(nowMs) }
+	var nowMs atomic.Int64
+	nowMs.Store(2000)
+	h.m.deps.Now = func() time.Time { return time.UnixMilli(nowMs.Load()) }
 
 	var calls int
 	stored := map[string]sessionproto.ReadStateEntry{
@@ -64,7 +66,7 @@ func TestConvReadStateIntegration(t *testing.T) {
 	}
 
 	// 3) stopped 回合不调用 RecordTurnFinish，且时钟落后时不回退 c.turnEnd（保持单调不变量，避免因果水位倒挂卡住未读）。
-	nowMs = 3000
+	nowMs.Store(3000)
 	h.call(1, "conv.send", map[string]any{"conv": "hist", "text": "停"})
 	h.settle(cHist)
 	u2 := l.lines("user")[1]["uuid"].(string)
@@ -98,6 +100,86 @@ func TestConvReadStateIntegration(t *testing.T) {
 	h.settle(cFresh)
 	if got := h.state(2, "turn_end"); got != float64(8889) {
 		t.Fatalf("setSession 水合后 conv.state turn_end=%v，期望 8889", got)
+	}
+}
+
+func TestConvReadStateStoppedDoesNotAdvanceTurnEnd(t *testing.T) {
+	const sid = "33333333-3333-4333-8333-333333333333"
+	h := newHarness(t)
+	var nowMs atomic.Int64
+	nowMs.Store(1000)
+	h.m.deps.Now = func() time.Time { return time.UnixMilli(nowMs.Load()) }
+
+	stored := map[string]sessionproto.ReadStateEntry{}
+	var recordCalls int
+	h.m.deps.ReadState = ReadStateHooks{
+		Get: func(session string) sessionproto.ReadStateEntry {
+			return stored[session]
+		},
+		RecordTurnFinish: func(session string, now int64, outcome, preview string) (sessionproto.ReadStateEntry, bool) {
+			recordCalls++
+			prev := stored[session]
+			next := sessionproto.ReadStateEntry{
+				TurnEnd:     max(now, prev.TurnEnd+1, prev.SeenAt+1),
+				TurnOutcome: outcome,
+				TurnPreview: preview,
+				SeenAt:      prev.SeenAt,
+			}
+			stored[session] = next
+			return next, true
+		},
+	}
+
+	// 1) T1 在 now=1000 完成。
+	h.call(1, "conv.open", map[string]any{"conv": "s", "session": sid, "cwd": "/w"})
+	c := h.conv(1, "s")
+	h.settle(c)
+	h.call(1, "conv.send", map[string]any{"conv": "s", "text": "t1"})
+	h.settle(c)
+	l := h.link(0)
+	u1 := l.lines("user")[0]["uuid"].(string)
+	h.feed(c, l, lifecycle(u1, "started"), initLine(sid), resultFor(u1), lifecycle(u1, "completed"))
+	if got := h.state(1, "turn_end"); got != float64(1000) {
+		t.Fatalf("T1 done 后 conv.state turn_end=%v，期望 1000", got)
+	}
+
+	// 2) 时钟拨快至 now=5000 后 stopped：conv.state.turn_end 必须保持 1000，conv.turn.turn_end 必须为 0。
+	nowMs.Store(5000)
+	h.call(1, "conv.send", map[string]any{"conv": "s", "text": "stop-me"})
+	h.settle(c)
+	u2 := l.lines("user")[1]["uuid"].(string)
+	h.call(1, "conv.interrupt", map[string]any{"conv": "s"})
+	h.feed(c, l, lifecycle(u2, "queued"), lifecycle(u2, "cancelled"))
+	if recordCalls != 1 {
+		t.Fatalf("stopped 回合不应调用 RecordTurnFinish，实得 %d", recordCalls)
+	}
+	if got := h.state(1, "turn_end"); got != float64(1000) {
+		t.Fatalf("stopped(now=5000) 不得污染 conv.state turn_end，实得 %v，期望 1000", got)
+	}
+	turns := h.client(1).turns
+	lastTurn := turns[len(turns)-1]
+	if lastTurn["outcome"] != sessionproto.TurnOutcomeStopped {
+		t.Fatalf("期望最后一条 conv.turn outcome=stopped，实得 %+v", lastTurn)
+	}
+	if got, _ := lastTurn["turn_end"].(float64); got != 0 {
+		t.Fatalf("stopped 的 conv.turn.turn_end 必须为 0，实得 %v (%+v)", lastTurn["turn_end"], lastTurn)
+	}
+
+	// 3) NTP 回拨至 now=3000 后完成 T2：turn_end 正常落到 3000（此前从未超过 1000）。
+	nowMs.Store(3000)
+	h.call(1, "conv.send", map[string]any{"conv": "s", "text": "t2"})
+	h.settle(c)
+	u3 := l.lines("user")[2]["uuid"].(string)
+	h.feed(c, l, lifecycle(u3, "started"), resultFor(u3), lifecycle(u3, "completed"))
+	if recordCalls != 2 {
+		t.Fatalf("T2 done 应调用 RecordTurnFinish，实得 %d", recordCalls)
+	}
+	if got := h.state(1, "turn_end"); got != float64(3000) {
+		t.Fatalf("T2 done 后 conv.state turn_end=%v，期望 3000", got)
+	}
+	turns = h.client(1).turns
+	if got, _ := turns[len(turns)-1]["turn_end"].(float64); got != 3000 {
+		t.Fatalf("T2 done 后 conv.turn turn_end=%v，期望 3000", got)
 	}
 }
 

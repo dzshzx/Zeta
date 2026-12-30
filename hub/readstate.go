@@ -33,6 +33,39 @@ func (h *Hub) isUserPresent() bool {
 	return h.windowFocused && !h.effectiveAway() && !h.silent.Load()
 }
 
+func mergeReadStateEntry(a, b hostlink.ReadStateEntry) hostlink.ReadStateEntry {
+	out := a
+	if b.TurnEnd > out.TurnEnd {
+		out.TurnEnd = b.TurnEnd
+		out.TurnOutcome = b.TurnOutcome
+		out.TurnPreview = b.TurnPreview
+	} else if b.TurnEnd == out.TurnEnd {
+		if out.TurnOutcome == "" {
+			out.TurnOutcome = b.TurnOutcome
+		}
+		if out.TurnPreview == "" {
+			out.TurnPreview = b.TurnPreview
+		}
+	}
+	if b.SeenAt > out.SeenAt {
+		out.SeenAt = b.SeenAt
+	}
+	if out.TurnEnd > 0 && out.SeenAt >= out.TurnEnd {
+		out.TurnPreview = ""
+	}
+	return out
+}
+
+// IsTurnRead 报告指定会话的 turnEnd 回合是否已被本端或远端确认已读（含乐观 pendingRead 水位）。主线程上调用。
+func (h *Hub) IsTurnRead(backend, session string, turnEnd int64) bool {
+	if backend == "" || session == "" || turnEnd <= 0 {
+		return false
+	}
+	key := Key(hostlink.Session{Backend: backend, ID: session})
+	seen := max(h.readState[backend][session].SeenAt, h.pendingRead[key])
+	return seen >= turnEnd
+}
+
 func (h *Hub) unreadEntry(backend, session string) (hostlink.ReadStateEntry, bool) {
 	if backend == "" || session == "" {
 		return hostlink.ReadStateEntry{}, false
@@ -104,6 +137,17 @@ func (h *Hub) readStateReceived(backend string, u hostlink.ReadStateUpdate) {
 				h.emitSessionRead(backend, sid)
 			}
 		}
+		for key, finTurnEnd := range h.localFinishedTurnEnd {
+			sid, ok := strings.CutPrefix(key, prefix)
+			if !ok {
+				continue
+			}
+			entry, exists := next[sid]
+			if !exists || entry.TurnEnd == 0 || entry.SeenAt >= finTurnEnd {
+				delete(h.localFinishedTurnEnd, key)
+				h.emitSessionRead(backend, sid)
+			}
+		}
 		// 全量快照仅同步未读角标与待办中心，绝不补发历史积压的 AlertFinished 弹窗。
 	} else {
 		bySession := h.readState[backend]
@@ -138,15 +182,16 @@ func (h *Hub) readStateReceived(backend string, u hostlink.ReadStateUpdate) {
 				}
 				continue
 			}
-			bySession[sid] = next
-			if pending := h.pendingRead[key]; pending > 0 && (next.TurnEnd == 0 || next.SeenAt >= pending) {
+			merged := mergeReadStateEntry(prev, next)
+			bySession[sid] = merged
+			if pending := h.pendingRead[key]; pending > 0 && (merged.TurnEnd == 0 || merged.SeenAt >= pending) {
 				delete(h.pendingRead, key)
 			}
 			_, nowUnread := h.unreadEntry(backend, sid)
 			if priorUnread[sid] && !nowUnread {
 				h.emitSessionRead(backend, sid)
-			} else if nowUnread && next.TurnEnd > prev.TurnEnd {
-				h.maybeAlertFinished(backend, sid, next.TurnEnd, next.TurnOutcome, next.TurnPreview)
+			} else if nowUnread && merged.TurnEnd > prev.TurnEnd {
+				h.maybeAlertFinished(backend, sid, merged.TurnEnd, merged.TurnOutcome, merged.TurnPreview)
 			}
 		}
 	}
@@ -199,15 +244,26 @@ func (h *Hub) maybeAutoMarkRead() {
 	if sid == "" {
 		return
 	}
-	entry, unread := h.unreadEntry(e.backend, sid)
-	if !unread {
-		return
-	}
 	observed := e.conv.ObservedTurnEnd()
 	if observed <= 0 {
 		return
 	}
-	upTo := min(entry.TurnEnd, observed)
+	key := Key(hostlink.Session{Backend: e.backend, ID: sid})
+	entry := h.readState[e.backend][sid]
+	knownSeen := max(entry.SeenAt, h.pendingRead[key])
+	var upTo int64
+	if h.watches[e.backend] == nil {
+		upTo = observed
+	} else {
+		unreadEntry, unread := h.unreadEntry(e.backend, sid)
+		if !unread {
+			return
+		}
+		upTo = min(unreadEntry.TurnEnd, observed)
+	}
+	if upTo <= knownSeen {
+		return
+	}
 	h.markReadUpTo(hostlink.Session{Backend: e.backend, ID: sid}, upTo)
 }
 
@@ -224,20 +280,33 @@ func (h *Hub) markReadUpTo(s hostlink.Session, upTo int64) {
 	if h.closed || s.Backend == "" || s.ID == "" || upTo <= 0 {
 		return
 	}
-	entry, wasUnread := h.unreadEntry(s.Backend, s.ID)
-	if !wasUnread {
-		return
-	}
-	if upTo > entry.TurnEnd {
-		upTo = entry.TurnEnd
-	}
-	if upTo <= entry.SeenAt {
-		return
-	}
 	key := Key(s)
+	watched := h.watches[s.Backend] != nil
+	entry, wasUnread := h.unreadEntry(s.Backend, s.ID)
+	if watched {
+		if !wasUnread {
+			return
+		}
+		if upTo > entry.TurnEnd {
+			upTo = entry.TurnEnd
+		}
+		if upTo <= entry.SeenAt {
+			return
+		}
+	} else {
+		if cur, found := h.Session(s.Backend, s.ID); found && cur.Archived {
+			return
+		}
+		knownSeen := max(h.readState[s.Backend][s.ID].SeenAt, h.pendingRead[key])
+		if upTo <= knownSeen {
+			return
+		}
+	}
 	h.pendingRead[key] = max(h.pendingRead[key], upTo)
-	if _, stillUnread := h.unreadEntry(s.Backend, s.ID); !stillUnread {
-		h.emitSessionRead(s.Backend, s.ID)
+	if wasUnread {
+		if _, stillUnread := h.unreadEntry(s.Backend, s.ID); !stillUnread {
+			h.emitSessionRead(s.Backend, s.ID)
+		}
 	}
 	h.revs.Sessions++
 	h.revs.Side++
@@ -268,6 +337,7 @@ func (h *Hub) sendPendingRead(backend, sid string) {
 		return
 	}
 	if _, busy := h.readInFlight[key]; busy {
+		h.readRetry[key] = true
 		return
 	}
 	r := h.Remote(backend)
@@ -287,32 +357,35 @@ func (h *Hub) sendPendingRead(backend, sid string) {
 
 func (h *Hub) finishMarkRead(backend, sid, key string, want int64, resp sessionproto.ReadStateEntry, err error) {
 	delete(h.readInFlight, key)
+	retry := h.readRetry[key]
+	delete(h.readRetry, key)
 	if h.closed || h.hostIndex(backend) < 0 {
 		return
 	}
 	if err != nil {
-		// 离线或暂时失败：保留 pendingRead，待下次 readstate.update(full=true) 或 greeted 重试。
+		// 若在途期间发生了重连或全量同步，立即重发；否则保留 pendingRead 待下次冲刷。
+		if retry {
+			h.sendPendingRead(backend, sid)
+		}
 		return
 	}
+	watched := h.watches[backend] != nil
 	bySession := h.readState[backend]
 	cur, exists := bySession[sid]
-	if !exists || resp.Empty() {
+	if resp.Empty() || (!exists && watched) {
 		delete(h.pendingRead, key)
 		return
 	}
+	if !exists {
+		if bySession == nil {
+			bySession = map[string]hostlink.ReadStateEntry{}
+			h.readState[backend] = bySession
+		}
+	}
 	_, wasUnread := h.unreadEntry(backend, sid)
+	prevTurnEnd := cur.TurnEnd
 	prevSeen := cur.SeenAt
-	if resp.TurnEnd > cur.TurnEnd {
-		cur.TurnEnd = resp.TurnEnd
-		cur.TurnOutcome = resp.TurnOutcome
-		cur.TurnPreview = resp.TurnPreview
-	}
-	if resp.SeenAt > cur.SeenAt {
-		cur.SeenAt = resp.SeenAt
-	}
-	if cur.TurnEnd > 0 && cur.SeenAt >= cur.TurnEnd {
-		cur.TurnPreview = ""
-	}
+	cur = mergeReadStateEntry(cur, hostlink.ReadStateEntry(resp))
 	bySession[sid] = cur
 	if pending := h.pendingRead[key]; pending > 0 {
 		if cur.SeenAt >= pending || pending <= want {
@@ -321,8 +394,12 @@ func (h *Hub) finishMarkRead(backend, sid, key string, want int64, resp sessionp
 			h.sendPendingRead(backend, sid)
 		}
 	}
-	if cur.SeenAt != prevSeen {
-		if _, nowUnread := h.unreadEntry(backend, sid); wasUnread && !nowUnread {
+	if cur.TurnEnd != prevTurnEnd || cur.SeenAt != prevSeen {
+		_, nowUnread := h.unreadEntry(backend, sid)
+		if watched && cur.TurnEnd > prevTurnEnd && nowUnread {
+			h.maybeAlertFinished(backend, sid, cur.TurnEnd, cur.TurnOutcome, cur.TurnPreview)
+		}
+		if wasUnread && !nowUnread {
 			h.emitSessionRead(backend, sid)
 		}
 		h.revs.Sessions++
@@ -344,14 +421,25 @@ func (h *Hub) clearHostReadState(id string) {
 			delete(h.readInFlight, key)
 		}
 	}
+	for key := range h.readRetry {
+		if strings.HasPrefix(key, prefix) {
+			delete(h.readRetry, key)
+		}
+	}
 	for key := range h.lastAlertedTurnEnd {
 		if strings.HasPrefix(key, prefix) {
 			delete(h.lastAlertedTurnEnd, key)
 		}
 	}
+	for key := range h.localFinishedTurnEnd {
+		if strings.HasPrefix(key, prefix) {
+			delete(h.localFinishedTurnEnd, key)
+		}
+	}
 }
 
 func (h *Hub) emitSessionRead(backend, session string) {
+	delete(h.localFinishedTurnEnd, Key(hostlink.Session{Backend: backend, ID: session}))
 	h.alert(backend, session, AlertRead, "", "")
 	if h.hasEventHandler.Load() {
 		h.emitConvEvent(ConvEvent{

@@ -940,6 +940,11 @@ func (c *chatConn) handleConnected(h *Hub) {
 }
 
 func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
+	h.post(func() {
+		if h.conns[c.id] == c {
+			h.flushPendingReads(c.id)
+		}
+	})
 	api := coreapi.New(c)
 	c.syncPhoneProvider(ctx, h, 10*time.Second)
 	h.run(func() {
@@ -953,6 +958,11 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	if ctx.Err() != nil || !c.isCurrentGen(gen) {
 		return
 	}
+	h.post(func() {
+		if h.conns[c.id] == c {
+			h.maybeAutoMarkRead()
+		}
+	})
 	if h.silent.Load() && !h.grace.Load() {
 		h.post(func() { h.reconcileHost(c.id) })
 	}
