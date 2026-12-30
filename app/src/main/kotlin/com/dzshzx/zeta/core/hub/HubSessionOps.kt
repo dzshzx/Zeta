@@ -296,6 +296,12 @@ internal constructor(
             buildJsonObject { put("at_bottom", atBottom) },
         )
 
+    fun setWindowFocused(focused: Boolean) =
+        submitRpc(
+            "session.window_focused",
+            buildJsonObject { put("focused", focused) },
+        )
+
     fun addProbed(token: String): Result<AddedHost> =
         callAddHost("add", buildJsonObject { put("token", token) })
 

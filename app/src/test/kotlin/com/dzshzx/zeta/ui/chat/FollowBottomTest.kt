@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -41,6 +43,10 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.UserItem
@@ -56,6 +62,7 @@ import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.overlay.FakeWindowInfo
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -339,6 +346,126 @@ class FollowBottomTest : ComposeUiTest() {
         advanceUi()
         runtime.host.flushSync()
         assertEquals("点击回到底部应重新上报 at_bottom=true，实际=$reported", true, reported.lastOrNull())
+    }
+
+    @Test
+    fun chatScreenReportsDrawerPagesAndWindowFocusChanges() {
+        val reportedBottom = CopyOnWriteArrayList<Boolean>()
+        val reportedFocus = CopyOnWriteArrayList<Boolean>()
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .onCall("session.reading_bottom") { params ->
+                    params.bool("at_bottom")?.let(reportedBottom::add)
+                    buildJsonObject { put("ok", true) }
+                }
+                .onCall("session.window_focused") { params ->
+                    params.bool("focused")?.let(reportedFocus::add)
+                    buildJsonObject { put("ok", true) }
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.showChat("抽屉与分屏焦点上报", chatTurns("wf", 0 until 8))
+        val windowInfo = FakeWindowInfo(initialFocused = true)
+        val owner =
+            object : LifecycleOwner {
+                val registry =
+                    LifecycleRegistry(this).apply { currentState = Lifecycle.State.RESUMED }
+
+                override val lifecycle: Lifecycle
+                    get() = registry
+            }
+        var paneOpen by mutableStateOf(false)
+        var pagesOpen by mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalWindowInfo provides windowInfo,
+                LocalLifecycleOwner provides owner,
+            ) {
+                ProvideAppModules(runtime) {
+                    ZetaTheme {
+                        ChatScreen(
+                            onOpenPane = {},
+                            onOpenSettings = {},
+                            paneOpen = paneOpen,
+                            pagesOpen = pagesOpen,
+                        )
+                    }
+                }
+            }
+        }
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals("初始贴底应上报 at_bottom=true，实际=$reportedBottom", true, reportedBottom.lastOrNull())
+        assertEquals("初始获焦应上报 focused=true，实际=$reportedFocus", true, reportedFocus.lastOrNull())
+
+        paneOpen = true
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals(
+            "侧栏抽屉遮挡时应上报 at_bottom=false，实际=$reportedBottom",
+            false,
+            reportedBottom.lastOrNull(),
+        )
+
+        paneOpen = false
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals(
+            "关闭侧栏抽屉后应恢复上报 at_bottom=true，实际=$reportedBottom",
+            true,
+            reportedBottom.lastOrNull(),
+        )
+
+        pagesOpen = true
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals(
+            "上层全屏页面打开时应上报 at_bottom=false，实际=$reportedBottom",
+            false,
+            reportedBottom.lastOrNull(),
+        )
+
+        pagesOpen = false
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals(
+            "关闭上层全屏页面后应恢复上报 at_bottom=true，实际=$reportedBottom",
+            true,
+            reportedBottom.lastOrNull(),
+        )
+
+        // 分屏操作另一应用：Activity 保持 STARTED/RESUMED，但窗口失焦
+        compose.runOnUiThread {
+            owner.registry.currentState = Lifecycle.State.STARTED
+            windowInfo.isWindowFocused = false
+        }
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals("分屏失焦时应上报 focused=false，实际=$reportedFocus", false, reportedFocus.lastOrNull())
+
+        compose.runOnUiThread { windowInfo.isWindowFocused = true }
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals("重新获焦时应上报 focused=true，实际=$reportedFocus", true, reportedFocus.lastOrNull())
+
+        // 即使窗口焦点状态仍为 true，生命周期退至 CREATED 也必须上报 focused=false
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.CREATED }
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals(
+            "生命周期停止时应上报 focused=false，实际=$reportedFocus",
+            false,
+            reportedFocus.lastOrNull(),
+        )
+
+        compose.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+        advanceUi()
+        runtime.host.flushSync()
+        assertEquals(
+            "生命周期恢复且窗口获焦时应上报 focused=true，实际=$reportedFocus",
+            true,
+            reportedFocus.lastOrNull(),
+        )
     }
 
     @Test

@@ -37,12 +37,14 @@ import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.ChatItem
@@ -100,7 +102,25 @@ fun ChatScreen(
     onOpenHarnessConfig: ((Conversation, HarnessConfigCommand) -> Unit)? = null,
 ) {
     val conversations = LocalConversations.current
+    val sessionList = LocalSessionList.current
     val deviceSettings = LocalDeviceSettings.current
+    val windowInfo = LocalWindowInfo.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // 不经 repeatOnLifecycle(STARTED)，确保退后台/分屏失焦期间仍上报 focused=false。
+    LaunchedEffect(windowInfo, sessionList, lifecycle) {
+        val started = mutableStateOf(lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+        val observer = LifecycleEventObserver { source, _ ->
+            started.value = source.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        }
+        lifecycle.addObserver(observer)
+        try {
+            snapshotFlow { windowInfo.isWindowFocused && started.value }
+                .distinctUntilChanged()
+                .collect { focused -> sessionList.setWindowFocused(focused) }
+        } finally {
+            lifecycle.removeObserver(observer)
+        }
+    }
     val conversation = conversations.current
     val find = remember(conversation) { ChatFindState() }
     val listState = remember(conversation) { LazyListState() }
@@ -598,8 +618,22 @@ private fun ConversationBody(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val pageOccluded = LocalPageOccluded.current
-    LaunchedEffect(conversation, follow, listState, sessionList, lifecycle, pageOccluded) {
-        if (pageOccluded) {
+    val pending = whileStarted { conversation.pending }
+    val agentDisplayOpen =
+        flow.overlay is ChatOverlay.AgentDisplayViewer &&
+            conversation.phoneTools != null &&
+            !find.active &&
+            !flow.isPromptSheetVisible(
+                pending = pending,
+                paneOpen = paneOpen,
+                pagesOpen = pagesOpen,
+                hasFullScreenPreview = hasFullScreenPreview,
+                findBarOpen = find.active,
+            )
+    val chatObscured =
+        pageOccluded || paneOpen || pagesOpen || hasFullScreenPreview || agentDisplayOpen
+    LaunchedEffect(conversation, follow, listState, sessionList, lifecycle, chatObscured) {
+        if (chatObscured) {
             sessionList.setReadingAtBottom(false)
             return@LaunchedEffect
         }
@@ -694,7 +728,6 @@ private fun ConversationBody(
         }
     }
     val showEmpty = whileStarted { shouldShowNewChatEmptyState(conversation) } && !hasItems
-    val pending = whileStarted { conversation.pending }
     val hasPendingSheet =
         flow.isPromptSheetVisible(
             pending = pending,

@@ -328,6 +328,11 @@ class SessionList(
         sessionOps?.setReadingAtBottom(atBottom)
     }
 
+    /** 上报当前应用窗口焦点状态（与前后台 away 独立），供中枢在分屏失焦时暂停自动标已读。在主线程上调用。 */
+    fun setWindowFocused(focused: Boolean) {
+        sessionOps?.setWindowFocused(focused)
+    }
+
     private fun applyHubSide(patch: HubSessionPatch) {
         val nowSearching = patch.searching == true
         searching = nowSearching

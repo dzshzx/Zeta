@@ -668,4 +668,44 @@ class HubSessionBridgeTest {
             transport.snapshotRequests,
         )
     }
+
+    @Test
+    fun setWindowFocusedSendsWindowFocusedRpcWithoutResyncOnError() {
+        val reported = mutableListOf<Boolean?>()
+        var failNext = false
+        val transport =
+            InMemoryHubTransport().also(transports::add).onCall("session.window_focused") { params
+                ->
+                reported += params.bool("focused")
+                if (failNext) throw HubException("boom")
+                Json.parseToJsonElement("""{"ok":true}""")
+            }
+        lateinit var bridge: HubBridge
+        val deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { bridge })
+        val sessionList = SessionList(deviceSettings)
+        bridge =
+            HubBridge(deviceSettings = deviceSettings, sessionList = sessionList) { transport }
+                .also(bridges::add)
+        sessionList.attachHubBridge(bridge)
+        bridge.bindClient(transport)
+        assertTrue(bridge.start())
+        bridge.flush()
+        val snapshotsBefore = transport.snapshotRequests
+
+        sessionList.setWindowFocused(false)
+        sessionList.setWindowFocused(true)
+        bridge.flush()
+        assertEquals(listOf(false, true), reported)
+        assertEquals(snapshotsBefore, transport.snapshotRequests)
+
+        failNext = true
+        sessionList.setWindowFocused(false)
+        bridge.flush()
+        assertEquals(listOf(false, true, false), reported)
+        assertEquals(
+            "session.window_focused 失败不应触发全量重同步",
+            snapshotsBefore,
+            transport.snapshotRequests,
+        )
+    }
 }
