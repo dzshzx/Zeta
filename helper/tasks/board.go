@@ -33,9 +33,19 @@ type Board struct {
 	workflowAgents *recent[string]
 }
 
+// StartMeta 携带接回托管进程时 task_started 关联的原始工具调用与记录时间。
+type StartMeta struct {
+	ToolName  string
+	ToolInput json.RawMessage
+	At        int64
+}
+
 type startedTask struct {
-	event *event
-	at    int64
+	taskType     string
+	toolUseID    string
+	description  string
+	subagentType string
+	at           int64
 }
 
 type call struct {
@@ -140,98 +150,13 @@ func (b *Board) FindReadableByToolUse(toolUseID string) (Task, bool) {
 	return *best, true
 }
 
-type event struct {
-	Type            string  `json:"type"`
-	Subtype         string  `json:"subtype"`
-	ParentToolUseID *string `json:"parent_tool_use_id"`
-	Message         *struct {
-		Content []struct {
-			Type  string     `json:"type"`
-			ID    string     `json:"id"`
-			Name  string     `json:"name"`
-			Input *toolInput `json:"input"`
-		} `json:"content"`
-	} `json:"message"` // assistant
-
-	TaskID       string  `json:"task_id"`
-	ToolUseID    string  `json:"tool_use_id"`
-	TaskType     string  `json:"task_type"`
-	Description  *string `json:"description"`
-	SubagentType string  `json:"subagent_type"`
-	Prompt       *string `json:"prompt"`
-	// 接回后台进程时，核心扫托管进程时给 task_started 带上发起它的工具调用和当时的记录时间
-	ZetaTool *struct {
-		Name  string     `json:"name"`
-		Input *toolInput `json:"input"`
-	} `json:"zeta_tool"`
-	ZetaAt *int64 `json:"zeta_at"`
-
-	Tasks []struct { // background_tasks_changed
-		TaskID       string `json:"task_id"`
-		TaskType     string `json:"task_type"`
-		Description  string `json:"description"`
-		SubagentType string `json:"subagent_type"`
-	} `json:"tasks"`
-	Usage *struct { // task_progress
-		ToolUses *int `json:"tool_uses"`
-	} `json:"usage"`
-	WorkflowName     string         `json:"workflow_name"`     // 工作流的 task_started
-	WorkflowProgress []WorkflowItem `json:"workflow_progress"` // 工作流的 task_progress：每次都是整份
-	Patch            *struct {      // task_updated
-		Status      *string `json:"status"`
-		EndTime     *int64  `json:"end_time"`
-		Description string  `json:"description"`
-		Error       *string `json:"error"`
-	} `json:"patch"`
-	Status  string  `json:"status"`  // task_notification
-	Summary *string `json:"summary"` // task_notification
-}
-
-// Observe 处理一行输出事件，返回清单有没有变。now 是收到它的时间（毫秒）。
-func (b *Board) Observe(line []byte, now int64) bool {
-	if f, body, err := bridgeproto.DecodeLenientNoPayload(line); err == nil {
-		return b.observeBusFrame(line, f, body, now)
-	}
-	var e event
-	if !decode(line, &e) {
-		return false
-	}
-	switch e.Type {
-	case "assistant":
-		b.rememberCalls(&e)
-	case "system":
-		switch e.Subtype {
-		case "task_started":
-			return b.taskStarted(&e, now)
-		case "background_tasks_changed":
-			return b.listed(&e, now)
-		case "task_progress":
-			return b.progressed(&e)
-		case "task_updated":
-			return b.patched(&e)
-		case "task_notification":
-			return b.notified(&e, now)
-		}
-	}
-	return false
-}
-
 // ObserveBusFrame 消费已解码的 bridgeproto v2 总线帧，避免调用方重复解析 JSON。
 func (b *Board) ObserveBusFrame(f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
-	return b.observeBusFrame(nil, f, body, now)
-}
-
-func (b *Board) observeBusFrame(rawLine []byte, f bridgeproto.Frame, body bridgeproto.Body, now int64) bool {
 	ts := cmp.Or(f.TimestampMs, now)
 	switch tb := body.(type) {
 	case bridgeproto.ToolCallBody:
 		if f.ParentAgentID == "" && isTaskTool(tb.Name) && tb.ToolCallID != "" {
-			var in toolInput
-			var pin *toolInput
-			if len(tb.RawInput) > 0 && decode(tb.RawInput, &in) {
-				pin = &in
-			}
-			b.calls.put(tb.ToolCallID, call{tb.Name, pin})
+			b.calls.put(tb.ToolCallID, call{tb.Name, decodeToolInput(tb.RawInput)})
 		}
 		return false
 	case bridgeproto.AssistantMessageBody:
@@ -240,109 +165,61 @@ func (b *Board) observeBusFrame(rawLine []byte, f bridgeproto.Frame, body bridge
 		}
 		for _, blk := range tb.Blocks {
 			if blk.Type == "tool_use" && isTaskTool(blk.ToolName) && blk.ToolID != "" {
-				var in toolInput
-				var pin *toolInput
-				if len(blk.Input) > 0 && decode(blk.Input, &in) {
-					pin = &in
-				}
-				b.calls.put(blk.ToolID, call{blk.ToolName, pin})
+				b.calls.put(blk.ToolID, call{blk.ToolName, decodeToolInput(blk.Input)})
 			}
 		}
 		return false
 	case bridgeproto.TaskStartedBody:
-		ev := event{
-			TaskID:       tb.TaskID,
-			ToolUseID:    tb.ToolUseID,
-			TaskType:     string(tb.TaskType),
-			SubagentType: tb.SubagentType,
-		}
-		if tb.Description != "" {
-			ev.Description = ptr(tb.Description)
-		}
-		// 接回托管进程时 host.Tracker 会在外层 JSON 附加 zeta_tool / zeta_at。
-		var extra struct {
-			ZetaTool *struct {
-				Name  string     `json:"name"`
-				Input *toolInput `json:"input"`
-			} `json:"zeta_tool"`
-			ZetaAt *int64 `json:"zeta_at"`
-		}
-		if len(rawLine) > 0 && decode(rawLine, &extra) {
-			ev.ZetaTool = extra.ZetaTool
-			ev.ZetaAt = extra.ZetaAt
-		}
-		at := cmp.Or(tb.StartedAtMs, ts)
-		changed := b.taskStarted(&ev, at)
-		if tb.IsBackgrounded && tb.TaskID != "" && b.entries[tb.TaskID] == nil {
-			created := &Task{
-				ID:          tb.TaskID,
-				Type:        string(tb.TaskType),
-				Kind:        kindOf(string(tb.TaskType), ""),
-				Description: tb.Description,
-				AgentType:   tb.SubagentType,
-				ToolUseID:   tb.ToolUseID,
-				StartedAt:   at,
-				State:       StateRunning,
-			}
-			if s, ok := b.started.remove(tb.TaskID); ok {
-				created.StartedAt = s.at
-				b.enrich(created, s.event)
-			}
-			b.entries[tb.TaskID] = created
-			b.order = append(b.order, tb.TaskID)
-			return true
-		}
-		return changed
+		return b.ObserveTaskStarted(f, tb, now, StartMeta{})
 	case bridgeproto.BackgroundTasksChangedBody:
-		ev := event{}
-		toolByID := make(map[string]string, len(tb.Tasks))
-		for _, item := range tb.Tasks {
-			ev.Tasks = append(ev.Tasks, struct {
-				TaskID       string `json:"task_id"`
-				TaskType     string `json:"task_type"`
-				Description  string `json:"description"`
-				SubagentType string `json:"subagent_type"`
-			}{
-				TaskID:       item.TaskID,
-				TaskType:     string(item.TaskType),
-				Description:  item.Description,
-				SubagentType: item.SubagentType,
-			})
-			if item.TaskID != "" && item.ToolUseID != "" {
-				toolByID[item.TaskID] = item.ToolUseID
-			}
-		}
-		changed := b.listed(&ev, ts)
-		for id, toolUseID := range toolByID {
-			if t := b.entries[id]; t != nil && t.ToolUseID == "" {
-				t.ToolUseID = toolUseID
-				changed = true
-			}
-		}
-		return changed
+		return b.listed(tb, ts)
 	case bridgeproto.TaskProgressBody:
-		ev := event{TaskID: tb.TaskID}
-		if desc := cmp.Or(tb.Progress, tb.Description); desc != "" {
-			ev.Description = ptr(desc)
-		}
-		if tb.ToolUses > 0 {
-			ev.Usage = &struct {
-				ToolUses *int `json:"tool_uses"`
-			}{ToolUses: ptr(tb.ToolUses)}
-		}
-		return b.progressed(&ev)
+		return b.progressed(tb)
 	case bridgeproto.TaskCompletedBody:
-		status := tb.Status
-		if status == "killed" {
-			status = "stopped"
-		}
-		ev := event{TaskID: tb.TaskID, Status: status}
-		if tb.Summary != "" {
-			ev.Summary = ptr(tb.Summary)
-		}
-		return b.notified(&ev, cmp.Or(tb.EndTimeMs, ts))
+		return b.notified(tb, cmp.Or(tb.EndTimeMs, ts))
 	}
 	return false
+}
+
+// ObserveTaskStarted 处理 task_started 总线帧，并可选填入接回托管进程时保存的工具调用与记录时间。
+func (b *Board) ObserveTaskStarted(f bridgeproto.Frame, tb bridgeproto.TaskStartedBody, now int64, meta StartMeta) bool {
+	ts := cmp.Or(f.TimestampMs, now)
+	at := cmp.Or(tb.StartedAtMs, ts)
+	if meta.At != 0 {
+		at = meta.At
+	}
+	changed := b.taskStarted(tb, at, meta)
+	if tb.IsBackgrounded && tb.TaskID != "" && b.entries[tb.TaskID] == nil {
+		created := &Task{
+			ID:          tb.TaskID,
+			Type:        string(tb.TaskType),
+			Kind:        kindOf(string(tb.TaskType), ""),
+			Description: tb.Description,
+			AgentType:   tb.SubagentType,
+			ToolUseID:   tb.ToolUseID,
+			StartedAt:   at,
+			State:       StateRunning,
+		}
+		if s, ok := b.started.remove(tb.TaskID); ok {
+			created.StartedAt = s.at
+			b.enrich(created, s)
+		}
+		b.entries[tb.TaskID] = created
+		b.order = append(b.order, tb.TaskID)
+		return true
+	}
+	return changed
+}
+
+func decodeToolInput(raw json.RawMessage) *toolInput {
+	if len(raw) == 0 {
+		return nil
+	}
+	var in toolInput
+	if !decode(raw, &in) {
+		return nil
+	}
+	return &in
 }
 
 // StopAnsweredBus 处理 bridgeproto v2 的 stop_task 响应；失败时撤回「正在停止」标记。
@@ -350,20 +227,8 @@ func (b *Board) StopAnsweredBus(id string, resp bridgeproto.ControlResponseBody)
 	return !resp.OK && b.markStopping(id, false)
 }
 
-var _ = json.RawMessage(nil)
-
 // StopRequested：发出了 stop_task，先显示「正在停止」。返回清单有没有变。
 func (b *Board) StopRequested(id string) bool { return b.markStopping(id, true) }
-
-// StopAnswered 处理 stop_task 的应答（control_response 里的 response 一项）。引擎对不认识的任务也可能答 success，
-// 真停没停看随后的 task_updated；答错时把「正在停止」撤掉。返回清单有没有变。
-func (b *Board) StopAnswered(id string, answer []byte) bool {
-	var a struct {
-		Subtype string `json:"subtype"`
-	}
-	decode(answer, &a)
-	return a.Subtype == "error" && b.markStopping(id, false)
-}
 
 func (b *Board) markStopping(id string, stopping bool) bool {
 	t := b.entries[id]
@@ -401,35 +266,27 @@ func (b *Board) removeWhere(drop func(*Task) bool) bool {
 	return removed
 }
 
-func (b *Board) rememberCalls(e *event) {
-	if e.ParentToolUseID != nil || e.Message == nil {
-		return
-	}
-	for _, use := range e.Message.Content {
-		if use.Type == "tool_use" && isTaskTool(use.Name) && use.ID != "" {
-			b.calls.put(use.ID, call{use.Name, use.Input})
-		}
-	}
-}
-
-func (b *Board) taskStarted(e *event, now int64) bool {
-	if e.TaskID == "" {
+func (b *Board) taskStarted(tb bridgeproto.TaskStartedBody, at int64, meta StartMeta) bool {
+	if tb.TaskID == "" {
 		return false
 	}
-	if tool := e.ZetaTool; tool != nil && e.ToolUseID != "" {
-		if _, known := b.calls.get(e.ToolUseID); !known {
-			b.calls.put(e.ToolUseID, call{tool.Name, tool.Input})
+	if meta.ToolName != "" && tb.ToolUseID != "" {
+		if _, known := b.calls.get(tb.ToolUseID); !known {
+			b.calls.put(tb.ToolUseID, call{meta.ToolName, decodeToolInput(meta.ToolInput)})
 		}
 	}
-	at := now
-	if e.ZetaAt != nil {
-		at = *e.ZetaAt
+	s := startedTask{
+		taskType:     string(tb.TaskType),
+		toolUseID:    tb.ToolUseID,
+		description:  tb.Description,
+		subagentType: tb.SubagentType,
+		at:           at,
 	}
-	t := b.entries[e.TaskID]
+	t := b.entries[tb.TaskID]
 	if t == nil {
 		// 还没进后台清单（前台的，或者清单那条还没到）：先记着；记过的不换（续派又来一次，见 enrich）
-		if _, seen := b.started.get(e.TaskID); !seen {
-			b.started.put(e.TaskID, startedTask{e, at})
+		if _, seen := b.started.get(tb.TaskID); !seen {
+			b.started.put(tb.TaskID, s)
 		}
 		return false
 	}
@@ -437,48 +294,39 @@ func (b *Board) taskStarted(e *event, now int64) bool {
 		// 已结束的任务再收到 task_started（续派唤醒）：复位为运行态并清空旧结束信息
 		t.State, t.EndedAt, t.Stopping, t.Summary, t.Error = StateRunning, nil, false, "", ""
 	}
-	b.enrich(t, e)
+	b.enrich(t, s)
 	return true
 }
 
 // enrich 用 task_started 补全：发起它的调用、命令、子代理类型。发起它的调用以第一次为准：停下的子代理被 SendMessage
 // 续派时，引擎可能对同一个任务再发一次 task_started，带的是那次 SendMessage 调用，
 // 换成它的话子代理查看页按调用找记录就对不上了。
-func (b *Board) enrich(t *Task, start *event) {
+func (b *Board) enrich(t *Task, start startedTask) {
 	use := t.ToolUseID
 	if use == "" {
-		use = start.ToolUseID
+		use = start.toolUseID
 	}
 	c, _ := b.calls.get(use)
 	if blank(t.Type) {
-		t.Type = start.TaskType
+		t.Type = start.taskType
 	}
 	t.Kind = kindOf(t.Type, c.name)
 	t.ToolUseID = use
 	if t.Command == "" {
 		t.Command = commandOf(c)
 	}
-	if t.Command == "" && start.Prompt != nil {
-		t.Command = *start.Prompt
-	}
 	if t.AgentType == "" {
-		t.AgentType = start.SubagentType
-	}
-	if t.Workflow == nil && start.WorkflowName != "" {
-		t.Workflow = WorkflowOf(start.WorkflowName, nil)
+		t.AgentType = start.subagentType
 	}
 	if blank(t.Description) {
-		t.Description = ""
-		if start.Description != nil {
-			t.Description = *start.Description
-		}
+		t.Description = start.description
 	}
 }
 
-func (b *Board) listed(e *event, now int64) bool {
+func (b *Board) listed(tb bridgeproto.BackgroundTasksChangedBody, now int64) bool {
 	listed := map[string]bool{}
 	changed := false
-	for _, item := range e.Tasks {
+	for _, item := range tb.Tasks {
 		if item.TaskID == "" {
 			continue
 		}
@@ -486,20 +334,37 @@ func (b *Board) listed(e *event, now int64) bool {
 		t := b.entries[item.TaskID]
 		switch {
 		case t == nil:
-			created := &Task{ID: item.TaskID, Type: item.TaskType, Kind: kindOf(item.TaskType, ""),
-				Description: item.Description, AgentType: item.SubagentType, StartedAt: now, State: StateRunning}
+			created := &Task{
+				ID:          item.TaskID,
+				Type:        string(item.TaskType),
+				Kind:        kindOf(string(item.TaskType), ""),
+				Description: item.Description,
+				AgentType:   item.SubagentType,
+				ToolUseID:   item.ToolUseID,
+				StartedAt:   now,
+				State:       StateRunning,
+			}
 			if s, ok := b.started.remove(item.TaskID); ok {
 				created.StartedAt = s.at
-				b.enrich(created, s.event)
+				b.enrich(created, s)
 			}
 			b.entries[item.TaskID] = created
 			b.order = append(b.order, item.TaskID)
 			changed = true
 		case !t.Running():
 			t.State, t.EndedAt, t.Stopping, t.Summary, t.Error = StateRunning, nil, false, "", ""
+			if t.ToolUseID == "" && item.ToolUseID != "" {
+				t.ToolUseID = item.ToolUseID
+			}
 			changed = true
 		case !blank(item.Description) && item.Description != t.Description:
 			t.Description = item.Description
+			if t.ToolUseID == "" && item.ToolUseID != "" {
+				t.ToolUseID = item.ToolUseID
+			}
+			changed = true
+		case t.ToolUseID == "" && item.ToolUseID != "":
+			t.ToolUseID = item.ToolUseID
 			changed = true
 		}
 	}
@@ -515,72 +380,32 @@ func (b *Board) listed(e *event, now int64) bool {
 	return b.trim() || changed
 }
 
-func (b *Board) progressed(e *event) bool {
-	t := b.entries[e.TaskID]
+func (b *Board) progressed(tb bridgeproto.TaskProgressBody) bool {
+	t := b.entries[tb.TaskID]
 	if t == nil {
 		return false
 	}
 	before := *t
-	if e.Description != nil && !blank(*e.Description) {
-		t.Progress = *e.Description
+	if desc := cmp.Or(tb.Progress, tb.Description); !blank(desc) {
+		t.Progress = desc
 	}
-	if e.Usage != nil && e.Usage.ToolUses != nil {
-		t.ToolUses = ptr(*e.Usage.ToolUses)
-	}
-	if len(e.WorkflowProgress) > 0 {
-		name := ""
-		if t.Workflow != nil {
-			name = t.Workflow.Name
-		}
-		t.Workflow = WorkflowOf(name, e.WorkflowProgress)
-		for _, it := range e.WorkflowProgress {
-			if it.IsAgent() && it.AgentID != "" && it.Label != "" {
-				b.workflowAgents.put(it.AgentID, it.Label)
-			}
-		}
+	if tb.ToolUses > 0 {
+		t.ToolUses = ptr(tb.ToolUses)
 	}
 	return !same(before, *t)
 }
 
-func (b *Board) patched(e *event) bool {
-	t := b.entries[e.TaskID]
-	if t == nil || e.Patch == nil {
-		return false
-	}
-	before := *t
-	p := e.Patch
-	if p.Status != nil {
-		t.State = stateOf(*p.Status)
-	}
-	t.Stopping = t.Stopping && t.Running()
-	switch {
-	case t.Running():
-		t.EndedAt = nil
-		if p.Status != nil {
-			t.Summary = ""
-			if p.Error == nil {
-				t.Error = ""
-			}
-		}
-	case p.EndTime != nil:
-		t.EndedAt = ptr(*p.EndTime)
-	}
-	if !blank(p.Description) {
-		t.Description = p.Description
-	}
-	if p.Error != nil {
-		t.Error = *p.Error
-	}
-	return !same(before, *t)
-}
-
-func (b *Board) notified(e *event, now int64) bool {
-	t := b.entries[e.TaskID]
+func (b *Board) notified(tb bridgeproto.TaskCompletedBody, now int64) bool {
+	t := b.entries[tb.TaskID]
 	if t == nil {
 		return false
 	}
 	before := *t
-	switch e.Status {
+	status := tb.Status
+	if status == "killed" {
+		status = "stopped"
+	}
+	switch status {
 	case "completed":
 		t.State = StateCompleted
 	case "failed":
@@ -595,10 +420,8 @@ func (b *Board) notified(e *event, now int64) bool {
 	case t.EndedAt == nil:
 		t.EndedAt = ptr(now)
 	}
-	if e.Summary != nil {
-		if s := strings.TrimSpace(*e.Summary); s != "" && s != t.Description {
-			t.Summary = s
-		}
+	if s := strings.TrimSpace(tb.Summary); s != "" && s != t.Description {
+		t.Summary = s
 	}
 	trimmed := b.trim()
 	return trimmed || !same(before, *t)
@@ -698,19 +521,6 @@ func firstNonBlankPtr(ptrs ...*string) *string {
 		}
 	}
 	return nil
-}
-
-// stateOf 是 task_updated 的 status 对应的状态：pending、running、paused 都算在跑。
-func stateOf(status string) State {
-	switch status {
-	case "completed":
-		return StateCompleted
-	case "failed":
-		return StateFailed
-	case "killed":
-		return StateStopped
-	}
-	return StateRunning
 }
 
 type recent[V any] struct {

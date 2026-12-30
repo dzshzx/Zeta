@@ -5,8 +5,10 @@ import (
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/tasks"
 )
 
 // 核心起来时接回还在干活的托管进程：上一个核心崩溃、被结束，或升级换了核心时，host-run 托管的进程还在跑（它和核心不是父子关系）。
@@ -34,8 +36,8 @@ type Hosted struct {
 	// AllowAll 是 Antigravity 对话的本对话全部放行开没开（核心记在托管目录的 allow_all，经 Deps.Host.UpdateMeta）；没记过时为假
 	AllowAll bool `json:"allow_all"`
 	// Tasks 是还在跑的后台任务数；TaskEvents 是它们的事件（task_started、最后一条 background_tasks_changed、最近的 task_progress）
-	Tasks      int               `json:"tasks"`
-	TaskEvents []json.RawMessage `json:"task_events"`
+	Tasks      int              `json:"tasks"`
+	TaskEvents []host.TaskEvent `json:"task_events"`
 }
 
 // Active：在回答、等确认或有后台任务，和 Conversation.active 同一口径。这一轮结束了但后台任务还在跑的也算，否则结束它会把任务一起杀掉。
@@ -89,11 +91,22 @@ func (c *Conversation) adopt(h *Hosted) {
 	}
 	now := c.deps.now()
 	c.lastActivity = now
-	for _, line := range h.TaskEvents {
-		c.tasks.Observe(line, now)
-		if f, body, err := bridgeproto.DecodeLenient(line); err == nil {
-			c.subagents.observeBus(f, body)
+	for _, ev := range h.TaskEvents {
+		f, body, err := bridgeproto.DecodeLenientNoPayload(ev.Raw)
+		if err != nil {
+			continue
 		}
+		if ts, ok := body.(bridgeproto.TaskStartedBody); ok && (ev.Tool != nil || ev.At != 0) {
+			meta := tasks.StartMeta{At: ev.At}
+			if ev.Tool != nil {
+				meta.ToolName = ev.Tool.Name
+				meta.ToolInput = ev.Tool.Input
+			}
+			c.tasks.ObserveTaskStarted(f, ts, now, meta)
+		} else {
+			c.tasks.ObserveBusFrame(f, body, now)
+		}
+		c.subagents.observeBus(f, body)
 	}
 	// 进程现在的模式可能是后台运行的，用户的另记在托管目录的 meta.json 里
 	c.modes.process = c.modes.normalize(h.Mode)

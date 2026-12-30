@@ -373,10 +373,10 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 			histToolUse("m1", "toolu_a", "invoke_subagent", `{"description":"跑测试"}`),
 		},
 	}
-	started := json.RawMessage(busOut("agy", bridgeproto.TaskStartedBody{TaskID: "ag1", ToolUseID: "toolu_a", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "跑测试"}))
+	started := host.TaskEvent{Raw: json.RawMessage(busOut("agy", bridgeproto.TaskStartedBody{TaskID: "ag1", ToolUseID: "toolu_a", TaskType: bridgeproto.TaskTypeLocalAgent, Description: "跑测试"}))}
 	pending := json.RawMessage(busOut("agy", bridgeproto.PermissionRequestBody{RequestID: "p1", ToolName: "run_command", ToolCallID: "s1", AgentID: "ag1", Input: json.RawMessage(`{"CommandLine":"ls"}`)}))
 	h.m.Adopt([]Hosted{{Key: "k1", Harness: sessionproto.HarnessAgy, Session: "s1", File: "/s1.jsonl", Cwd: "/w", Lines: 4, Mode: "acceptEdits", UserMode: "plan",
-		Pending: []json.RawMessage{pending}, Tasks: 1, TaskEvents: []json.RawMessage{started}}})
+		Pending: []json.RawMessage{pending}, Tasks: 1, TaskEvents: []host.TaskEvent{started}}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitProcess(t, h, c)

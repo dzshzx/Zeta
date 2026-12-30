@@ -200,8 +200,8 @@ func TestTrackerReplaysTheFirstTaskStarted(t *testing.T) {
 	}
 	snap := tr.Snapshot("k1", host.Meta{}, 0)
 	var uses []string
-	for _, raw := range snap.TaskEvents {
-		_, body, err := bridgeproto.DecodeLenient(raw)
+	for _, ev := range snap.TaskEvents {
+		_, body, err := bridgeproto.DecodeLenient(ev.Raw)
 		if err != nil {
 			t.Fatalf("DecodeLenient: %v", err)
 		}

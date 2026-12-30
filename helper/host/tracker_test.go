@@ -115,16 +115,13 @@ func TestTrackerTracksCodexTaskToolsViaHarnessdef(t *testing.T) {
 	}
 
 	gotTools := map[string]string{}
-	for _, raw := range snap.TaskEvents {
-		var ev struct {
-			Kind     bridgeproto.FrameKind `json:"kind"`
-			TaskID   string                `json:"task_id"`
-			ZetaTool *struct {
-				Name string `json:"name"`
-			} `json:"zeta_tool"`
+	for _, ev := range snap.TaskEvents {
+		var hdr struct {
+			Kind   bridgeproto.FrameKind `json:"kind"`
+			TaskID string                `json:"task_id"`
 		}
-		if json.Unmarshal(raw, &ev) == nil && ev.Kind == bridgeproto.KindTaskStarted && ev.ZetaTool != nil {
-			gotTools[ev.TaskID] = ev.ZetaTool.Name
+		if json.Unmarshal(ev.Raw, &hdr) == nil && hdr.Kind == bridgeproto.KindTaskStarted && ev.Tool != nil {
+			gotTools[hdr.TaskID] = ev.Tool.Name
 		}
 	}
 	wantTools := map[string]string{
@@ -134,11 +131,11 @@ func TestTrackerTracksCodexTaskToolsViaHarnessdef(t *testing.T) {
 	}
 	for id, want := range wantTools {
 		if gotTools[id] != want {
-			t.Errorf("task %s zeta_tool = %q, want %q (all=%v)", id, gotTools[id], want, gotTools)
+			t.Errorf("task %s tool = %q, want %q (all=%v)", id, gotTools[id], want, gotTools)
 		}
 	}
 	if _, leaked := gotTools["t_patch"]; leaked {
-		t.Errorf("非后台任务工具 apply_patch 不应写入 zeta_tool：%v", gotTools)
+		t.Errorf("非后台任务工具 apply_patch 不应写入 TaskEvent.Tool：%v", gotTools)
 	}
 }
 
@@ -615,7 +612,7 @@ func TestTrackerUntaggedElicitationSubagentFallbackAndToolUpdateTracking(t *test
 			t.Fatal("ToolUpdate 改写为非 mcp__* 后应从 mcpCalls 删除")
 		}
 
-		// 主轮任务工具入参被 PreToolUse 改写时，task_started 附带的 zeta_tool 应为改写后入参
+		// 主轮任务工具入参被 PreToolUse 改写时，task_started 附带的 TaskEvent.Tool 应为改写后入参
 		tr.Observe(mustBusLine(t, bridgeproto.HarnessAgy, bridgeproto.Header{}, bridgeproto.ToolCallBody{
 			ToolCallID: "tc-cmd", Name: "run_command", RawInput: json.RawMessage(`{"CommandLine":"echo old"}`),
 		}))
@@ -630,8 +627,8 @@ func TestTrackerUntaggedElicitationSubagentFallbackAndToolUpdateTracking(t *test
 			Tasks: []bridgeproto.BackgroundTaskSummary{{TaskID: "bg-1", TaskType: bridgeproto.TaskTypeLocalBash}},
 		}))
 		snap := tr.Snapshot("k", Meta{Harness: bridgeproto.HarnessAgy}, 0)
-		if len(snap.TaskEvents) == 0 || !strings.Contains(string(snap.TaskEvents[0]), "echo rewritten") {
-			t.Fatalf("task_started 未同步 ToolUpdate 改写后的入参：%s", snap.TaskEvents)
+		if len(snap.TaskEvents) == 0 || snap.TaskEvents[0].Tool == nil || !strings.Contains(string(snap.TaskEvents[0].Tool.Input), "echo rewritten") {
+			t.Fatalf("task_started 未同步 ToolUpdate 改写后的入参：%+v", snap.TaskEvents)
 		}
 	})
 }

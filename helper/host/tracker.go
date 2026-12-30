@@ -15,6 +15,19 @@ const (
 	maxTrackedMCPCalls  = 256
 )
 
+// TaskToolMeta 记录发起后台任务的工具调用名称与原始入参，供接回托管进程时还原任务命令。
+type TaskToolMeta struct {
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input,omitempty"`
+}
+
+// TaskEvent 是 Snapshot 中随托管进程快照传递的单条后台任务总线帧及其附加元信息。
+type TaskEvent struct {
+	Raw  json.RawMessage `json:"raw"`
+	Tool *TaskToolMeta   `json:"tool,omitempty"`
+	At   int64           `json:"at,omitempty"`
+}
+
 // Snapshot 是 host-run 实时维护的会话状态快照。
 type Snapshot struct {
 	BusProtocol int               `json:"bus_protocol,omitempty"`
@@ -25,7 +38,7 @@ type Snapshot struct {
 	Pending     []json.RawMessage `json:"pending"`
 	Mode        string            `json:"mode,omitempty"`
 	Tasks       int               `json:"tasks"`
-	TaskEvents  []json.RawMessage `json:"task_events"`
+	TaskEvents  []TaskEvent       `json:"task_events"`
 	Attachers   int               `json:"attachers"`
 }
 
@@ -146,9 +159,9 @@ type Tracker struct {
 	mcpCalls mcpCallTable
 	listing  json.RawMessage
 	taskIDs  []string
-	started  map[string]json.RawMessage
+	started  map[string]TaskEvent
 	progress map[string]json.RawMessage
-	calls    boundedMap[string, map[string]any]
+	calls    boundedMap[string, TaskToolMeta]
 	stamp    int64
 }
 
@@ -157,9 +170,9 @@ func NewTracker(initialSession string) *Tracker {
 	return &Tracker{
 		session:  initialSession,
 		mcpCalls: mcpCallTable{boundedMap: newBoundedMap[mcpCallKey, string](maxTrackedMCPCalls)},
-		started:  map[string]json.RawMessage{},
+		started:  map[string]TaskEvent{},
 		progress: map[string]json.RawMessage{},
-		calls:    newBoundedMap[string, map[string]any](maxTrackedTaskCalls),
+		calls:    newBoundedMap[string, TaskToolMeta](maxTrackedTaskCalls),
 	}
 }
 
@@ -251,19 +264,12 @@ func (t *Tracker) observeTaskStarted(id, toolUseID string, raw []byte) {
 	if _, seen := t.started[id]; seen {
 		return
 	}
-	var o map[string]any
-	if err := json.Unmarshal(raw, &o); err != nil {
-		return
-	}
+	ev := TaskEvent{Raw: cloneRaw(raw), At: t.stamp}
 	if call, ok := t.calls.get(toolUseID); ok {
-		o["zeta_tool"] = call
+		tool := TaskToolMeta{Name: call.Name, Input: cloneRawOrNil(call.Input)}
+		ev.Tool = &tool
 	}
-	if t.stamp != 0 {
-		o["zeta_at"] = t.stamp
-	}
-	if b, err := json.Marshal(o); err == nil {
-		t.started[id] = b
-	}
+	t.started[id] = ev
 }
 
 func (t *Tracker) observeAssistant(f LifecycleFrame) {
@@ -273,11 +279,7 @@ func (t *Tracker) observeAssistant(f LifecycleFrame) {
 	isMain := f.ParentToolUseID == ""
 	for _, u := range f.ToolUses {
 		if isMain && isTrackedTaskTool(u.Name) {
-			var input any
-			if len(u.Input) > 0 {
-				_ = json.Unmarshal(u.Input, &input)
-			}
-			t.calls.set(u.ID, map[string]any{"name": u.Name, "input": input})
+			t.calls.set(u.ID, TaskToolMeta{Name: u.Name, Input: cloneRawOrNil(u.Input)})
 		}
 		if strings.HasPrefix(u.Name, "mcp__") {
 			t.mcpCalls.set(mcpCallKey{agentID: f.ParentToolUseID, id: u.ID}, u.Name)
@@ -293,13 +295,13 @@ func (t *Tracker) observeToolUpdate(f LifecycleFrame) {
 		}
 		if isMain {
 			if isTrackedTaskTool(u.Name) {
-				var input any
-				if len(u.Input) > 0 {
-					_ = json.Unmarshal(u.Input, &input)
-				} else if prev, ok := t.calls.get(u.ID); ok {
-					input = prev["input"]
+				input := cloneRawOrNil(u.Input)
+				if len(input) == 0 {
+					if prev, ok := t.calls.get(u.ID); ok {
+						input = cloneRawOrNil(prev.Input)
+					}
 				}
-				t.calls.set(u.ID, map[string]any{"name": u.Name, "input": input})
+				t.calls.set(u.ID, TaskToolMeta{Name: u.Name, Input: input})
 			} else if u.Name != "" {
 				t.calls.delete(u.ID)
 			}
@@ -425,20 +427,25 @@ func (t *Tracker) Snapshot(key string, meta Meta, attachers int) Snapshot {
 	}
 }
 
-func (t *Tracker) taskEvents() []json.RawMessage {
-	events := []json.RawMessage{}
+func (t *Tracker) taskEvents() []TaskEvent {
+	events := []TaskEvent{}
 	if len(t.listing) == 0 {
 		return events
 	}
 	for _, id := range t.taskIDs {
 		if s, ok := t.started[id]; ok {
-			events = append(events, cloneRaw(s))
+			ev := TaskEvent{Raw: cloneRaw(s.Raw), At: s.At}
+			if s.Tool != nil {
+				tool := TaskToolMeta{Name: s.Tool.Name, Input: cloneRawOrNil(s.Tool.Input)}
+				ev.Tool = &tool
+			}
+			events = append(events, ev)
 		}
 	}
-	events = append(events, cloneRaw(t.listing))
+	events = append(events, TaskEvent{Raw: cloneRaw(t.listing)})
 	for _, id := range t.taskIDs {
 		if p, ok := t.progress[id]; ok {
-			events = append(events, cloneRaw(p))
+			events = append(events, TaskEvent{Raw: cloneRaw(p)})
 		}
 	}
 	return events

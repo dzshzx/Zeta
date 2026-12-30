@@ -1,8 +1,9 @@
 // Package tasks 把事件归约成一个对话的后台任务清单（docs/core.md 的 conv.state 的 tasks），
 // 也处理 stop_task、get_task_output 的应答（conv.stop_task、conv.task_output）。
 //
-// 用法：每行输出事件交给 Board.Observe；发 stop_task 前调 StopRequested、应答到了交给 StopAnswered；
-// get_task_output 的应答用 ParseOutput 解成回给客户端的 result；进程没了调 ProcessEnded。
+// 用法：每条总线帧交给 Board.ObserveBusFrame（接回托管进程带工具元信息的 task_started 交给 ObserveTaskStarted）；
+// 发 stop_task 前调 StopRequested、应答到了交给 StopAnsweredBus；
+// get_task_output 的应答用 ParseBusOutput 解成回给客户端的 result；进程没了调 ProcessEnded。
 // 这几个返回 true 时清单变了，用 Tasks 取整份推送。Board 不加锁，只在对话自己的那个 goroutine 里用。
 package tasks
 
@@ -56,8 +57,8 @@ const (
 	StateEnded     State = "ended"
 )
 
-// Task 是在一个对话里起的一个后台任务。字段取自 stream-json 的几种 system 事件：
-// background_tasks_changed（当前在跑的完整清单）、task_started、task_progress、task_updated、task_notification。
+// Task 是在一个对话里起的一个后台任务。字段取自 bridgeproto v2 的几类任务帧：
+// background_tasks_changed（当前在跑的完整清单）、task_started、task_progress、task_completed。
 // 时间都是毫秒。没有的文字项是空字符串。
 type Task struct {
 	ID string `json:"id"`
@@ -159,31 +160,6 @@ func ParseBusOutput(resp bridgeproto.ControlResponseBody) Output {
 		return Output{}
 	}
 	return Output{Text: res.Output, TotalBytes: res.TotalBytes, Truncated: res.Truncated}
-}
-
-// ParseOutput 解 get_task_output 的应答（control_response 里的 response 一项）。
-func ParseOutput(answer []byte) Output {
-	var a struct {
-		Subtype  string  `json:"subtype"`
-		Error    *string `json:"error"`
-		Response *struct {
-			Output     string `json:"output"`
-			TotalBytes int64  `json:"total_bytes"`
-			Truncated  bool   `json:"truncated"`
-		} `json:"response"`
-	}
-	decode(answer, &a)
-	if a.Subtype == "error" {
-		if a.Error != nil {
-			return Output{Error: *a.Error}
-		}
-		noOutput := locales.M("taskNoOutput")
-		return Output{Error: noOutput.String(), ErrorCode: noOutput.Key}
-	}
-	if a.Response == nil {
-		return Output{}
-	}
-	return Output{Text: a.Response.Output, TotalBytes: a.Response.TotalBytes, Truncated: a.Response.Truncated}
 }
 
 func decode(data []byte, v any) bool {
