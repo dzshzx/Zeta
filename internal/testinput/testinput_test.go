@@ -155,6 +155,7 @@ func TestHelperAndFakeAgyCoverGoListDeps(t *testing.T) {
 }
 
 func TestRootFileTouchPreservesTestCache(t *testing.T) {
+	t.Setenv("GOFLAGS", "-count=1")
 	srcFile, err := os.ReadFile("testinput.go")
 	if err != nil {
 		t.Fatal(err)
@@ -215,11 +216,22 @@ func TestBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	baseEnv := make([]string, 0, len(os.Environ())+2)
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		switch strings.ToUpper(k) {
+		case "GOCACHE", "GOFLAGS", "GOWORK":
+			continue
+		}
+		baseEnv = append(baseEnv, kv)
+	}
+	baseEnv = append(baseEnv, "GOCACHE="+gocache, "GOWORK=off")
+
 	runTest := func() string {
 		t.Helper()
 		cmd := exec.Command("go", "test", "./sub")
 		cmd.Dir = root
-		cmd.Env = append(os.Environ(), "GOCACHE="+gocache)
+		cmd.Env = baseEnv
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("go test ./sub: %v\n%s", err, out)

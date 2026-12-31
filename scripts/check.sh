@@ -208,9 +208,6 @@ run_go_test_tmpdir() {
   if [ -d "$TEST_TMPFS" ] && [ ! -L "$dir" ] && { [ -d "$dir" ] || mkdir -m 700 "$dir" 2>/dev/null; } && [ -O "$dir" ]; then
     env_args+=(TMPDIR="$dir")
   fi
-  if [ "${GITHUB_ACTIONS:-}" = true ]; then
-    env_args+=(GOFLAGS="$(go env GOFLAGS) -count=1")
-  fi
   env "${env_args[@]}" "$@"
 }
 
@@ -225,7 +222,7 @@ fi
 
 go_test_flags=()
 go_test_timeout=5m
-if [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
+if [[ ${ZETA_GATE_FULL:-} == 1 || ${GITHUB_ACTIONS:-} == true ]]; then
   go_test_flags=(-count=1)
 fi
 
