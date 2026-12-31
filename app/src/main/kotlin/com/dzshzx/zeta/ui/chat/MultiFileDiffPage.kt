@@ -9,13 +9,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -47,13 +45,15 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ZetaFontWeight
-import com.dzshzx.zeta.ui.components.ZetaIconSize
 import com.dzshzx.zeta.ui.components.ZetaSpacing
 import com.dzshzx.zeta.ui.components.ZetaStroke
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.HorizontalDivider
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.pageBlock
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberSetWrapLines
 import com.dzshzx.zeta.ui.components.rememberWrapLines
 import com.dzshzx.zeta.ui.components.tonalFill
@@ -95,46 +95,27 @@ internal fun MultiFileDiffSummaryRow(
 ) {
     if (diffs.size < 2) return
     val host = LocalFilePreviewHost.current ?: return
-    val colors = MiuixTheme.colorScheme
+    val ink = rememberWorkInk()
     val totalAdded = remember(diffs) { diffs.sumOf { it.added } }
     val totalRemoved = remember(diffs) { diffs.sumOf { it.removed } }
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .testTag("diff_multi_summary")
-                .pageBlock()
-                .clickable(role = Role.Button) {
-                    host.openMultiDiff = MultiFileDiffTarget(diffs = diffs, initialIndex = 0)
-                }
-                .padding(horizontal = ZetaSpacing.Md, vertical = ZetaSpacing.Sm),
-        verticalAlignment = Alignment.CenterVertically,
+    FoldHeaderRow(
+        icon = ZetaIcons.FileDiff,
+        title = Strings.chatViewAllDiffs(diffs.size),
+        expanded = null,
+        onClick = { host.openMultiDiff = MultiFileDiffTarget(diffs = diffs, initialIndex = 0) },
+        modifier = modifier.testTag("diff_multi_summary"),
+        level = FoldHeaderLevel.Step,
+        fillTitle = true,
     ) {
-        Icon(
-            imageVector = MiuixSymbolIcons.Layers,
-            contentDescription = null,
-            modifier = Modifier.size(ZetaIconSize.Md),
-            tint = colors.primary,
-        )
-        Spacer(Modifier.width(ZetaSpacing.Sm))
-        Text(
-            text = Strings.chatViewAllDiffs(diffs.size),
-            style = MiuixTheme.textStyles.footnote1,
-            fontWeight = ZetaFontWeight.ItemTitle,
-            color = colors.primary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
         if (showCounts) {
             ChangeCounts(totalAdded, totalRemoved, Modifier.padding(start = ZetaSpacing.Sm))
         }
-        Spacer(Modifier.width(ZetaSpacing.Xs))
         Icon(
             imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
-            modifier = Modifier.size(ZetaIconSize.Sm),
-            tint = colors.onSurfaceVariantSummary,
+            modifier =
+                Modifier.padding(horizontal = ZetaSpacing.Xs).size(FoldHeaderLevel.Step.chevron),
+            tint = ink.chevron,
         )
     }
 }

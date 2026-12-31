@@ -159,6 +159,16 @@ object ZetaIcons {
         }
     }
 
+    /** 多文件改动汇总行图标：折角文档内嵌加减标记，与工作组摘要的列表图标区分开。 */
+    val FileDiff: ImageVector by lazy {
+        icon {
+            line(
+                "M13.8 2.85H6.7a2.2 2.2 0 0 0-2.2 2.2v13.9a2.2 2.2 0 0 0 2.2 2.2h10.6a2.2 2.2 0 0 0 2.2-2.2V8.55ZM13.8 2.85v3.5a2.2 2.2 0 0 0 2.2 2.2h3.5",
+            )
+            line("M12 10.6v4M10 12.6h4M10 17.4h4")
+        }
+    }
+
     val SearchText: ImageVector by lazy {
         icon {
             line(

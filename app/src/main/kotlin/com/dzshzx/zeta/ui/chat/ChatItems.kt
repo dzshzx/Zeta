@@ -1171,26 +1171,24 @@ fun WorkGroup(
                             t != null && (t.diffs.isNotEmpty() || t.diff != null)
                         }
                     }
-                Column(Modifier.fillMaxWidth()) {
-                    if (workDiffs.size >= 2) {
-                        MultiFileDiffSummaryRow(
-                            diffs = workDiffs,
-                            showCounts = diffStepCount > 1,
-                            modifier =
-                                Modifier.padding(
-                                    start = TimelineInset,
-                                    bottom = ZetaSpacing.XsPlus,
-                                ),
-                        )
-                    }
-                    WorkTimeline(
-                        item.steps,
-                        folds,
-                        onOpenSubagent,
-                        liveThinking,
-                        live = live,
-                    )
-                }
+                WorkTimeline(
+                    steps = item.steps,
+                    folds = folds,
+                    onOpenSubagent = onOpenSubagent,
+                    liveThinking = liveThinking,
+                    live = live,
+                    header =
+                        if (workDiffs.size >= 2) {
+                            {
+                                MultiFileDiffSummaryRow(
+                                    diffs = workDiffs,
+                                    showCounts = diffStepCount > 1,
+                                )
+                            }
+                        } else {
+                            null
+                        },
+                )
             }
         }
     }

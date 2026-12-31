@@ -11,7 +11,7 @@ Built for **120Hz scrolling**, the system strictly bans real-time CSS backdrop b
 
 1. **Calibrated High-Opacity Translucency (`94%–98%`)**: Floating capsules, composer islands, and detached sheets stay translucent enough for subtle depth while preserving legibility; secondary stacked popups stay `100%` opaque to prevent double-ghosting.
 2. **Directional Ceramic Rim (`SolidSurface.specularRimBrush()`)**: A `0.75dp` vertical gradient border (`ZetaStroke.Rim`, subtle cool grey in Light mode and top-lit catchlight in Dark mode) paired with a subtle vertical ceramic surface sheen (`floatSheenBrush`) gives floating surfaces crisp edge separation without blur.
-3. **Smoothstep Edge Fade Scrim (`TopBarBand`)**: `PageTopBar` and `PaneChrome` render a **16-step quintic smoothstep** gradient band (`TopBarBandSteps = 16`, `TopBarBandOverhang = 24dp`, `TopBarBandFadeInset = 8dp`) that melts scrolled content smoothly under floating header controls; horizontal scroll containers never use edge fade masks.
+3. **Smoothstep Edge Fade Scrim (`TopBarBand`)**: `PageTopBar` and `PaneChrome` render a subtle translucent header band (`0.98 → 0.92` across the bar height) followed by a **16-step quintic smoothstep** fade (`TopBarBandSteps = 16`, `TopBarBandOverhang = 24dp`, `TopBarBandFadeInset = 8dp`) that melts scrolled content smoothly under floating header controls; horizontal scroll containers never use edge fade masks.
 4. **Compile-Time Value-Class Tokens**: `ZetaElevation`, `ZetaStroke`, and `ZetaCorner` are `@JvmInline value class` types with private constructors, rejecting arbitrary raw `Dp` values at compile time across `Surfaces.kt` and `Dividers.kt`.
 
 ## Colors

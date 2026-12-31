@@ -40,8 +40,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 统一悬浮顶栏（页面骨架 [MiuixPageScaffold]、`ChatTopBar`、`SubagentScreen`、`ImageViewer`、`AgentDisplayView`
  * 共用）：
- * - [isContentScrolled] 后铺一条上方保底不透明、底端按固定高度五次平滑渐隐并向下延展 [TopBarBandOverhang] 的渐变色带；[band]
- *   可覆盖默认色带（如看图页透明底）。
+ * - [isContentScrolled] 后铺一条顶部 `0.98` 到栏底 `0.92` 轻微半透明、底端按固定高度五次平滑渐隐并向下延展 [TopBarBandOverhang]
+ *   的渐变色带；[band] 可覆盖默认色带（如看图页透明底）。
  * - [absorbEmptyTaps] 为 true 时（标准二级页）空白处吸收点按防止误触底下滚入的列表项，为 false 时（聊天页/看图页）空白处透传触摸；大字号标题弹性撑高防裁切。
  */
 @Composable
@@ -252,7 +252,8 @@ internal const val PageTopBarBackgroundTag = "page_top_bar_background"
 
 private val TopBarBandOverhang = 24.dp
 private val TopBarBandFadeInset = 8.dp
-private const val TopBarBandMaxAlpha = 1f
+internal const val TopBarBandTopAlpha = 0.98f
+internal const val TopBarBandBottomAlpha = 0.92f
 private const val TopBarBandSteps = 16
 
 @Composable
@@ -283,7 +284,7 @@ internal fun TopBarBand(
                             fadeHeight = overhangPx + TopBarBandFadeInset.toPx(),
                         )
                 onDrawBehind {
-                    // 绘制期直读滚动态：默认纯底色渐隐在内容已滚动时同帧全不透明（0 帧延迟），切会话直落底部与快滑顶部绝不穿透状态栏时钟和标题；
+                    // 绘制期直读滚动态：默认微透底色渐隐在内容已滚动时同帧生效（0 帧延迟），切会话直落底部与快滑顶部不闪烁；
                     // 回到顶部后沿用 EffectsFast 柔和淡出。
                     val alpha = if (band == null && visible()) 1f else bandProgress.value
                     if (alpha <= 0f) return@onDrawBehind
@@ -293,15 +294,36 @@ internal fun TopBarBand(
     )
 }
 
-private fun topBarFixedFadeBrush(surface: Color, totalHeight: Float, fadeHeight: Float): Brush {
-    val startY = (totalHeight - fadeHeight).coerceAtLeast(0f)
-    val stops =
-        Array(TopBarBandSteps + 1) { i ->
-            val t = i.toFloat() / TopBarBandSteps
-            val smooth = t * t * t * (t * (t * 6f - 15f) + 10f)
-            t to surface.copy(alpha = TopBarBandMaxAlpha * (1f - smooth))
+internal fun topBarFixedFadeStops(
+    totalHeight: Float,
+    fadeHeight: Float,
+): List<Pair<Float, Float>> {
+    if (totalHeight <= 0f) return listOf(0f to TopBarBandTopAlpha, 1f to 0f)
+    val clampedFade = fadeHeight.coerceAtLeast(0f)
+    val fadeStart = ((totalHeight - clampedFade) / totalHeight).coerceIn(0f, 1f)
+    val stops = ArrayList<Pair<Float, Float>>(TopBarBandSteps + 2)
+    val fadeBaseAlpha =
+        if (fadeStart > 0f) {
+            stops += 0f to TopBarBandTopAlpha
+            TopBarBandBottomAlpha
+        } else {
+            TopBarBandTopAlpha
         }
-    return Brush.verticalGradient(colorStops = stops, startY = startY, endY = totalHeight)
+    val span = 1f - fadeStart
+    for (i in 0..TopBarBandSteps) {
+        val t = i.toFloat() / TopBarBandSteps
+        val smooth = t * t * t * (t * (t * 6f - 15f) + 10f)
+        stops += (fadeStart + t * span) to (fadeBaseAlpha * (1f - smooth))
+    }
+    return stops
+}
+
+private fun topBarFixedFadeBrush(surface: Color, totalHeight: Float, fadeHeight: Float): Brush {
+    val stops =
+        topBarFixedFadeStops(totalHeight = totalHeight, fadeHeight = fadeHeight)
+            .map { (pos, alpha) -> pos to surface.copy(alpha = alpha) }
+            .toTypedArray()
+    return Brush.verticalGradient(colorStops = stops, startY = 0f, endY = totalHeight)
 }
 
 @Composable

@@ -292,13 +292,17 @@ internal fun WorkTimeline(
     onOpenSubagent: ((String) -> Unit)?,
     liveThinking: ((ThinkingStep) -> ThinkingStep)?,
     live: () -> Boolean = { false },
+    header: (@Composable () -> Unit)? = null,
 ) {
     val rows = remember(steps) { timelineRows(steps) }
     Column(Modifier.fillMaxWidth().padding(bottom = ZetaSpacing.XsPlus)) {
+        if (header != null) {
+            TimelineNode(above = false, below = rows.isNotEmpty()) { header() }
+        }
         rows.forEachIndexed { index, row ->
             key(row.id.ifEmpty { index }) {
                 TimelineNode(
-                    above = index > 0,
+                    above = index > 0 || header != null,
                     below = index < rows.lastIndex,
                     halo = if (row.merged) row.highlighted else row.steps.first().highlighted(),
                 ) {

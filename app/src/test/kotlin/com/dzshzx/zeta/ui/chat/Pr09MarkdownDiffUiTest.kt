@@ -531,6 +531,62 @@ class Pr09MarkdownDiffUiTest : ComposeUiTest() {
     }
 
     @Test
+    fun multiFileDiffSummaryRowRendersInsideWorkTimelineAndOpensMultiDiff() {
+        val diff1 =
+            FileDiff(
+                created = false,
+                path = "src/Alpha.kt",
+                numbered = true,
+                hunks =
+                    listOf(
+                        DiffHunk(
+                            listOf(
+                                DiffLine(DiffKind.Added, "val a = 1", newLine = 1),
+                                DiffLine(DiffKind.Removed, "val a = 0", oldLine = 1),
+                            ),
+                        ),
+                    ),
+            )
+        val diff2 =
+            FileDiff(
+                created = false,
+                path = "src/Beta.kt",
+                numbered = true,
+                hunks =
+                    listOf(DiffHunk(listOf(DiffLine(DiffKind.Added, "val b = 2", newLine = 1)))),
+            )
+        lateinit var host: FilePreviewHostState
+        compose.setContent {
+            ZetaTheme(darkTheme = false) {
+                host = rememberFilePreviewHost("test-host")
+                CompositionLocalProvider(LocalFilePreviewHost provides host) {
+                    WorkTimeline(
+                        steps = emptyList(),
+                        folds = rememberWorkFolds("w1"),
+                        onOpenSubagent = null,
+                        liveThinking = null,
+                        header = {
+                            MultiFileDiffSummaryRow(
+                                diffs = listOf(diff1, diff2),
+                                showCounts = true,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("diff_multi_summary").assertIsDisplayed()
+        compose.onNodeWithText(Strings.chatViewAllDiffs(2)).assertIsDisplayed()
+        compose.onNodeWithText("+2").assertIsDisplayed()
+        compose.onNodeWithText("−1").assertIsDisplayed()
+
+        compose.onNodeWithTag("diff_multi_summary").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf(diff1, diff2), host.openMultiDiff?.diffs)
+    }
+
+    @Test
     fun terminalFullScreenThresholdAndPageRender() {
         val shortTerm = ToolTerminalBlock("t1", command = "ls", output = "a\nb\n")
         assertFalse(shouldOfferTerminalFullScreen(shortTerm))
