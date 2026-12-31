@@ -1,9 +1,12 @@
 package occupancy
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -77,10 +80,19 @@ func (b *HostSocketBackend) DeviceOf(dir string) Device {
 	return Device{Name: m.Client.Name, Local: m.Client.Local}
 }
 
-// IsBusy 经 host.sock 读取实时快照判断托管进程是否正忙；连不上时保守按忙处理。
+// IsBusy 经 host.sock 读取实时快照判断托管进程是否正忙；守护进程仍存活但连不上时保守按忙处理，已退出或无存活进程则判闲。
 func (b *HostSocketBackend) IsBusy(dir string) bool {
 	snap, err := host.SnapshotDir(dir)
-	return err != nil || snap.Active()
+	if err != nil {
+		return !isHostExitedErr(err) && host.DirAlive(dir)
+	}
+	return snap.Active()
+}
+
+func isHostExitedErr(err error) bool {
+	return err.Error() == "exited" ||
+		errors.Is(err, fs.ErrNotExist) ||
+		errors.Is(err, syscall.ECONNREFUSED)
 }
 
 // RequestRelease 经 host.sock 向托管进程发送 release 控制帧。

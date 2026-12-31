@@ -680,14 +680,14 @@ func (s *Link) enqueue(req sockReq, track bool) (uint64, error) {
 	return req.Seq, nil
 }
 
-// Stop 关闭连接并请求托管进程优雅退出。
+// Stop 关闭连接并请求托管进程优雅退出，返回的通道在守护进程与子进程退出后关闭。
 func (s *Link) Stop() <-chan struct{} {
 	s.Leave()
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
 		if s.mgr != nil {
-			_ = s.mgr.Stop(s.Key(), false)
+			_ = s.mgr.Stop(s.Key(), true)
 		}
 	}()
 	return done

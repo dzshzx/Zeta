@@ -276,6 +276,8 @@ func (m *Manager) startSpecial(c *Conversation, client int, method string, r req
 		}
 	case "conv.handoff":
 		v, err = m.handOff(c)
+	case "conv.end":
+		v, err = startEnd(c)
 	case "conv.task_output":
 		watch := watchParam(line)
 		if watch == nil {
@@ -286,6 +288,29 @@ func (m *Manager) startSpecial(c *Conversation, client int, method string, r req
 		return nil, false, nil
 	}
 	return v, true, err
+}
+
+func startEnd(c *Conversation) (any, error) {
+	v, err := c.Call(func() (any, error) {
+		_, done := c.end()
+		return done, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	done, _ := v.(<-chan struct{})
+	if done == nil {
+		return nil, nil
+	}
+	select {
+	case <-done:
+		return nil, nil
+	default:
+	}
+	return Pending(func() (any, error) {
+		<-done
+		return nil, nil
+	}), nil
 }
 
 func startEarlier(c *Conversation, rest bool) (any, error) {
@@ -403,7 +428,6 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 	},
 	"conv.compact": func(c *Conversation, client int, _ request) (any, error) { return nil, c.compact(client) },
 	"conv.prepare": func(c *Conversation, client int, _ request) (any, error) { c.prepare(client); return nil, nil },
-	"conv.end":     func(c *Conversation, _ int, _ request) (any, error) { c.end(); return nil, nil },
 	"conv.subagent": func(c *Conversation, client int, r request) (any, error) {
 		return nil, c.subagents.watch(client, r.ToolUseID, r.Watch)
 	},

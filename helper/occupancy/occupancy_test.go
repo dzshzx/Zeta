@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -1308,5 +1309,66 @@ func TestPathOccupants(t *testing.T) {
 	// osProc.Cwd 对当前进程应返回非空有效目录
 	if cwd := (osProc{}).Cwd(os.Getpid()); cwd == "" {
 		t.Fatal("osProc.Cwd(os.Getpid()) 返回空")
+	}
+}
+
+func TestHostSocketBackendIsBusyFalseWhenSocketGoneOrExited(t *testing.T) {
+	home := t.TempDir()
+	b := &HostSocketBackend{Home: home}
+
+	// 1. 托管目录或 host.sock 已不存在（刚退出删目录或尚未建好）：不应误判为忙
+	missingDir := filepath.Join(home, ".cache", "zeta-dev", "hosts", "gone")
+	if err := os.MkdirAll(missingDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if b.IsBusy(missingDir) {
+		t.Fatal("无 host.sock 且无存活守护进程的残留目录不应判忙")
+	}
+
+	// 2. host.sock 已关闭监听（ECONNREFUSED，对应守护进程 stopAccepting 后收尾窗口）：不应误判为忙
+	closedDir := filepath.Join(home, ".cache", "zeta-dev", "hosts", "closed")
+	if err := os.MkdirAll(closedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := host.ListenUnixSocket(filepath.Join(closedDir, "host.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Unix socket Close 会删文件，用硬链保留陈旧 socket 节点复现 ECONNREFUSED
+	staleSock := filepath.Join(closedDir, "stale.sock")
+	if err := os.Link(filepath.Join(closedDir, "host.sock"), staleSock); err != nil {
+		_ = ln.Close()
+		t.Skipf("unix socket link unsupported: %v", err)
+	}
+	_ = ln.Close()
+	if err := os.Rename(staleSock, filepath.Join(closedDir, "host.sock")); err != nil {
+		t.Fatal(err)
+	}
+	if b.IsBusy(closedDir) {
+		t.Fatal("host.sock 已关闭监听（ECONNREFUSED）且无存活守护进程时不应判忙")
+	}
+
+	// 3. host.sock 返回 frameError "exited"（对应 daemon 已置 d.exited=true 尚未关监听）：不应误判为忙
+	exitedDir := filepath.Join(home, ".cache", "zeta-dev", "hosts", "exited")
+	if err := os.MkdirAll(exitedDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln2, err := host.ListenUnixSocket(filepath.Join(exitedDir, "host.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln2.Close()
+	go func() {
+		conn, err := ln2.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		buf := make([]byte, 256)
+		_, _ = conn.Read(buf)
+		_, _ = conn.Write([]byte(`{"type":"error","error":"exited"}` + "\n"))
+	}()
+	if b.IsBusy(exitedDir) {
+		t.Fatal("守护进程已答 exited 时不应判忙")
 	}
 }

@@ -466,16 +466,17 @@ func (c *Conversation) querySettings(p *process) {
 }
 
 // 这边不再接着背后的进程，进程照常跑，什么时候结束由看门狗按闲置超时定（Link.Leave）；end 时真结束它（等于终端里 /exit）。
-func (c *Conversation) closeProcess(end bool) {
+func (c *Conversation) closeProcess(end bool) <-chan struct{} {
 	p := c.proc
 	if p == nil {
-		return
+		return nil
 	}
 	c.proc = nil
 	p.dropUnanswered()
 	p.failUnacked(errPeerDeliveryUnverified)
+	var stopDone <-chan struct{}
 	if end {
-		p.link.Stop()
+		stopDone = p.link.Stop()
 	} else {
 		p.link.Leave()
 	}
@@ -485,6 +486,7 @@ func (c *Conversation) closeProcess(end bool) {
 	if end && c.delegatedTaskID != "" && c.mgr != nil {
 		c.mgr.onDelegatedChildExited(c.delegatedTaskID, c.delegatedRound, c.delegatedGeneration, "delegated child process stopped")
 	}
+	return stopDone
 }
 
 // endTurnState：进程没了，这一轮也就结束了。排队的消息放回输入框，后台任务跟着没了，等着的请求作废。

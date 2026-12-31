@@ -28,6 +28,7 @@ type fakeLink struct {
 	ackErr   string
 	events   chan host.Event
 	done     chan struct{}
+	stopHold chan struct{}
 	once     sync.Once
 }
 
@@ -87,8 +88,12 @@ func (l *fakeLink) SendTracked(line []byte) (uint64, error) {
 func (l *fakeLink) Stop() <-chan struct{} {
 	l.mu.Lock()
 	l.stopped = true
+	hold := l.stopHold
 	l.mu.Unlock()
 	l.once.Do(func() { close(l.done) })
+	if hold != nil {
+		return hold
+	}
 	ch := make(chan struct{})
 	close(ch)
 	return ch
@@ -1126,5 +1131,32 @@ func TestSendDuringHistoryPreservesOrderAndRepeatedText(t *testing.T) {
 		if queue, _ := h.state(1, "queued").([]any); len(queue) != 1 || queue[0].(map[string]any)["text"] != "再看一遍" {
 			t.Fatalf("排队次序错误：%v", queue)
 		}
+	}
+}
+
+func TestConvEndWaitsForLinkStopCompletion(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	l := h.link(0)
+	stopDone := make(chan struct{})
+	l.mu.Lock()
+	l.stopHold = stopDone
+	l.mu.Unlock()
+
+	replied := h.ask(1, "conv.end", map[string]any{"conv": "a"})
+	select {
+	case res := <-replied:
+		t.Fatalf("Link.Stop 通道关闭前 conv.end 不应提前回包：%+v", res)
+	case <-time.After(30 * time.Millisecond):
+	}
+	close(stopDone)
+	select {
+	case res := <-replied:
+		if res.err != nil {
+			t.Fatalf("conv.end 回包出错：%v", res.err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Link.Stop 通道关闭后 conv.end 未及时回包")
 	}
 }
