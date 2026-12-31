@@ -25,6 +25,8 @@ type Options struct {
 	MaxAuthTries int
 	// PublicKeyAuthAlgorithms 是允许的公钥签名算法（nil 表示照默认；设为不含 ssh-rsa 可模拟 OpenSSH 8.8+）。
 	PublicKeyAuthAlgorithms []string
+	// HostKey 可指定服务端主机密钥（nil 时默认临时生成一把 Ed25519）。
+	HostKey ssh.Signer
 }
 
 // Server 是起好的服务器。Home 是命令里的 HOME 和起始目录。
@@ -70,13 +72,16 @@ func Start(t testing.TB, home string, authorized ...ssh.PublicKey) *Server {
 // StartWithOptions 同 Start，另支持指定 MaxAuthTries 与允许的公钥签名算法。
 func StartWithOptions(t testing.TB, home string, opts Options, authorized ...ssh.PublicKey) *Server {
 	t.Helper()
-	_, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hostKey, err := ssh.NewSignerFromKey(private)
-	if err != nil {
-		t.Fatal(err)
+	hostKey := opts.HostKey
+	if hostKey == nil {
+		_, private, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hostKey, err = ssh.NewSignerFromKey(private)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

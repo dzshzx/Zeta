@@ -2,6 +2,9 @@ package sshlink
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"errors"
 	"io"
 	"log"
@@ -14,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshtest"
+	"golang.org/x/crypto/ssh"
 )
 
 func device(t *testing.T) (*sshtest.Server, KeyAuth, Host) {
@@ -165,6 +169,36 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 	changed = nil
 	if !errors.As(err, &changed) || len(changed.Seen) == 0 {
 		t.Errorf("probe: %v", err)
+	}
+}
+
+func TestChangedHostKeyAlgorithmReportsChangedInsteadOfNoCommonAlgorithm(t *testing.T) {
+	priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p384Host, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientKey := sshtest.NewKey(t)
+	server := sshtest.StartWithOptions(t, sshtest.ShortHome(t), sshtest.Options{HostKey: p384Host}, clientKey.PublicKey())
+	oldEd25519 := sshtest.NewKey(t)
+	h := Host{
+		ID:      "r-p384",
+		Target:  "zeta@" + server.Addr,
+		Home:    server.Home,
+		HostKey: EncodeHostKey(oldEd25519.PublicKey()),
+	}
+	links := NewLinks(KeyAuth{Signer: clientKey}, time.Minute)
+	wantSeen := EncodeHostKey(p384Host.PublicKey())
+	var changed *HostKeyChangedError
+	if _, err := links.Start(h, "true"); !errors.As(err, &changed) || changed.Seen != wantSeen {
+		t.Fatalf("start: err=%v changed=%+v want=%q", err, changed, wantSeen)
+	}
+	changed = nil
+	if _, _, _, err := links.ProbeWithKey(h.Target, "", h.HostKey, "true", 10*time.Second); !errors.As(err, &changed) || changed.Seen != wantSeen {
+		t.Fatalf("probe: err=%v changed=%+v want=%q", err, changed, wantSeen)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -903,7 +904,8 @@ func isAuthCutShort(err error, sawHostKey bool) bool {
 		errors.Is(err, io.EOF)
 }
 
-// hostKeyAlgorithms：先谈记下的那种主机公钥，对方有好几种时，不会因为换了一种而当成指纹变了。没记下时照默认的。
+// hostKeyAlgorithms：先谈记下的那种主机公钥，对方有好几种时，不会因为换了一种而当成指纹变了；
+// 后接其余受支持算法兜底，避免服务端停用旧算法切换主机密钥时握手报 no common algorithm 而弹不出 HostKeyChangedError。
 func hostKeyAlgorithms(expected []byte) []string {
 	if expected == nil {
 		return nil
@@ -912,10 +914,26 @@ func hostKeyAlgorithms(expected []byte) []string {
 	if err != nil {
 		return nil
 	}
+	var algos []string
 	if key.Type() == ssh.KeyAlgoRSA {
-		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+		algos = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	} else {
+		algos = []string{key.Type()}
 	}
-	return []string{key.Type()}
+	fallback := []string{
+		ssh.KeyAlgoECDSA384,
+		ssh.KeyAlgoECDSA521,
+		ssh.KeyAlgoECDSA256,
+		ssh.KeyAlgoED25519,
+		ssh.KeyAlgoRSASHA512,
+		ssh.KeyAlgoRSASHA256,
+	}
+	for _, alg := range fallback {
+		if !slices.Contains(algos, alg) {
+			algos = append(algos, alg)
+		}
+	}
+	return algos
 }
 
 // Process 是一个通道上的远程命令（或兼容同一抽象的本机进程）。Stdout、Stderr 都要读（不读的话对方写满窗口就停下）。
