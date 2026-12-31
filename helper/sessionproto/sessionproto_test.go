@@ -43,10 +43,20 @@ func TestCleanTitle(t *testing.T) {
 		"  天气\t预报 \n":                   "天气 预报",
 		" \t ":                          "",
 		strings.Repeat("字", TitleMax+5): strings.Repeat("字", TitleMax),
+		"\x1b[31m红色\x1b[0m\t标题":         "红色 标题",
+		"\x1b]0;window title\x07正文\x1b]8;;https://a\x1b\\链接": "正文链接",
+		"\x1bP1$r\x1b\\正常\u202e反转\u200b零宽":                   "正常反转零宽",
+		"家庭 👨‍👩‍👧\u200b测试\x00\x7f":                           "家庭 👨‍👩‍👧测试",
+		"\x1b[31m\x1b[0m\u202e":                              "",
+		"bad\xffutf8":                                        "badutf8",
 	} {
 		if got := CleanTitle(title); got != want {
 			t.Errorf("%q：%q，要 %q", title, got, want)
 		}
+	}
+	at := time.Date(2026, 12, 31, 12, 0, 0, 0, time.UTC)
+	if got := ExportFileName("\x1b[31m部署\x1b[0m\u202e报告", at, ""); got != "Zeta-部署报告-20261231-1200.md" {
+		t.Errorf("ExportFileName(ANSI+BiDi) = %q", got)
 	}
 }
 

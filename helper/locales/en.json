@@ -334,6 +334,8 @@
   "cfgHookUnsupportedEvent": "Unsupported hook event: {event}",
   "cfgHookNoCwd": "No working directory provided; can't write project-level hook",
   "cfgHookPluginReadOnly": "Plugin hooks are read-only and can't be modified",
+  "cfgHookManifestUnsupported": "{path} does not support top-level path manifest keys ({keys}); define named hook entries instead",
+  "cfgHookReservedName": "Hook name can't use reserved path manifest key: {name}",
   "cfgPluginNameEmpty": "Plugin name can't be empty",
   "cfgPluginTargetEmpty": "Plugin install target can't be empty",
   "cfgCodexPluginNeedMarketplace": "Codex plugins must use the name@marketplace format to update",

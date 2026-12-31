@@ -348,3 +348,26 @@ func TestInfosSortedByTitle(t *testing.T) {
 		t.Errorf("All 第一个应是默认工具 %s：%v", DefaultNew().Name(), names)
 	}
 }
+
+func TestSwarmToolNamespaceRecognition(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		base string
+		want bool
+	}{
+		{"swarm", "swarm", true},
+		{"default_api:swarm", "swarm", true},
+		{"default_api:post_message", "post_message", true},
+		{"default_api:read_board", "read_board", true},
+		{"default_api:swarm_wait", "swarm_wait", true},
+		{"remote_ns:swarm", "swarm", true},
+		{":swarm", "", false},
+		{"bad/ns:swarm", "", false},
+		{"default_api:read_file", "", false},
+	} {
+		gotBase, gotOK := SwarmBaseName(tc.in)
+		if gotOK != tc.want || gotBase != tc.base || IsSwarmTool(tc.in) != tc.want {
+			t.Errorf("SwarmBaseName(%q) = (%q, %v), want (%q, %v)", tc.in, gotBase, gotOK, tc.base, tc.want)
+		}
+	}
+}

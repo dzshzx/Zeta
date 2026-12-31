@@ -29,6 +29,7 @@ func ensureAgySessionStartHook(home string) error {
 }
 
 func mergeAgySessionStartHook(data []byte, _ bool) ([]byte, error) {
+	data = agyparse.StripUTF8BOM(data)
 	root := map[string]any{}
 	if len(bytes.TrimSpace(data)) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(data))

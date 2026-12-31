@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -378,14 +379,15 @@ func (c *SharedCache) readLiveConvDB(dbPath string, dbStat, walStat fsutil.FileS
 func describeLiveToolCalls(calls []liveToolCall) string {
 	label := ""
 	for _, tc := range calls {
-		if tc.name == "swarm_wait" {
+		if base, ok := harnessdef.SwarmBaseName(tc.name); ok && base == "swarm_wait" {
 			return ""
 		}
+		name := strings.TrimPrefix(tc.name, "default_api:")
 		var args map[string]json.RawMessage
 		if trimmed := strings.TrimSpace(tc.args); trimmed != "" {
 			_ = json.Unmarshal([]byte(trimmed), &args)
 		}
-		if d := describeSwarmToolCall(swarmTranscriptCall{Name: tc.name, Args: args}); d != "" {
+		if d := describeSwarmToolCall(swarmTranscriptCall{Name: name, Args: args}); d != "" {
 			label = d
 		}
 	}

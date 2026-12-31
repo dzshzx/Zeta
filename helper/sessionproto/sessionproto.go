@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -32,9 +34,96 @@ const (
 // TitleMax 是会话标题最多几个字（按字符数）。
 const TitleMax = 200
 
-// CleanTitle 是写进会话记录的标题：空白（含换行）压成一个空格、去掉首尾空白，最多 TitleMax 个字。
+// CleanTitle 是写进会话记录的标题：剥离 ANSI 转义、控制与不可见格式字符，空白（含换行）压成一个空格、去掉首尾空白，最多 TitleMax 个字。
 // 结果是空串时不能用作标题。
-func CleanTitle(title string) string { return runePrefix(squash(title), TitleMax) }
+func CleanTitle(title string) string { return runePrefix(CleanInlineText(title), TitleMax) }
+
+// CleanInlineText 剥离 ANSI 转义序列、控制字符与不可见 Unicode 格式字符（保留 emoji ZWJ），并将空白折叠为单个空格。
+func CleanInlineText(s string) string { return squash(StripTerminalControl(s)) }
+
+// StripTerminalControl 剥离终端 ANSI/OSC/DCS 转义序列、非法 UTF-8 字节、C0/C1 控制字符（保留 \t/\n/\r 供空白折叠）
+// 以及不可见 Unicode 格式字符（unicode.Cf，保留 U+200D ZWJ 以保持组合 emoji 完整）。
+func StripTerminalControl(s string) string {
+	fast := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x80 || c == 0x7f || (c < 0x20 && c != '\t' && c != '\n' && c != '\r') {
+			fast = false
+			break
+		}
+	}
+	if fast {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); {
+		if s[i] == 0x1b {
+			i = skipEscapeSequence(s, i)
+			continue
+		}
+		if s[i] < 0x80 {
+			c := s[i]
+			i++
+			if c >= 0x20 && c != 0x7f || c == '\t' || c == '\n' || c == '\r' {
+				b.WriteByte(c)
+			}
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(s[i:])
+		if r == utf8.RuneError && sz == 1 {
+			i++
+			continue
+		}
+		i += sz
+		if r == '\u200d' || (!unicode.Is(unicode.Cc, r) && !unicode.Is(unicode.Cf, r)) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func skipEscapeSequence(s string, i int) int {
+	if i+1 >= len(s) {
+		return i + 1
+	}
+	switch s[i+1] {
+	case '[': // CSI: ESC [ [0-?]* [ -/]* [@-~]
+		j := i + 2
+		for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
+			j++
+		}
+		for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
+			j++
+		}
+		if j < len(s) && s[j] >= 0x40 && s[j] <= 0x7e {
+			return j + 1
+		}
+		return j
+	case ']': // OSC: ESC ] ... (BEL | ST)
+		for j := i + 2; j < len(s); j++ {
+			if s[j] == 0x07 {
+				return j + 1
+			}
+			if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
+				return j + 2
+			}
+		}
+		return len(s)
+	case 'P', 'X', '^', '_': // DCS / SOS / PM / APC: ESC <ch> ... ST
+		for j := i + 2; j < len(s); j++ {
+			if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
+				return j + 2
+			}
+		}
+		return len(s)
+	default:
+		if s[i+1] >= 0x40 && s[i+1] <= 0x5f {
+			return i + 2
+		}
+		return i + 1
+	}
+}
 
 // ExportTitleMax 是导出文件名里的标题最多几个字。
 const ExportTitleMax = 40
@@ -45,7 +134,7 @@ var fileNameUnsafe = regexp.MustCompile(`[\\/:*?"<>|\p{C}]+`)
 // ExportFileName 是导出文件的建议名字：Zeta-<标题>-<年月日>-<时分>.md，时刻照 at 自己的时区。
 // 标题压掉多余空白、去掉文件名里不能用的字符，最多 ExportTitleMax 个字；空了是「对话」（用语言 lang 写）。
 func ExportFileName(title string, at time.Time, lang string) string {
-	clean := strings.TrimSpace(fileNameUnsafe.ReplaceAllString(squash(title), ""))
+	clean := strings.TrimSpace(fileNameUnsafe.ReplaceAllString(CleanInlineText(title), ""))
 	clean = strings.TrimSpace(runePrefix(clean, ExportTitleMax))
 	if clean == "" {
 		clean = locales.M("exportUntitled").In(lang)

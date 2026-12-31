@@ -2,6 +2,7 @@ package harnessdef
 
 import (
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -137,10 +138,23 @@ func (t Tool) IsSwarm() bool {
 	return false
 }
 
-// IsSwarmTool 判断工具名是否为协同工作板（/swarm）工具。
+// SwarmBaseName 识别协同工作板（/swarm）工具名并返回其基础名（兼容如 default_api:swarm 的命名空间前缀）。
+func SwarmBaseName(name string) (string, bool) {
+	if t, ok := ToolNamed(name); ok && t.IsSwarm() {
+		return t.Name, true
+	}
+	if ns, base, ok := strings.Cut(name, ":"); ok && ns != "" && base != "" && !strings.ContainsAny(ns, "/ \t\r\n") {
+		if t, ok := ToolNamed(base); ok && t.IsSwarm() {
+			return t.Name, true
+		}
+	}
+	return "", false
+}
+
+// IsSwarmTool 判断工具名是否为协同工作板（/swarm）工具（兼容命名空间前缀）。
 func IsSwarmTool(name string) bool {
-	t, ok := ToolNamed(name)
-	return ok && t.IsSwarm()
+	_, ok := SwarmBaseName(name)
+	return ok
 }
 
 // NormalizeCodexCollabToolName 将 Codex 协作工具的驼峰或蛇形名称规范化为标准蛇形名；未知名称原样返回。

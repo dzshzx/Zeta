@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 type acpPermParams struct {
@@ -245,11 +246,11 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		RequestID:      reqID,
 		ToolCallID:     toolCallID,
 		ToolName:       toolName,
-		Title:          p.ToolCall.Title,
+		Title:          sessionproto.CleanInlineText(p.ToolCall.Title),
 		Kind:           p.ToolCall.Kind,
 		Input:          slices.Clone(input),
 		Locations:      toBridgeLocations(p.ToolCall.Locations),
-		DecisionReason: decisionReason,
+		DecisionReason: sessionproto.CleanInlineText(decisionReason),
 		AgentID:        aid,
 		AgentLabel:     agentLabel,
 		Options:        toBridgePermissionOptions(p.Options),

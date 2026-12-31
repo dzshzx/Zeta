@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -25,6 +26,7 @@ func parseSettings(text []byte, exists bool) (*object, error) {
 }
 
 func parseSettingsFor(text []byte, exists bool, displayPath string) (*object, error) {
+	text = agyparse.StripUTF8BOM(text)
 	if !exists || len(bytes.TrimSpace(text)) == 0 {
 		return newObject(), nil
 	}

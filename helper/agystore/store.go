@@ -119,9 +119,15 @@ type dbSummaryRow struct {
 	WorkspaceURIs     string     `json:"workspace_uris"`
 	Status            string     `json:"status"`
 	ParentID          string     `json:"parent_conversation_id"`
+	SpawnerID         string     `json:"spawner_conversation_id"`
+	NonTopLevel       sqliteBool `json:"non_top_level"`
 	NotFullyIdle      sqliteBool `json:"not_fully_idle"`
 	Killed            sqliteBool `json:"killed"`
 	LastUserInputTime string     `json:"last_user_input_time"`
+}
+
+func isHiddenConversation(r dbSummaryRow) bool {
+	return r.ParentID != "" || bool(r.NonTopLevel)
 }
 
 type dbCacheEntry struct {
@@ -201,15 +207,25 @@ func statSig(path string) (int64, int64, bool) {
 }
 
 func querySQLiteSummaries(dbPath string) map[string]dbSummaryRow {
-	const query = "SELECT conversation_id, COALESCE(title,'') AS title, COALESCE(preview,'') AS preview, " +
+	const fullQuery = "SELECT conversation_id, COALESCE(title,'') AS title, COALESCE(preview,'') AS preview, " +
+		"COALESCE(step_count,0) AS step_count, COALESCE(last_modified_time,'') AS last_modified_time, " +
+		"COALESCE(workspace_uris,'') AS workspace_uris, COALESCE(status,'') AS status, " +
+		"COALESCE(parent_conversation_id,'') AS parent_conversation_id, " +
+		"COALESCE(spawner_conversation_id,'') AS spawner_conversation_id, COALESCE(non_top_level,0) AS non_top_level, " +
+		"COALESCE(not_fully_idle,0) AS not_fully_idle, COALESCE(killed,0) AS killed, COALESCE(last_user_input_time,'') AS last_user_input_time " +
+		"FROM conversation_summaries;"
+	const baseQuery = "SELECT conversation_id, COALESCE(title,'') AS title, COALESCE(preview,'') AS preview, " +
 		"COALESCE(step_count,0) AS step_count, COALESCE(last_modified_time,'') AS last_modified_time, " +
 		"COALESCE(workspace_uris,'') AS workspace_uris, COALESCE(status,'') AS status, " +
 		"COALESCE(parent_conversation_id,'') AS parent_conversation_id, " +
 		"COALESCE(not_fully_idle,0) AS not_fully_idle, COALESCE(killed,0) AS killed, COALESCE(last_user_input_time,'') AS last_user_input_time " +
 		"FROM conversation_summaries;"
-	out, ok := fsutil.QuerySQLiteJSON(dbPath, query)
+	out, ok := fsutil.QuerySQLiteJSON(dbPath, fullQuery)
 	if !ok {
-		return nil
+		out, ok = fsutil.QuerySQLiteJSON(dbPath, baseQuery)
+		if !ok {
+			return nil
+		}
 	}
 	if len(out) == 0 {
 		return map[string]dbSummaryRow{}
@@ -243,7 +259,7 @@ func listCandidates(agyDir string, rows map[string]dbSummaryRow) []candidate {
 		}
 	}
 	for id, r := range rows {
-		if r.ParentID == "" && r.StepCount > 0 {
+		if !isHiddenConversation(r) && r.StepCount > 0 {
 			add(id)
 		}
 	}
@@ -253,7 +269,7 @@ func listCandidates(agyDir string, rows map[string]dbSummaryRow) []candidate {
 		if seen[id] || !IsSessionID(id) {
 			continue
 		}
-		if r, inDB := rows[id]; inDB && (r.ParentID != "" || r.StepCount <= 0) {
+		if r, inDB := rows[id]; inDB && (isHiddenConversation(r) || r.StepCount <= 0) {
 			continue
 		}
 		if ReadZetaMeta(agyDir, id).Parent == "" {
@@ -316,13 +332,15 @@ func ReadTitle(agyDir, id string) string {
 	if !IsSessionID(id) {
 		return ""
 	}
-	if title := ReadAnnotation(agyDir, id).Title; title != "" {
+	if title := sessionproto.CleanTitle(ReadAnnotation(agyDir, id).Title); title != "" {
 		return title
 	}
-	if row, ok := readDBRows(agyDir)[id]; ok && row.Title != "" {
-		return row.Title
+	if row, ok := readDBRows(agyDir)[id]; ok {
+		if title := sessionproto.CleanTitle(row.Title); title != "" {
+			return title
+		}
 	}
-	return ReadZetaMeta(agyDir, id).Title
+	return sessionproto.CleanTitle(ReadZetaMeta(agyDir, id).Title)
 }
 
 const summarizeWindowBytes = 64 * 1024
@@ -344,7 +362,7 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 	preview, hasUserInput, created, headCwd, headReplied := scanHead(head)
 	rows := readDBRows(agyDir)
 	row, hasRow := rows[id]
-	if hasRow && row.ParentID != "" {
+	if hasRow && isHiddenConversation(row) {
 		return Summary{}, false, nil
 	}
 	preview = cmp.Or(preview, sessionproto.PromptPreview(transcript.FormatShellPreview(row.Preview)))
@@ -372,7 +390,11 @@ func Summarize(agyDir, path string) (Summary, bool, error) {
 		}
 	}
 	created = cmp.Or(created, updated)
-	title := cmp.Or(ann.Title, row.Title, zmeta.Title)
+	title := cmp.Or(
+		sessionproto.CleanTitle(ann.Title),
+		sessionproto.CleanTitle(row.Title),
+		sessionproto.CleanTitle(zmeta.Title),
+	)
 	cwd := cmp.Or(firstWorkspacePath(row.WorkspaceURIs), zmeta.Cwd, headCwd)
 	return Summary{
 		ID:          id,
@@ -616,8 +638,8 @@ func updateSQLiteTitle(agyDir, id, title string) {
 			"UPDATE conversations_fts SET title = '"+escaped+"' WHERE conversation_id = '"+idEsc+"';")
 }
 
-// Delete 删除一个 agy 会话的本地记录（brain/<id>、conversations/<id>.db*、annotations/<id>.pbtxt、presence/<id>.lock 及摘要行），
-// 并级联清理其所有子代理子树。
+// Delete 删除一个 agy 会话的本地记录（brain/<id>、worktrees/<id>、conversations/<id>.db*、annotations/<id>.pbtxt、presence/<id>.lock 及摘要行），
+// 并级联清理其所有子代理与派生工作协程子树。
 func Delete(agyDir, id string) (hadBrain bool, err error) {
 	if !IsSessionID(id) {
 		return false, nil
@@ -627,6 +649,9 @@ func Delete(agyDir, id string) (hadBrain bool, err error) {
 	for cid, row := range rows {
 		if row.ParentID != "" && cid != row.ParentID {
 			childrenByParent[row.ParentID] = append(childrenByParent[row.ParentID], cid)
+		}
+		if row.SpawnerID != "" && cid != row.SpawnerID && row.SpawnerID != row.ParentID {
+			childrenByParent[row.SpawnerID] = append(childrenByParent[row.SpawnerID], cid)
 		}
 	}
 	visited := map[string]bool{id: true}
@@ -649,6 +674,7 @@ func Delete(agyDir, id string) (hadBrain bool, err error) {
 			_ = os.RemoveAll(brainDir)
 		}
 		zetaMetaMu.Unlock()
+		_ = removeWorktreeDirSafe(filepath.Join(agyDir, "worktrees", curID))
 		pbtxtMu.Lock()
 		_ = os.Remove(AnnotationPath(agyDir, curID))
 		pbtxtMu.Unlock()
@@ -666,6 +692,56 @@ func Delete(agyDir, id string) (hadBrain bool, err error) {
 	deleteSQLiteSummaries(agyDir, allIDs)
 	invalidateDBCache(agyDir)
 	return hadBrain, nil
+}
+
+// removeWorktreeDirSafe 安全删除单个会话的 worktrees/<id> 目录（对齐 agy 1.6.7）：
+// 会话级目录本身为符号链接/非目录时拒绝穿越并保留原样；子项为符号链接时仅解链不碰目标；
+// 任意子项检查或删除失败时中止并保留 worktrees/<id> 目录。
+func removeWorktreeDirSafe(dir string) error {
+	st, err := os.Lstat(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+		return nil
+	}
+	if err := removeDirTreeNoFollow(dir); err != nil {
+		return err
+	}
+	return os.Remove(dir)
+}
+
+func removeDirTreeNoFollow(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		child := filepath.Join(dir, entry.Name())
+		st, err := os.Lstat(child)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return err
+		}
+		if st.Mode()&os.ModeSymlink != 0 || !st.IsDir() {
+			if err := os.Remove(child); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			continue
+		}
+		if err := removeDirTreeNoFollow(child); err != nil {
+			return err
+		}
+		if err := os.Remove(child); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // SubagentSessionIDs 返回 agyDir 下所有子代理会话的 id 集合。

@@ -104,14 +104,14 @@ func TestRenameUpdatesCodexTitle(t *testing.T) {
 	id := "77777777-7777-7777-7777-777777777777"
 	file := writeSession(t, e, id, "hi")
 	title, err := harness.RenameSession(file, "  新\t标题 \"q\" \\ \x01  ")
-	if err != nil || title != "新 标题 \"q\" \\ \x01" {
+	if err != nil || title != "新 标题 \"q\" \\" {
 		t.Errorf("title %q, err %v", title, err)
 	}
 	if _, err := harness.RenameSession(file, " \n "); err == nil {
 		t.Error("empty title accepted")
 	}
 	list := sessions.LookupSessions(e, []string{id})
-	if len(list) != 1 || list[0]["title"] != "新 标题 \"q\" \\ \x01" {
+	if len(list) != 1 || list[0]["title"] != "新 标题 \"q\" \\" {
 		t.Errorf("lookup after rename %v", list)
 	}
 }

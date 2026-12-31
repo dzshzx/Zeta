@@ -5624,6 +5624,42 @@ func (msgs Messages) CfgHookPluginReadOnly() string {
 	return Catalog.Format(msgs.locale, "cfgHookPluginReadOnly", nil)
 }
 
+// CfgHookManifestUnsupported says "{path} 不支持顶层路径清单键（{keys}），请直接定义命名 hook 条目"
+// in the language the app shows.
+//
+// Antigravity hooks.json 校验出错：文件包含不支持的
+// entries/exclude/inherits 路径清单键。
+func CfgHookManifestUnsupported(path string, keys string) string {
+	return Catalog.Say("cfgHookManifestUnsupported", map[string]any{"path": path, "keys": keys})
+}
+
+// CfgHookManifestUnsupported says "{path} 不支持顶层路径清单键（{keys}），请直接定义命名 hook 条目"
+// in the language of msgs.
+//
+// Antigravity hooks.json 校验出错：文件包含不支持的
+// entries/exclude/inherits 路径清单键。
+func (msgs Messages) CfgHookManifestUnsupported(path string, keys string) string {
+	return Catalog.Format(msgs.locale, "cfgHookManifestUnsupported", map[string]any{"path": path, "keys": keys})
+}
+
+// CfgHookReservedName says "hook 名称不能使用保留路径清单键：{name}"
+// in the language the app shows.
+//
+// Antigravity
+// 钩子保存出错：名称与不支持的顶层路径清单键冲突。
+func CfgHookReservedName(name string) string {
+	return Catalog.Say("cfgHookReservedName", map[string]any{"name": name})
+}
+
+// CfgHookReservedName says "hook 名称不能使用保留路径清单键：{name}"
+// in the language of msgs.
+//
+// Antigravity
+// 钩子保存出错：名称与不支持的顶层路径清单键冲突。
+func (msgs Messages) CfgHookReservedName(name string) string {
+	return Catalog.Format(msgs.locale, "cfgHookReservedName", map[string]any{"name": name})
+}
+
 // CfgPluginNameEmpty says "插件名不能为空"
 // in the language the app shows.
 //

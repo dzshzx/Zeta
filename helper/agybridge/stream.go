@@ -11,6 +11,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -503,7 +505,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		return
 	}
 	tr.done = true
-	if tr.name == "swarm_wait" {
+	if base, ok := harnessdef.SwarmBaseName(tr.name); ok && base == "swarm_wait" {
 		ts.waitingAfterSwarmWait = true
 	}
 	b.emitFinishedToolResult(callID, tr, u)
@@ -512,8 +514,10 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		b.reviveSubagentOnSendMessage(callID, tr)
 	}
 	ts.AdvanceMsg()
-	if !ts.hasRunningTool() && tr.name != "swarm_wait" {
-		ts.timing.MarkRequestStart(b.Now().UnixMilli())
+	if !ts.hasRunningTool() {
+		if base, ok := harnessdef.SwarmBaseName(tr.name); !ok || base != "swarm_wait" {
+			ts.timing.MarkRequestStart(b.Now().UnixMilli())
+		}
 	}
 	b.flushHandedOffStepSteersLocked(ts)
 }
@@ -1121,7 +1125,7 @@ func (b *bridge) onSessionInfoUpdate(raw json.RawMessage) {
 	if json.Unmarshal(raw, &u) != nil {
 		return
 	}
-	title := strings.TrimSpace(u.Title)
+	title := sessionproto.CleanTitle(u.Title)
 	if title == "" {
 		return
 	}

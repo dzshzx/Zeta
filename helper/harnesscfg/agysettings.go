@@ -214,8 +214,9 @@ func readJSONMapFor(path, displayPath string) (map[string]any, error) {
 	return parseJSONMap([]byte(doc.Content), displayPath)
 }
 
-// parseJSONMap 解析 JSON 对象；空文件和 null 当空对象。
+// parseJSONMap 解析 JSON 对象；剥离最多一个前导 UTF-8 BOM，空文件和 null 当空对象。
 func parseJSONMap(text []byte, displayPath string) (map[string]any, error) {
+	text = agyparse.StripUTF8BOM(text)
 	m := map[string]any{}
 	if len(bytes.TrimSpace(text)) == 0 {
 		return m, nil

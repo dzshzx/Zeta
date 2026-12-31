@@ -40,6 +40,9 @@ func (r *mcpNameResolver) configured() []string {
 }
 
 func (r *mcpNameResolver) normalizeMCP(name string) string {
+	if rest, ok := strings.CutPrefix(name, "default_api:"); ok && rest != "" {
+		name = rest
+	}
 	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
 		if srv, tool, ok := splitMCPName(rest, r.configured()); ok {
 			return "mcp__" + srv + "__" + tool

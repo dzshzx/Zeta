@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
@@ -662,6 +663,7 @@ func (b *bridge) readAgySettings() agySettings {
 	if err != nil {
 		return out
 	}
+	data = agyparse.StripUTF8BOM(data)
 	var s struct {
 		Model         string `json:"model"`
 		ModelProvider string `json:"modelProvider"`
@@ -685,6 +687,7 @@ func (b *bridge) readLocalDenyRules() []bridgekit.PermRule {
 	if err != nil {
 		return nil
 	}
+	data = agyparse.StripUTF8BOM(data)
 	var s struct {
 		Permissions struct {
 			Deny []string `json:"deny"`

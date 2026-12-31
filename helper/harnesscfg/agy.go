@@ -168,7 +168,7 @@ func AgyDefaultModeFromSettings(data []byte) string {
 	var raw struct {
 		AgentMode *string `json:"agentMode"`
 	}
-	if json.Unmarshal(data, &raw) != nil {
+	if json.Unmarshal(agyparse.StripUTF8BOM(data), &raw) != nil {
 		return ""
 	}
 	agentMode, hasAgentMode := "", false
@@ -184,7 +184,7 @@ func AgyToolPermissionFromSettings(data []byte) string {
 	var raw struct {
 		ToolPermission string `json:"toolPermission"`
 	}
-	if json.Unmarshal(data, &raw) != nil {
+	if json.Unmarshal(agyparse.StripUTF8BOM(data), &raw) != nil {
 		return ""
 	}
 	return cmp.Or(strings.TrimSpace(raw.ToolPermission), harnessdef.AgyToolRequestReview)
@@ -483,7 +483,7 @@ func declaredSkillDirsFrom(manifestPath, home, relBase string) []string {
 			Path string `json:"path"`
 		} `json:"entries"`
 	}
-	if json.Unmarshal(data, &cfg) != nil {
+	if json.Unmarshal(agyparse.StripUTF8BOM(data), &cfg) != nil {
 		return nil
 	}
 	var dirs []string

@@ -148,7 +148,12 @@ func (s *Store) mutateAgyHooks(cwd, scope string, validate func() error, fn func
 	if err := validate(); err != nil {
 		return HooksView{}, err
 	}
-	if err := s.mutateJSONMap(s.fileEditor(path), fn); err != nil {
+	if err := s.mutateJSONMap(s.fileEditor(path), func(m map[string]any) error {
+		if err := validateHooksMapManifestKeys(m, displayConfigPath(s.home, path)); err != nil {
+			return err
+		}
+		return fn(m)
+	}); err != nil {
 		return HooksView{}, err
 	}
 	return s.agyReadHooksForRoot(wsRoot)
@@ -186,6 +191,9 @@ func (s *Store) agySaveHook(cwd string, draft HookDraft) (HooksView, error) {
 	return s.mutateAgyHooks(cwd, draft.Scope, func() error {
 		if name == "" || cmd == "" {
 			return locales.Err("cfgHookNameCmdEmpty")
+		}
+		if slices.Contains(agyHooksDisallowedManifestKeys, name) {
+			return locales.Err("cfgHookReservedName", "name", name)
 		}
 		if !slices.Contains(AgyHookEvents, event) {
 			return locales.Err("cfgHookUnsupportedEvent", "event", event)
@@ -315,6 +323,9 @@ func (s *Store) loadPluginHooksFromDir(pluginDir, plugin string) []HookEntry {
 		}
 		if hooksMap, isSpec, wrapped := unwrapPluginHooksMap(m); wrapped {
 			return parseWrappedPluginHooks(plugin, hooksMap, isSpec)
+		}
+		if len(hooksManifestKeys(m)) > 0 {
+			return nil
 		}
 		return parseHooksMap(m, "plugin", plugin, true)
 	}
@@ -500,9 +511,32 @@ func formatSpecHookCommand(cmd string, args []string) string {
 	return strings.Join(parts, " ")
 }
 
+// agyHooksDisallowedManifestKeys 是 Antigravity 1.6.7 起明确禁止作为 hooks.json 顶层路径清单键的保留名。
+var agyHooksDisallowedManifestKeys = []string{"entries", "exclude", "inherits"}
+
+func hooksManifestKeys(m map[string]any) []string {
+	var found []string
+	for _, k := range agyHooksDisallowedManifestKeys {
+		if _, ok := m[k]; ok {
+			found = append(found, k)
+		}
+	}
+	return found
+}
+
+func validateHooksMapManifestKeys(m map[string]any, displayPath string) error {
+	if bad := hooksManifestKeys(m); len(bad) > 0 {
+		return locales.Err("cfgHookManifestUnsupported", "path", displayPath, "keys", strings.Join(bad, ", "))
+	}
+	return nil
+}
+
 func (s *Store) loadHooksFile(path, scope, plugin string, readOnly bool) ([]HookEntry, error) {
 	m, err := s.readJSONMap(path)
 	if err != nil {
+		return nil, err
+	}
+	if err := validateHooksMapManifestKeys(m, displayConfigPath(s.home, path)); err != nil {
 		return nil, err
 	}
 	return parseHooksMap(m, scope, plugin, readOnly), nil
