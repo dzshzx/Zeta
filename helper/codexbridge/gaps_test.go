@@ -56,6 +56,83 @@ func TestInProcessUsageNormalization(t *testing.T) {
 	}
 }
 
+func TestInProcessUsageRefreshesOn401(t *testing.T) {
+	home := t.TempDir()
+	authDir := filepath.Join(home, ".codex")
+	if err := os.MkdirAll(authDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	authPath := filepath.Join(authDir, "auth.json")
+	if err := os.WriteFile(authPath,
+		[]byte(`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-bridge-r","access_token":"tok-old"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	host := codexacct.NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	slot, err := host.Save(context.Background())
+	if err != nil || slot == "" {
+		t.Fatalf("Save slot: %q %v", slot, err)
+	}
+
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Home: home}})
+	refreshed := false
+	refreshCalls := 0
+	limitsCalls := 0
+	h.srv.on("account/read", func(id, params json.RawMessage) {
+		var p struct {
+			RefreshToken bool `json:"refreshToken"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if p.RefreshToken {
+			refreshCalls++
+			refreshed = true
+			_ = os.WriteFile(authPath,
+				[]byte(`{"auth_mode":"chatgpt","tokens":{"account_id":"acct-bridge-r","access_token":"tok-new"}}`), 0o600)
+		}
+		h.srv.reply(id, map[string]any{
+			"account": map[string]any{"type": "chatgpt", "email": "r@example.com", "planType": "plus"},
+		})
+	})
+	h.srv.on("account/rateLimits/read", func(id, params json.RawMessage) {
+		limitsCalls++
+		if !refreshed {
+			h.srv.send(map[string]any{
+				"id": id,
+				"error": map[string]any{
+					"code":    -32603,
+					"message": `failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; body={"error":{"code":"token_expired"}}`,
+				},
+			})
+			return
+		}
+		h.srv.reply(id, map[string]any{
+			"accountId": "acct-bridge-r",
+			"rateLimits": map[string]any{
+				"primary":  map[string]any{"usedPercent": 22.0, "windowDurationMins": 300},
+				"planType": "plus",
+			},
+		})
+	})
+	resp := h.controlReq(bridgeproto.ControlRequestBody{
+		RequestID: "usage-refresh-1",
+		Action:    bridgeproto.ControlGetUsage,
+	})
+	var snap accounts.Snapshot
+	h.decodeControlResult(resp, &snap)
+	if refreshCalls != 1 || limitsCalls != 2 {
+		t.Fatalf("refreshCalls=%d limitsCalls=%d, want 1 and 2", refreshCalls, limitsCalls)
+	}
+	if snap.Plan != "ChatGPT Plus" || len(snap.Windows) != 1 {
+		t.Fatalf("unexpected refreshed snapshot: %+v", snap)
+	}
+	slotBytes, err := os.ReadFile(filepath.Join(home, codexacct.StateRelDir, "auths", slot+".json"))
+	if err != nil || string(slotBytes) != `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-bridge-r","access_token":"tok-new"}}` {
+		t.Fatalf("槽位未同步刷新后的凭据：%q (%v)", string(slotBytes), err)
+	}
+	if codexacct.NewQuotaStore(home).IsLoginEnded() {
+		t.Fatal("原地续期成功后不应标为 LoginEnded")
+	}
+}
+
 func TestInitialTitleAndReviewCommand(t *testing.T) {
 	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Title: "My Codex Task"}})
 	h.b.title = "My Codex Task"

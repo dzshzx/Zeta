@@ -67,6 +67,35 @@ type RateLimitWindow struct {
 // AppServerQueryFunc 执行一次隔离的 `codex app-server` 只读查询；单元测试可替换。
 var AppServerQueryFunc = queryCodexAppServer
 
+var errCodexLoginEnded = errors.New("codex login ended")
+
+// IsAuthError 判断 Codex 返回的错误是否为明确的认证过期或失效（网络超时、5xx 或路由发现异常返回 false）。
+func IsAuthError(err error) bool {
+	if err == nil {
+		return false
+	}
+	lower := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"401 unauthorized",
+		`"status": 401`,
+		`"status":401`,
+		"token_expired",
+		"refresh_token_expired",
+		"refresh_token_reused",
+		"refresh_token_invalidated",
+		"invalid_grant",
+		"authentication token has expired",
+		"access token could not be refreshed",
+		"authentication required",
+		"please log out and sign in again",
+	} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // QueryUsage 通过隔离的 `codex app-server` 查询账号与限额（account/read + account/rateLimits/read），
 // 直接返回强类型 accounts.Snapshot；未登录、使用 API Key 或 CLI 不可用时优雅降级。
 func QueryUsage(ctx context.Context, home string) (accounts.Snapshot, error) {
@@ -77,17 +106,30 @@ func QueryUsage(ctx context.Context, home string) (accounts.Snapshot, error) {
 	if !st.LoggedIn || st.Mode == AuthAPIKey {
 		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
-	stamp := NewQuotaStore(home).LoginStamp()
+	qs := NewQuotaStore(home)
+	stamp, beforeFP := qs.ActiveCredStamp()
+	if stamp == "" {
+		return accounts.Snapshot{}, locales.Err("errNoSubscription")
+	}
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
 	defer cancel()
 
 	snap, err := AppServerQueryFunc(ctx, home)
 	if err != nil {
+		if errors.Is(err, errCodexLoginEnded) {
+			qs.MarkLoginEnded(stamp, beforeFP)
+			return accounts.Snapshot{}, locales.Err("errNoSubscription")
+		}
 		return accounts.Snapshot{}, err
 	}
-	if stamp == "" || (snap.AccountID != "" && !snap.matchesAccount(stamp)) {
+	if snap.AccountID != "" && !snap.matchesAccount(stamp) {
 		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
+	afterStamp, afterFP := qs.ActiveCredStamp()
+	if afterStamp == stamp && beforeFP != "" && afterFP != "" && afterFP != beforeFP {
+		qs.SyncActiveCred()
+	}
+	qs.ClearLoginEnded(stamp)
 	if snap.Email != "" || snap.PlanType != "" {
 		SaveCurrentMeta(home, stamp, snap.Email, formatPlanType(snap.PlanType))
 	}
@@ -593,22 +635,39 @@ func readAppServerResp(ctx context.Context, scanner *bufio.Scanner, wantID int) 
 	return nil, io.ErrUnexpectedEOF
 }
 
-func applyAccountReadResult(snap *AppServerSnapshot, raw json.RawMessage) {
+type accountReadState struct {
+	hasAccount         bool
+	requiresOpenAIAuth bool
+}
+
+func parseAccountReadResult(snap *AppServerSnapshot, raw json.RawMessage) accountReadState {
 	var accResp struct {
 		Account *struct {
 			Type     string `json:"type"`
 			Email    string `json:"email"`
 			PlanType string `json:"planType"`
 		} `json:"account"`
+		RequiresOpenAIAuth bool `json:"requiresOpenaiAuth"`
 	}
-	if json.Unmarshal(raw, &accResp) == nil && accResp.Account != nil {
+	if json.Unmarshal(raw, &accResp) != nil {
+		return accountReadState{}
+	}
+	if accResp.Account != nil {
 		snap.AccountType = accResp.Account.Type
 		snap.Email = accResp.Account.Email
 		snap.PlanType = accResp.Account.PlanType
 	}
+	return accountReadState{
+		hasAccount:         accResp.Account != nil,
+		requiresOpenAIAuth: accResp.RequiresOpenAIAuth,
+	}
 }
 
-func startAccountSession(ctx context.Context, w io.Writer, r io.Reader) (*bufio.Scanner, AppServerSnapshot, error) {
+func applyAccountReadResult(snap *AppServerSnapshot, raw json.RawMessage) {
+	_ = parseAccountReadResult(snap, raw)
+}
+
+func startAccountSession(ctx context.Context, w io.Writer, r io.Reader) (*bufio.Scanner, AppServerSnapshot, int, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 
@@ -620,23 +679,26 @@ func startAccountSession(ctx context.Context, w io.Writer, r io.Reader) (*bufio.
 			"capabilities": map[string]any{"experimentalApi": true},
 		},
 	}); err != nil {
-		return nil, AppServerSnapshot{}, err
+		return nil, AppServerSnapshot{}, 0, err
 	}
 	if _, err := readAppServerResp(ctx, scanner, 1); err != nil {
-		return nil, AppServerSnapshot{}, err
+		return nil, AppServerSnapshot{}, 0, err
 	}
 	if err := sendAppServerMsg(w, map[string]any{"method": "initialized"}); err != nil {
-		return nil, AppServerSnapshot{}, err
+		return nil, AppServerSnapshot{}, 0, err
 	}
 
 	var snap AppServerSnapshot
-	if err := sendAppServerMsg(w, map[string]any{
+	var res2 accountReadState
+	err2 := sendAppServerMsg(w, map[string]any{
 		"id":     2,
 		"method": "account/read",
 		"params": map[string]any{"refreshToken": false},
-	}); err == nil {
-		if raw, err := readAppServerResp(ctx, scanner, 2); err == nil {
-			applyAccountReadResult(&snap, raw)
+	})
+	if err2 == nil {
+		var raw2 json.RawMessage
+		if raw2, err2 = readAppServerResp(ctx, scanner, 2); err2 == nil {
+			res2 = parseAccountReadResult(&snap, raw2)
 		}
 	}
 
@@ -645,20 +707,57 @@ func startAccountSession(ctx context.Context, w io.Writer, r io.Reader) (*bufio.
 		"method": "account/rateLimits/read",
 		"params": map[string]any{"excludeResetCreditDetails": true},
 	}); err != nil {
-		return nil, snap, err
+		return nil, snap, 4, err
 	}
-	raw, err := readAppServerResp(ctx, scanner, 3)
-	if err != nil {
-		return nil, snap, err
+	raw, err3 := readAppServerResp(ctx, scanner, 3)
+	if err3 == nil {
+		if err := applyRateLimitsResult(&snap, raw); err != nil {
+			return nil, snap, 4, err
+		}
+		return scanner, snap, 4, nil
 	}
-	if err := applyRateLimitsResult(&snap, raw); err != nil {
-		return nil, snap, err
+	if !IsAuthError(err3) && !IsAuthError(err2) && !(err2 == nil && !res2.hasAccount && res2.requiresOpenAIAuth) {
+		return nil, snap, 4, err3
 	}
-	return scanner, snap, nil
+
+	var res4 accountReadState
+	err4 := sendAppServerMsg(w, map[string]any{
+		"id":     4,
+		"method": "account/read",
+		"params": map[string]any{"refreshToken": true},
+	})
+	if err4 == nil {
+		var raw4 json.RawMessage
+		if raw4, err4 = readAppServerResp(ctx, scanner, 4); err4 == nil {
+			res4 = parseAccountReadResult(&snap, raw4)
+			if !res4.hasAccount && res4.requiresOpenAIAuth {
+				return nil, snap, 5, errCodexLoginEnded
+			}
+		}
+	}
+
+	if err := sendAppServerMsg(w, map[string]any{
+		"id":     5,
+		"method": "account/rateLimits/read",
+		"params": map[string]any{"excludeResetCreditDetails": true},
+	}); err != nil {
+		return nil, snap, 6, err
+	}
+	raw5, err5 := readAppServerResp(ctx, scanner, 5)
+	if err5 == nil {
+		if err := applyRateLimitsResult(&snap, raw5); err != nil {
+			return nil, snap, 6, err
+		}
+		return scanner, snap, 6, nil
+	}
+	if IsAuthError(err5) || IsAuthError(err4) {
+		return nil, snap, 6, errCodexLoginEnded
+	}
+	return nil, snap, 6, err5
 }
 
 func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServerSnapshot, error) {
-	_, snap, err := startAccountSession(ctx, w, r)
+	_, snap, _, err := startAccountSession(ctx, w, r)
 	return snap, err
 }
 
@@ -674,7 +773,7 @@ func ConsumeResetCredit(ctx context.Context, home, key string) (string, error) {
 }
 
 func runResetCredit(ctx context.Context, w io.Writer, r io.Reader, key, stamp string) (string, error) {
-	scanner, snap, err := startAccountSession(ctx, w, r)
+	scanner, snap, nextID, err := startAccountSession(ctx, w, r)
 	if err != nil {
 		return "", err
 	}
@@ -686,12 +785,12 @@ func runResetCredit(ctx context.Context, w io.Writer, r io.Reader, key, stamp st
 		return "noCredit", nil
 	}
 	if err := sendAppServerMsg(w, map[string]any{
-		"id": 4, "method": "account/rateLimitResetCredit/consume",
+		"id": nextID, "method": "account/rateLimitResetCredit/consume",
 		"params": map[string]string{"idempotencyKey": key},
 	}); err != nil {
 		return "", err
 	}
-	raw, err := readAppServerResp(ctx, scanner, 4)
+	raw, err := readAppServerResp(ctx, scanner, nextID)
 	if err != nil {
 		return "", err
 	}

@@ -195,6 +195,9 @@ func (q *Quota) follow(relay string, loginEnded bool) {
 		q.snapshot, q.err, q.stale = nil, nil, false
 	}
 	q.relay, q.loginEnded = relay, loginEnded
+	if q.account != nil && q.account.LoginEnded != loginEnded && q.refreshAccounts != nil {
+		q.refreshAccounts()
+	}
 }
 
 func (q *Quota) switched() {

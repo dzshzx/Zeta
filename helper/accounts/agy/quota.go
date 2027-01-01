@@ -62,7 +62,8 @@ func runAgyCommand(ctx context.Context, home string, agyArgs ...string) ([]byte,
 // QueryUsage 并发通过 `agy usage --json` 与 `agy -p "/credits" --output-format json` 无会话查询订阅额度与 AI Credits，
 // 直接返回强类型 accounts.Snapshot；积分查询失败时不影响订阅窗口。
 func QueryUsage(ctx context.Context, home string) (accounts.Snapshot, error) {
-	stamp := NewQuotaStore(home).LoginStamp()
+	qs := NewQuotaStore(home)
+	stamp, beforeFP := qs.ActiveCredStamp()
 	if stamp == "" {
 		return accounts.Snapshot{}, locales.Err("errNoSubscription")
 	}
@@ -86,12 +87,19 @@ func QueryUsage(ctx context.Context, home string) (accounts.Snapshot, error) {
 	}()
 
 	usageOut, usageErr := UsageCommandFunc(ctx, home)
+	if isAgyAuthRequired(usageOut, usageErr) {
+		qs.MarkLoginEnded(stamp, beforeFP)
+		cancelCredits()
+		<-creditsCh
+		return accounts.Snapshot{}, locales.Err("errNoSubscription")
+	}
 	windows, err := parseAgyUsageWindows(usageOut, usageErr)
 	if err != nil {
 		cancelCredits()
 		<-creditsCh
 		return accounts.Snapshot{}, err
 	}
+	qs.ClearLoginEnded(stamp)
 	extra := parseAgyCreditsExtra(<-creditsCh)
 	return accounts.Snapshot{
 		AccountKey:   stamp,

@@ -125,6 +125,7 @@ type DiskState struct {
 	Accounts       map[string]SavedMeta `json:"accounts,omitempty"`
 	Emails         map[string]string    `json:"emails,omitempty"`
 	Plans          map[string]string    `json:"plans,omitempty"`
+	LoginEnded     map[string]string    `json:"loginEnded,omitempty"`
 }
 
 // Store 持有一个引擎的规格与进程内锁，同时实现 accounts.RelayProvider。
@@ -620,6 +621,7 @@ func (s *Store) readStateLocked(home string) stateSnapshot {
 	}
 	if slotsOK {
 		s.cleanOrphanQuotaCache(home, collectValidKeys(slots, activeRef, activeInfo.Valid))
+		s.cleanStaleLoginEndedLocked(home, &ds, slots, activeRef, activeInfo.Valid)
 	}
 	relays := s.loadRelays(home, relayNames, activeRelay)
 	cur, list := s.buildAccountList(ds, slots, activeRelay != "", activeRef, activeInfo)
@@ -633,6 +635,38 @@ func (s *Store) readStateLocked(home string) stateSnapshot {
 		ds:    ds,
 		taken: taken,
 		slots: slots,
+	}
+}
+
+func (s *Store) isRefLoginEnded(ds DiskState, ref slotRef) bool {
+	return ref.key != "" && ref.fileFP != "" && ds.LoginEnded[ref.key] == ref.fileFP
+}
+
+func (s *Store) cleanStaleLoginEndedLocked(home string, ds *DiskState, slots map[string]slotRef, activeRef slotRef, activeValid bool) {
+	if len(ds.LoginEnded) == 0 {
+		return
+	}
+	changed := false
+	for k, fp := range ds.LoginEnded {
+		keep := activeValid && activeRef.key == k && activeRef.fileFP == fp
+		if !keep {
+			for _, ref := range slots {
+				if ref.key == k && ref.fileFP == fp {
+					keep = true
+					break
+				}
+			}
+		}
+		if !keep {
+			delete(ds.LoginEnded, k)
+			changed = true
+		}
+	}
+	if len(ds.LoginEnded) == 0 {
+		ds.LoginEnded = nil
+	}
+	if changed {
+		_ = s.saveDiskState(home, *ds)
 	}
 }
 
@@ -666,6 +700,7 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 			cur = &live
 		}
 		cur.AccountKey = activeRef.key
+		cur.LoginEnded = s.isRefLoginEnded(ds, activeRef)
 	}
 	var saved []accounts.Account
 	for name, ref := range slots {
@@ -676,7 +711,9 @@ func (s *Store) buildAccountList(ds DiskState, slots map[string]slotRef, onRelay
 		if meta.Email == "" {
 			meta.Email = cmp.Or(ref.email, ds.Emails[ref.key])
 		}
-		saved = append(saved, s.makeAccount(name, meta, ds.Plans[ref.key], false, true))
+		acct := s.makeAccount(name, meta, ds.Plans[ref.key], false, true)
+		acct.LoginEnded = s.isRefLoginEnded(ds, ref)
+		saved = append(saved, acct)
 	}
 	slices.SortStableFunc(saved, func(a, b accounts.Account) int {
 		return strings.Compare(strings.ToLower(a.Title()), strings.ToLower(b.Title()))
@@ -754,6 +791,9 @@ func (s *Store) migrateLegacyIdentityLocked(home string, ds *DiskState, slots ma
 			dsChanged = true
 		}
 		if migrateStringMapKey(&ds.Emails, p, validKeys) {
+			dsChanged = true
+		}
+		if migrateStringMapKey(&ds.LoginEnded, p, validKeys) {
 			dsChanged = true
 		}
 	}

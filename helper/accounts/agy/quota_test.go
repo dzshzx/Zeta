@@ -374,7 +374,7 @@ func TestParseAgyUsageMaps166AuthRequiredCaseInsensitively(t *testing.T) {
 		})
 	}
 
-	home, _ := setupAgyHost(t)
+	home, host := setupAgyHost(t)
 	writeFakeToken(t, home, `{"id_token_email":"unauth@example.com"}`)
 	origUsage, origCredits := UsageCommandFunc, CreditsCommandFunc
 	t.Cleanup(func() {
@@ -389,6 +389,20 @@ func TestParseAgyUsageMaps166AuthRequiredCaseInsensitively(t *testing.T) {
 	le, ok := errors.AsType[*locales.Error](err)
 	if !ok || le.Code() != "errNoSubscription" {
 		t.Fatalf("QueryUsage err = %v, want *locales.Error{errNoSubscription}", err)
+	}
+	qs := NewQuotaStore(home)
+	if !qs.IsLoginEnded() {
+		t.Fatal("鉴权失败后应标记 LoginEnded")
+	}
+	if st, err := host.List(context.Background()); err != nil || st.Current == nil || !st.Current.LoginEnded {
+		t.Fatalf("List 应返回 Current.LoginEnded=true，实际 %+v (%v)", st.Current, err)
+	}
+	writeFakeToken(t, home, `{"id_token_email":"unauth@example.com","refresh_token":"new-tok"}`)
+	if qs.IsLoginEnded() {
+		t.Fatal("覆写新凭据文件后应自动解除 LoginEnded")
+	}
+	if st, err := host.List(context.Background()); err != nil || st.Current == nil || st.Current.LoginEnded {
+		t.Fatalf("重新登录后 List 应返回 LoginEnded=false，实际 %+v (%v)", st.Current, err)
 	}
 }
 

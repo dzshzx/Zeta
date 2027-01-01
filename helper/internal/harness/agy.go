@@ -49,11 +49,12 @@ func (agyHarness) Accounts(e *Env, lang string) acctrpc.Host {
 
 func (h agyHarness) Quota(e *Env) acctrpc.QuotaBackend {
 	home := e.Tilde()
+	qs := agy.NewQuotaStore(home)
 	return acctrpc.NewQuotaBackend(
 		h.Name(),
-		agy.NewQuotaStore(home),
+		qs,
 		func() string { return agy.CurrentRelay(home) },
-		nil,
+		qs.IsLoginEnded,
 		func(ctx context.Context) (accounts.Snapshot, error) { return agy.QueryUsage(ctx, home) },
 	)
 }

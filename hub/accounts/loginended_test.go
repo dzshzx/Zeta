@@ -40,3 +40,33 @@ func TestQuotaLoginEnded(t *testing.T) {
 		t.Fatal("重新登录后额度该照常")
 	}
 }
+
+func TestQuotaLoginEndedRefreshesAccounts(t *testing.T) {
+	f := newFixture()
+	f.serve.loginEnded = false
+	f.svc.Refresh()
+	f.loop.until(t, "首次读到账号", func() bool { return !f.svc.Reading() })
+	if st, ok := f.svc.State(); !ok || st.Current == nil || st.Current.LoginEnded {
+		t.Fatalf("首次账号应未失效：%+v", st.Current)
+	}
+
+	f.serve.loginEnded = true
+	f.serve.resetCalls()
+	f.quota.Refresh(true)
+	f.loop.until(t, "额度探测并触发账号重读", func() bool {
+		st, ok := f.svc.State()
+		return !f.quota.Refreshing() && !f.svc.Reading() && ok && st.Current != nil && st.Current.LoginEnded
+	})
+	if !f.quota.LoginEnded() {
+		t.Fatal("额度应为 LoginEnded")
+	}
+	if !f.serve.called("accounts.list") {
+		t.Fatalf("掉登录后应自动重读账号列表：%q", f.serve.calls)
+	}
+	// 状态一致后再次 ApplyState 不应重复触发 accounts.list。
+	f.serve.resetCalls()
+	f.quota.ApplyState(coreapi.QuotaState{LoginEnded: true})
+	if f.svc.Reading() || f.serve.called("accounts.list") {
+		t.Fatalf("状态一致时不应循环重读账号列表：%q", f.serve.calls)
+	}
+}

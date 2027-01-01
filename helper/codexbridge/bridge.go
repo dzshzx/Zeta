@@ -570,10 +570,23 @@ func (b *bridge) controlInitialize(reqID string) {
 }
 
 func (b *bridge) controlGetUsage(reqID string) {
-	if stamp := codexacct.NewQuotaStore(b.home).LoginStamp(); b.rpc != nil && stamp != "" {
-		acctRaw, _ := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
-		if limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true}); err == nil {
+	qs := codexacct.NewQuotaStore(b.home)
+	if stamp, beforeFP := qs.ActiveCredStamp(); b.rpc != nil && stamp != "" {
+		acctRaw, acctErr := b.rpc.Call("account/read", map[string]any{"refreshToken": false})
+		limitsRaw, err := b.rpc.Call("account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true})
+		if err != nil && (codexacct.IsAuthError(err) || codexacct.IsAuthError(acctErr)) {
+			if refreshedRaw, refErr := b.rpc.Call("account/read", map[string]any{"refreshToken": true}); refErr == nil {
+				acctRaw = refreshedRaw
+			}
+			limitsRaw, err = b.rpc.Call("account/rateLimits/read", map[string]any{"excludeResetCreditDetails": true})
+		}
+		if err == nil {
 			if snap, email, plan, ferr := codexacct.UsageAndMetaFromRaw(stamp, acctRaw, limitsRaw); ferr == nil {
+				afterStamp, afterFP := qs.ActiveCredStamp()
+				if afterStamp == stamp && beforeFP != "" && afterFP != "" && afterFP != beforeFP {
+					qs.SyncActiveCred()
+				}
+				qs.ClearLoginEnded(stamp)
 				if email != "" || plan != "" {
 					codexacct.SaveCurrentMeta(b.home, stamp, email, plan)
 				}

@@ -49,6 +49,89 @@ func (q QuotaStore) LoginStamp() string {
 	return key
 }
 
+// ActiveCredStamp 返回当前在用可查询额度登录的稳定标识与凭据文件完整 SHA-256 指纹；在中转、未登录或非订阅认证时为空。
+func (q QuotaStore) ActiveCredStamp() (key, fileFP string) {
+	ds := q.Store.LoadDiskState(q.Home)
+	if q.Store.activeRelayFromState(q.Home, ds) != "" {
+		return "", ""
+	}
+	ref, info := q.Store.inspectActiveCred(q.Home)
+	if !info.Valid || !info.QuotaEligible || ref.key == "" {
+		return "", ""
+	}
+	return ref.key, ref.fileFP
+}
+
+// IsLoginEnded 报告当前活跃可查询额度登录的凭据指纹是否已被证实失效。
+func (q QuotaStore) IsLoginEnded() bool {
+	ds := q.Store.LoadDiskState(q.Home)
+	if q.Store.activeRelayFromState(q.Home, ds) != "" {
+		return false
+	}
+	ref, info := q.Store.inspectActiveCred(q.Home)
+	if !info.Valid || !info.QuotaEligible {
+		return false
+	}
+	return q.Store.isRefLoginEnded(ds, ref)
+}
+
+// MarkLoginEnded 在账号锁内核对当前活跃凭据未变后，记录该账号当前文件指纹已失效。
+func (q QuotaStore) MarkLoginEnded(accountKey, fileFP string) {
+	if q.Home == "" || accountKey == "" || fileFP == "" {
+		return
+	}
+	_ = q.Store.withStateLock(q.Home, func() error {
+		cur := q.Store.LoadDiskState(q.Home)
+		if q.Store.activeRelayFromState(q.Home, cur) != "" {
+			return nil
+		}
+		ref, info := q.Store.inspectActiveCred(q.Home)
+		if !info.Valid || !info.QuotaEligible || ref.key != accountKey || ref.fileFP != fileFP {
+			return nil
+		}
+		if cur.LoginEnded[accountKey] == fileFP {
+			return nil
+		}
+		if cur.LoginEnded == nil {
+			cur.LoginEnded = map[string]string{}
+		}
+		cur.LoginEnded[accountKey] = fileFP
+		return q.Store.saveDiskState(q.Home, cur)
+	})
+}
+
+// ClearLoginEnded 清除指定账号的失效记录（无记录时直接无锁返回）。
+func (q QuotaStore) ClearLoginEnded(accountKey string) {
+	if q.Home == "" || accountKey == "" {
+		return
+	}
+	if q.Store.LoadDiskState(q.Home).LoginEnded[accountKey] == "" {
+		return
+	}
+	_ = q.Store.withStateLock(q.Home, func() error {
+		cur := q.Store.LoadDiskState(q.Home)
+		if cur.LoginEnded[accountKey] == "" {
+			return nil
+		}
+		delete(cur.LoginEnded, accountKey)
+		if len(cur.LoginEnded) == 0 {
+			cur.LoginEnded = nil
+		}
+		return q.Store.saveDiskState(q.Home, cur)
+	})
+}
+
+// SyncActiveCred 将引擎在运行期间刷新后的活跃凭据立即同步回对应归档槽位。
+func (q QuotaStore) SyncActiveCred() {
+	if q.Home == "" {
+		return
+	}
+	_ = q.Store.withStateLock(q.Home, func() error {
+		_ = q.Store.readStateLocked(q.Home)
+		return nil
+	})
+}
+
 func (q QuotaStore) activeEligible() (key, plan string, ok bool) {
 	ds := q.Store.LoadDiskState(q.Home)
 	if q.Store.activeRelayFromState(q.Home, ds) != "" {
@@ -163,6 +246,9 @@ func (q QuotaStore) Usage(parsed accounts.Snapshot, now time.Time) (accounts.Sna
 		return accounts.Snapshot{}, false, err
 	}
 	q.Store.quotaMu.Unlock()
+	if ds.LoginEnded[key] != "" {
+		q.ClearLoginEnded(key)
+	}
 	q.recordReadings(q.Store.resolveAccountName(q.Home, ds, ref), key, merged, now)
 	return merged, true, nil
 }
@@ -238,6 +324,9 @@ func (q QuotaStore) Event(update accounts.RateLimitUpdate, now time.Time) (accou
 	saveErr := q.save(key, snap)
 	q.Store.quotaMu.Unlock()
 	if saveErr == nil {
+		if ds.LoginEnded[key] != "" {
+			q.ClearLoginEnded(key)
+		}
 		q.recordReadings(q.Store.resolveAccountName(q.Home, ds, ref), key, snap, now)
 	}
 	return snap, true, saveErr

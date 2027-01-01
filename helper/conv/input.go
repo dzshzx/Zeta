@@ -1193,6 +1193,11 @@ func (c *Conversation) queryQuota() <-chan answer {
 			q := c.quotaSink()
 			go func() {
 				snap, err := ask()
+				if err != nil && q != nil && !q.Subscribed() {
+					q.NotifyChanged()
+					out <- answer{err: errNoSubscription}
+					return
+				}
 				if err == nil && snap != nil && q != nil {
 					q.Usage(*snap)
 				}
@@ -1205,6 +1210,11 @@ func (c *Conversation) queryQuota() <-chan answer {
 	}
 	p.requestOr(usageRequest(), func(r bridgeproto.ControlResponseBody) {
 		if !r.OK {
+			if q := c.quotaSink(); q != nil && !q.Subscribed() {
+				q.NotifyChanged()
+				out <- answer{err: errNoSubscription}
+				return
+			}
 			out <- answer{err: locales.Err("errNoQuotaAnswer", "detail", r.Error)}
 			return
 		}

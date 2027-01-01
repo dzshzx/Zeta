@@ -24,6 +24,7 @@ func (q *fakeAgyQuota) RateLimit(bridgeproto.RateLimitBody) {}
 func (q *fakeAgyQuota) ClaimQuery() bool                    { return false }
 func (q *fakeAgyQuota) QueryDropped()                       {}
 func (q *fakeAgyQuota) Subscribed() bool                    { return q.subscribed }
+func (q *fakeAgyQuota) NotifyChanged()                      {}
 func (q *fakeAgyQuota) Usage(snap accounts.Snapshot)        { q.usages = append(q.usages, snap) }
 
 func toolOf(d *Deps, name string) *Harness {

@@ -1,8 +1,11 @@
 package codex
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/reading"
 )
 
@@ -482,4 +486,166 @@ func BenchmarkCodexUsageAndRateLimitUpdate(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestCodexQuotaRefreshOn401AndSyncSlot(t *testing.T) {
+	var reqBuf bytes.Buffer
+	respStream := strings.Join([]string{
+		`{"id":1,"result":{"userAgent":"fake-codex"}}`,
+		`{"id":2,"result":{"account":{"type":"chatgpt","email":"old@example.com","planType":"plus"}}}`,
+		`{"id":3,"error":{"code":-32603,"message":"failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: 401 Unauthorized; body={\"error\":{\"code\":\"token_expired\"}}"}}`,
+		`{"id":4,"result":{"account":{"type":"chatgpt","email":"new@example.com","planType":"pro"}}}`,
+		`{"id":5,"result":{"accountId":"acct-refresh","rateLimits":{"limitId":"codex","primary":{"usedPercent":18,"windowDurationMins":300},"planType":"pro"}}}`,
+	}, "\n") + "\n"
+
+	snap, err := runAppServerQuery(context.Background(), &reqBuf, strings.NewReader(respStream))
+	if err != nil {
+		t.Fatalf("runAppServerQuery: %v", err)
+	}
+	if snap.Email != "new@example.com" || snap.PlanType != "pro" || snap.Primary == nil || snap.Primary.UsedPercent != 18 {
+		t.Fatalf("续期后快照不符：%+v", snap)
+	}
+	sent := reqBuf.String()
+	if !strings.Contains(sent, `"id":4,"method":"account/read","params":{"refreshToken":true}`) &&
+		!(strings.Contains(sent, `"id":4`) && strings.Contains(sent, `"refreshToken":true`)) {
+		t.Fatalf("未发送 refreshToken:true 请求：%s", sent)
+	}
+	if !strings.Contains(sent, `"id":5`) || !strings.Contains(sent, `"account/rateLimits/read"`) {
+		t.Fatalf("续期后未重试 rateLimits/read：%s", sent)
+	}
+
+	home := t.TempDir()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-refresh","access_token":"tok-old"}}`)
+	host := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	slot, err := host.Save(context.Background())
+	if err != nil || slot == "" {
+		t.Fatalf("Save slot: %q %v", slot, err)
+	}
+	orig := AppServerQueryFunc
+	t.Cleanup(func() { AppServerQueryFunc = orig })
+	AppServerQueryFunc = func(_ context.Context, h string) (AppServerSnapshot, error) {
+		writeAuthFile(t, h, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-refresh","access_token":"tok-new"}}`)
+		return snap, nil
+	}
+	got, err := QueryUsage(context.Background(), home)
+	if err != nil || got.Plan != "ChatGPT Pro 200" {
+		t.Fatalf("QueryUsage: %+v (%v)", got, err)
+	}
+	slotBytes, err := os.ReadFile(filepath.Join(home, StateRelDir, "auths", slot+".json"))
+	if err != nil || !strings.Contains(string(slotBytes), `"tok-new"`) {
+		t.Fatalf("刷新后的活跃凭据未同步回槽位：%q (%v)", string(slotBytes), err)
+	}
+	if NewQuotaStore(home).IsLoginEnded() {
+		t.Fatal("续期成功不应标记 LoginEnded")
+	}
+}
+
+func TestCodexQuotaMarksAndClearsLoginEnded(t *testing.T) {
+	// 1. account/read(refreshToken:true) 返回 account=null + requiresOpenaiAuth=true，立即判定掉登录且不再发 id=5。
+	var reqBuf bytes.Buffer
+	stream1 := strings.Join([]string{
+		`{"id":1,"result":{"userAgent":"fake-codex"}}`,
+		`{"id":2,"result":{"account":{"type":"chatgpt","email":"a@example.com","planType":"plus"}}}`,
+		`{"id":3,"error":{"code":-32603,"message":"401 Unauthorized token_expired"}}`,
+		`{"id":4,"result":{"account":null,"requiresOpenaiAuth":true}}`,
+	}, "\n") + "\n"
+	if _, err := runAppServerQuery(context.Background(), &reqBuf, strings.NewReader(stream1)); !errors.Is(err, errCodexLoginEnded) {
+		t.Fatalf("expected errCodexLoginEnded, got %v", err)
+	}
+	if strings.Contains(reqBuf.String(), `"id":5`) {
+		t.Fatalf("已确认 requiresOpenaiAuth=true 后不应再发 id=5：%s", reqBuf.String())
+	}
+
+	// 2. 重试 id=5 仍返回 401，同样判定掉登录。
+	reqBuf.Reset()
+	stream2 := strings.Join([]string{
+		`{"id":1,"result":{"userAgent":"fake-codex"}}`,
+		`{"id":2,"error":{"code":-32603,"message":"Your access token could not be refreshed because your refresh token was already used. Please log out and sign in again."}}`,
+		`{"id":3,"error":{"code":-32603,"message":"401 Unauthorized token_expired"}}`,
+		`{"id":4,"error":{"code":-32603,"message":"refresh_token_reused"}}`,
+		`{"id":5,"error":{"code":-32603,"message":"401 Unauthorized token_expired"}}`,
+	}, "\n") + "\n"
+	if _, err := runAppServerQuery(context.Background(), &reqBuf, strings.NewReader(stream2)); !errors.Is(err, errCodexLoginEnded) {
+		t.Fatalf("expected errCodexLoginEnded on retry 401, got %v", err)
+	}
+
+	// 3. QueryUsage 写入 LoginEnded 指纹；List 返回 LoginEnded=true；外部重新登录改写 auth.json 后自动清除。
+	home := t.TempDir()
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-dead","access_token":"tok-dead"}}`)
+	host := NewHost(home, "zh-Hans", "zeta-test", accounts.NewGate(), nil, nil)
+	if _, err := host.Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	orig := AppServerQueryFunc
+	t.Cleanup(func() { AppServerQueryFunc = orig })
+	AppServerQueryFunc = func(context.Context, string) (AppServerSnapshot, error) {
+		return AppServerSnapshot{}, errCodexLoginEnded
+	}
+	_, err := QueryUsage(context.Background(), home)
+	le, ok := errors.AsType[*locales.Error](err)
+	if !ok || le.Code() != "errNoSubscription" {
+		t.Fatalf("QueryUsage err = %v, want errNoSubscription", err)
+	}
+	qs := NewQuotaStore(home)
+	if !qs.IsLoginEnded() {
+		t.Fatal("QueryUsage 确认掉登录后应置位 IsLoginEnded")
+	}
+	if st, err := host.List(context.Background()); err != nil || st.Current == nil || !st.Current.LoginEnded {
+		t.Fatalf("List 应返回 Current.LoginEnded=true，实际 %+v (%v)", st.Current, err)
+	}
+	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"account_id":"acct-dead","access_token":"tok-relogin"}}`)
+	if qs.IsLoginEnded() {
+		t.Fatal("外部重新登录改写 auth.json 后应自动解除 IsLoginEnded")
+	}
+	if st, err := host.List(context.Background()); err != nil || st.Current == nil || st.Current.LoginEnded {
+		t.Fatalf("重新登录后 List 应返回 LoginEnded=false，实际 %+v (%v)", st.Current, err)
+	}
+}
+
+func TestCodexQuotaNonAuthErrorDoesNotRefreshOrMarkEnded(t *testing.T) {
+	cases := []struct {
+		name   string
+		stream string
+		want   error
+	}{
+		{
+			name: "http_502",
+			stream: strings.Join([]string{
+				`{"id":1,"result":{}}`,
+				`{"id":2,"result":{"account":{"type":"chatgpt"}}}`,
+				`{"id":3,"error":{"code":-32603,"message":"502 Bad Gateway"}}`,
+			}, "\n") + "\n",
+		},
+		{
+			name: "workspace_routing",
+			stream: strings.Join([]string{
+				`{"id":1,"result":{}}`,
+				`{"id":2,"error":{"code":-32603,"message":"workspace routing discovery failed"}}`,
+				`{"id":3,"error":{"code":-32603,"message":"workspace routing discovery timed out"}}`,
+			}, "\n") + "\n",
+		},
+		{
+			name: "eof",
+			stream: strings.Join([]string{
+				`{"id":1,"result":{}}`,
+				`{"id":2,"result":{"account":{"type":"chatgpt"}}}`,
+			}, "\n") + "\n",
+			want: io.ErrUnexpectedEOF,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var reqBuf bytes.Buffer
+			_, err := runAppServerQuery(context.Background(), &reqBuf, strings.NewReader(tc.stream))
+			if err == nil || errors.Is(err, errCodexLoginEnded) {
+				t.Fatalf("非认证错误不应返回 nil 或 errCodexLoginEnded：%v", err)
+			}
+			if tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("err=%v, want %v", err, tc.want)
+			}
+			if strings.Contains(reqBuf.String(), `"refreshToken":true`) {
+				t.Fatalf("非认证错误不应发起 refreshToken:true：%s", reqBuf.String())
+			}
+		})
+	}
 }

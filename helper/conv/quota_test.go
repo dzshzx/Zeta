@@ -221,6 +221,8 @@ func (q *fakeQuota) QueryDropped() {
 	q.dropped++
 }
 
+func (q *fakeQuota) NotifyChanged() {}
+
 func (q *fakeQuota) droppedCount() int {
 	q.mu.Lock()
 	defer q.mu.Unlock()

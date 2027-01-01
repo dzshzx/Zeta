@@ -308,6 +308,12 @@ func HandleQuota(ctx context.Context, b QuotaBackend, method string, response, i
 			}
 			fetched, err := b.FetchUsage(ctx)
 			if err != nil {
+				if relay := b.CurrentRelay(); relay != "" {
+					return noQuotaReply(b.Harness, method, relay, false)
+				}
+				if b.isLoginEnded() {
+					return noQuotaReply(b.Harness, method, "", true)
+				}
 				return nil, err
 			}
 			if b.LoginStamp != nil && beforeStamp != "" && b.LoginStamp() != beforeStamp {
@@ -382,6 +388,9 @@ func (q *QuotaSink) stored() {
 		q.changed()
 	}
 }
+
+// NotifyChanged 通知额度或登录失效状态可能已变化，触发订阅端重推。
+func (q *QuotaSink) NotifyChanged() { q.stored() }
 
 func (q *QuotaSink) Subscribed() bool {
 	return q.Backend.CurrentRelay() == "" && !q.Backend.isLoginEnded()

@@ -191,6 +191,8 @@ type Quota interface {
 	Usage(snap accounts.Snapshot)
 	// Subscribed 是这台主机有订阅额度可问：在用中转（非账号目标）或在用的登录已经结束时为假，conv.quota 不问。
 	Subscribed() bool
+	// NotifyChanged 通知订阅端重读并推送最新的额度或登录失效状态。
+	NotifyChanged()
 }
 
 // Link 是和一个托管进程的连接（*host.Link 直接满足此接口）。
