@@ -198,6 +198,9 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	allowAll := b.allowAll || b.allowAllLocked
 	inCache := lazyPermInput{raw: input}
 	denied := matchesParsedPermRules(toolName, &inCache, b.deniedTools)
+	if !denied && p.ToolCall.Kind == "edit" {
+		denied = matchesParsedPermRules("write_file", &inCache, b.deniedTools)
+	}
 	asked := !denied && matchesParsedPermRules(toolName, &inCache, b.askTools)
 	reqID := b.ids.Next("agy-perm-")
 

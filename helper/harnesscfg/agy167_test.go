@@ -102,9 +102,6 @@ func TestAgySettingsAndHooksLeadingUTF8BOM(t *testing.T) {
 	if d, err := store.Defaults(context.Background()); err != nil || d.PermissionMode != "plan" {
 		t.Fatalf("Defaults(single BOM) = (%+v, %v)", d, err)
 	}
-	if err := agyparse.EnsureReadOnlySettings(home, "zeta-ro"); err != nil {
-		t.Fatalf("EnsureReadOnlySettings(single BOM): %v", err)
-	}
 
 	// 单 BOM 的 hooks.json 与 BOM-only 文件均应正常读取。
 	hooksPath := filepath.Join(agyConfigDir(home), "hooks.json")

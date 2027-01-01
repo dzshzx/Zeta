@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -23,7 +22,6 @@ const (
 	delegationMinTimeout     = 5 * time.Second
 	delegationMaxTimeout     = 30 * time.Minute
 	delegationSummaryMaxRune = 2400
-	delegationAgyROCliDir    = "zeta-ro"
 	maxTrackedResetSessions  = 2000
 )
 
@@ -247,48 +245,40 @@ func updateTaskRound(t *DelegationTask, round, generation int, fn func(*Delegati
 	}
 }
 
-// prepareReadOnlyProfile 为受支持的工具构造真只读与隔离启动档；无法落实时返回错误并拒绝启动。
+// prepareReadOnlyProfile 为受支持的工具构造只读委派启动档：
+// 仅在工具层硬禁文件写改、提权与嵌套委派，沿用本机默认权限与自动审批配置，不强制开启沙箱或逐条人工确认。
 func (m *Manager) prepareReadOnlyProfile(targetHarness string) (delegatedLaunchProfile, error) {
+	return readOnlyProfileForHarness(targetHarness)
+}
+
+func readOnlyProfileForHarness(targetHarness string) (delegatedLaunchProfile, error) {
 	baseEnv := map[string]string{
 		sessionproto.DelegatedMark: "1",
 	}
 	switch targetHarness {
 	case sessionproto.HarnessCodex:
 		return delegatedLaunchProfile{
-			mode:  "approval_policy=on-request,approvals_reviewer=user,sandbox_mode=read-only",
-			rules: marshalDenyRules("file_change", "permissions"),
-			env:   baseEnv,
+			accessMode: sessionproto.DelegatedAccessReadOnly,
+			mode:       harnessdef.CodexModeConfig,
+			rules:      marshalDenyRules("file_change", "apply_patch", "permissions"),
+			env:        baseEnv,
 		}, nil
 
 	case sessionproto.HarnessAgy:
-		if err := m.ensureAgyReadOnlySettings(); err != nil {
-			return delegatedLaunchProfile{}, fmt.Errorf("failed to prepare Antigravity read-only isolated settings (refusing launch): %w", err)
-		}
 		return delegatedLaunchProfile{
-			mode: "default",
+			accessMode: sessionproto.DelegatedAccessReadOnly,
+			mode:       "",
 			rules: marshalDenyRules(
 				"write_file", "write_to_file", "edit_file", "multi_edit_file",
 				"replace_file_content", "multi_replace_file_content",
 				"Write", "Edit", "MultiEdit",
 			),
-			cliDirName: delegationAgyROCliDir,
-			sandbox:    true,
-			env:        baseEnv,
+			env: baseEnv,
 		}, nil
 
 	default:
 		return delegatedLaunchProfile{}, fmt.Errorf("unsupported delegation harness %q", targetHarness)
 	}
-}
-
-// ensureAgyReadOnlySettings 为 Antigravity 准备独立的只读子目录 settings.json（toolPermission=ask，绝不继承全局 always-proceed）。
-func (m *Manager) ensureAgyReadOnlySettings() error {
-	home := strings.TrimSpace(m.deps.Store.Home)
-	if home == "" {
-		// 纯内存/无 HOME 单测环境跳过磁盘配置写入
-		return nil
-	}
-	return agyparse.EnsureReadOnlySettings(home, delegationAgyROCliDir)
 }
 
 // DelegateTask 由父会话派发一个单层跨工具委派子会话（默认只读；mode="write" 时在核心托管的隔离 Git worktree 内运行）；
@@ -1308,7 +1298,11 @@ func applyDelegatedSpec(spec *Spec, task DelegationTask, busy bool, tasks int) {
 
 func delegatedProfileFromTask(task DelegationTask) *delegatedLaunchProfile {
 	if !task.isWritable() {
-		return nil
+		p, err := readOnlyProfileForHarness(task.ChildHarness)
+		if err != nil {
+			return nil
+		}
+		return &p
 	}
 	mode, err := writableModeForHarness(task.ChildHarness)
 	if err != nil {

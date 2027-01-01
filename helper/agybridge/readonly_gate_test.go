@@ -176,3 +176,65 @@ func TestElicitationMetaToolNameAndLocalDenyMerge(t *testing.T) {
 		t.Fatalf("隔离目录 CliDirName 非空时不应合并默认 settings.json 的 deny，got=%v", replies)
 	}
 }
+
+func TestReadOnlyDenyRulesBlockWritesUnderAlwaysProceed(t *testing.T) {
+	home := t.TempDir()
+	outside := t.TempDir()
+	agyDir := filepath.Join(home, ".gemini", "antigravity-cli")
+	if err := os.MkdirAll(agyDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agyDir, "settings.json"), []byte(`{
+		"toolPermission": "always-proceed",
+		"permissions": {"deny": ["command(rm -rf *)"]}
+	}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.agyDir = agyDir
+	b.allowAllLocked = true
+	b.controlApplyFlagSettings("cfg-ro", bridgeproto.ControlRequestBody{
+		RequestID: "cfg-ro",
+		Action:    bridgeproto.ControlApplyFlagSettings,
+		RawSettings: json.RawMessage(`{"permissions":{"deny":[
+			"write_file","write_to_file","edit_file","multi_edit_file",
+			"replace_file_content","multi_replace_file_content","Write","Edit","MultiEdit",
+			"mcp__zeta-peers","mcp__zeta-peers__*"
+		]}}`),
+	})
+
+	send := func(id, toolCall string) string {
+		acpOut.Reset()
+		b.onPermissionRequest(json.RawMessage(id), json.RawMessage(`{
+			"sessionId":"s1",
+			"toolCall":`+toolCall+`,
+			"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+		}`))
+		replies := decodeLines(t, &acpOut)
+		if len(replies) != 1 {
+			t.Fatalf("expected 1 reply for id=%s, got=%v", id, replies)
+		}
+		return replies[0]["result"].(map[string]any)["outcome"].(map[string]any)["optionId"].(string)
+	}
+
+	// 1. 具名写工具与未知 kind=edit 工具在 always-proceed 下均须在放行前硬拒
+	if got := send("1", `{"toolCallId":"t1","name":"write_file","kind":"edit","rawInput":{"Path":"`+filepath.Join(home, "a.txt")+`"}}`); got != "opt-deny" {
+		t.Fatalf("write_file 应被硬拒，got=%s", got)
+	}
+	if got := send("2", `{"toolCallId":"t2","name":"custom_patcher","kind":"edit","rawInput":{"target":"`+filepath.Join(home, "b.txt")+`"}}`); got != "opt-deny" {
+		t.Fatalf("kind=edit 未知工具应被硬拒，got=%s", got)
+	}
+	// 2. 本机 settings.json 的 permissions.deny 仍被合并生效
+	if got := send("3", `{"toolCallId":"t3","name":"run_command","kind":"execute","rawInput":{"CommandLine":"rm -rf /tmp/demo"}}`); got != "opt-deny" {
+		t.Fatalf("本机 permissions.deny 命中的危险命令应被硬拒，got=%s", got)
+	}
+	// 3. 跨目录只读文件与普通只读命令沿用 always-proceed 自动放行、零弹窗
+	if got := send("4", `{"toolCallId":"t4","name":"read_file","kind":"read","rawInput":{"Path":"`+filepath.Join(outside, "other.go")+`"}}`); got != "opt-allow" {
+		t.Fatalf("跨目录 read_file 应沿用 always-proceed 放行，got=%s", got)
+	}
+	if got := send("5", `{"toolCallId":"t5","name":"run_command","kind":"execute","rawInput":{"CommandLine":"git status --short"}}`); got != "opt-allow" {
+		t.Fatalf("普通只读命令应沿用 always-proceed 放行，got=%s", got)
+	}
+}

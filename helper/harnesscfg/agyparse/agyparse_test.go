@@ -100,48 +100,6 @@ func TestEditSettingsSerializesConcurrentReadModifyWrite(t *testing.T) {
 	}
 }
 
-func TestEnsureReadOnlySettingsFiltersFieldsAndForcesAsk(t *testing.T) {
-	home := t.TempDir()
-	writeFile(t, SettingsPath(home), `{
-		"toolPermission": "always-proceed",
-		"agentMode": "auto",
-		"model": "Gemini 4 Neon (High)",
-		"modelProvider": "custom",
-		"baseUrl": "https://example.invalid",
-		"trustedWorkspaces": ["/tmp/ws"]
-	}`)
-
-	if err := EnsureReadOnlySettings(home, "ro-cli"); err != nil {
-		t.Fatal(err)
-	}
-	roPath := filepath.Join(Dir(home), "ro-cli", "settings.json")
-	raw, err := os.ReadFile(roPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got map[string]any
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got["toolPermission"] != "ask" {
-		t.Fatalf("toolPermission = %v, want ask", got["toolPermission"])
-	}
-	if agentMode, ok := got["agentMode"]; !ok || agentMode != "" {
-		t.Fatalf("agentMode 应显式固定为空串（default），避免继承全局宽松模式：%v (ok=%v)", agentMode, ok)
-	}
-	if got["model"] != "Gemini 4 Neon (High)" || got["modelProvider"] != "custom" || got["baseUrl"] != "https://example.invalid" {
-		t.Fatalf("missing preserved fields: %+v", got)
-	}
-	if _, leaked := got["trustedWorkspaces"]; leaked {
-		t.Fatalf("unexpected field leaked into read-only settings: %+v", got)
-	}
-
-	// 再次调用应幂等成功。
-	if err := EnsureReadOnlySettings(home, "ro-cli"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestMCPConfigFilesAndServerNamesScopes(t *testing.T) {
 	home := t.TempDir()
 	ws := filepath.Join(t.TempDir(), "repo")

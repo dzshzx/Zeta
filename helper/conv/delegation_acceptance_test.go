@@ -115,8 +115,11 @@ func TestDelegationScenario1IdempotentRetryAndReconnect(t *testing.T) {
 	if gotSpawns != 1 {
 		t.Fatalf("同请求重试只允许创建 1 个子会话，实际=%d", gotSpawns)
 	}
-	if !slices.Contains(gotArgs, "approval_policy=on-request,approvals_reviewer=user,sandbox_mode=read-only") {
-		t.Fatalf("Codex 委派子会话必须以真只读模式启动，got args=%v", gotArgs)
+	if mVal, ok := argValue(gotArgs, "--permission-mode"); !ok || mVal != "config" {
+		t.Fatalf("Codex 只读委派应沿用本机 config 权限基线（--permission-mode config），got args=%v", gotArgs)
+	}
+	if slices.Contains(gotArgs, "approval_policy=on-request,approvals_reviewer=user,sandbox_mode=read-only") {
+		t.Fatalf("Codex 只读委派不应强套沙箱与人工审批，got args=%v", gotArgs)
 	}
 	if gotEnv[sessionproto.DelegatedMark] != "1" {
 		t.Fatalf("委派子会话必须注入 %s=1，got env=%v", sessionproto.DelegatedMark, gotEnv)
@@ -180,10 +183,8 @@ func TestDelegationScenario2ProxyApprovalTwoClientsDenyAndIsolation(t *testing.T
 	if err != nil {
 		t.Fatalf("派发失败: %v", err)
 	}
-	// 验证 Antigravity 隔离只读 settings.json 已落地（toolPermission=ask）
-	roSettings, err := os.ReadFile(filepath.Join(dir, ".gemini", "antigravity-cli", delegationAgyROCliDir, "settings.json"))
-	if err != nil || !strings.Contains(string(roSettings), `"ask"`) {
-		t.Fatalf("应写入隔离只读 settings.json: err=%v body=%s", err, roSettings)
+	if _, statErr := os.Stat(filepath.Join(dir, ".gemini", "antigravity-cli", "zeta-ro", "settings.json")); !os.IsNotExist(statErr) {
+		t.Fatalf("Antigravity 只读委派不应再写隔离 ask 配置，statErr=%v", statErr)
 	}
 
 	mu.Lock()
@@ -678,12 +679,26 @@ func TestDelegationCrossHarnessDirectionsEndToEnd(t *testing.T) {
 			}
 			switch childH {
 			case sessionproto.HarnessCodex:
-				if !slices.Contains(childOpts.Args, "approval_policy=on-request,approvals_reviewer=user,sandbox_mode=read-only") {
-					t.Fatalf("Codex 缺少只读权限档: %v", childOpts.Args)
+				if mVal, ok := argValue(childOpts.Args, "--permission-mode"); !ok || mVal != "config" {
+					t.Fatalf("Codex 只读委派应使用 --permission-mode config: %v", childOpts.Args)
+				}
+				assertPeerDeniedInRules(t, childLink)
+				if !slices.ContainsFunc(hasControlAction(childLink, bridgeproto.ControlApplyFlagSettings), func(r bridgeproto.ControlRequestBody) bool {
+					s := string(r.RawSettings)
+					return strings.Contains(s, `"file_change"`) && strings.Contains(s, `"apply_patch"`) && strings.Contains(s, `"permissions"`)
+				}) {
+					t.Fatalf("Codex 只读委派缺少写工具与提权 deny 规则: %v", hasControlAction(childLink, bridgeproto.ControlApplyFlagSettings))
 				}
 			case sessionproto.HarnessAgy:
-				if !slices.Contains(childOpts.Args, "--cli-dir-name") || !slices.Contains(childOpts.Args, delegationAgyROCliDir) || !slices.Contains(childOpts.Args, "--sandbox") {
-					t.Fatalf("Agy 缺少 --cli-dir-name/--sandbox: %v", childOpts.Args)
+				if slices.Contains(childOpts.Args, "--permission-mode") || slices.Contains(childOpts.Args, "--cli-dir-name") || slices.Contains(childOpts.Args, "--sandbox") {
+					t.Fatalf("Agy 只读委派不应覆盖权限模式或套 --cli-dir-name/--sandbox: %v", childOpts.Args)
+				}
+				assertPeerDeniedInRules(t, childLink)
+				if !slices.ContainsFunc(hasControlAction(childLink, bridgeproto.ControlApplyFlagSettings), func(r bridgeproto.ControlRequestBody) bool {
+					s := string(r.RawSettings)
+					return strings.Contains(s, `"write_file"`) && strings.Contains(s, `"edit_file"`)
+				}) {
+					t.Fatalf("Agy 只读委派缺少写文件 deny 规则: %v", hasControlAction(childLink, bridgeproto.ControlApplyFlagSettings))
 				}
 			}
 
