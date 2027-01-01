@@ -180,7 +180,7 @@ func (p *Page) reloadMcp(check bool) {
 }
 
 func (p *Page) loadBudget(refresh bool) {
-	if p.opts.Core == nil {
+	if p.opts.Core == nil || (!refresh && p.mcp.budget != nil && p.mcp.budget.Limit <= 0) {
 		return
 	}
 	m := &p.mcp

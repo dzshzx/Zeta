@@ -42,7 +42,7 @@ func TestChatOpensDeviceSettings(t *testing.T) {
 			case chat.McpCommand:
 				f.see(t, locales.HarnesscfgMcpAdd(), "test-mcp")
 				f.click(t, "test-mcp")
-				requests = []string{"config.mcp.tool_budget", "config.mcp.list", "config.mcp.status", "config.mcp.tools", "config.mcp.tool_budget"}
+				requests = []string{"config.mcp.tool_budget", "config.mcp.list", "config.mcp.status", "config.mcp.tools"}
 			case chat.PermissionsCommand:
 				f.see(t, locales.HarnesscfgPermReload())
 				f.click(t, "test-mcp")
