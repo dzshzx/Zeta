@@ -28,6 +28,7 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chat.HarnessConfigCommand
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalPageNavigationIsolated
 import com.dzshzx.zeta.ui.components.ProvidePageOcclusion
@@ -163,15 +164,26 @@ class PageStackTest {
         lateinit var stack: PageStack
         restoration.setContent { stack = rememberPageStack() }
         val sub = AppPage.Subagent("k", "toolu_1")
+        val mcpCfg =
+            AppPage.HarnessConfig(
+                backend = "box",
+                cwd = "/work",
+                harness = "codex",
+                subpage = HarnessConfigCommand.Mcp,
+            )
         compose.runOnIdle {
             stack.open(AppPage.RemoteHosts)
             stack.open(tasks)
             stack.open(AppPage.Settings)
             stack.open(sub)
+            stack.open(mcpCfg)
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
-            assertEquals(listOf(AppPage.RemoteHosts, tasks, AppPage.Settings, sub), stack.pages)
+            assertEquals(
+                listOf(AppPage.RemoteHosts, tasks, AppPage.Settings, sub, mcpCfg),
+                stack.pages,
+            )
         }
     }
 

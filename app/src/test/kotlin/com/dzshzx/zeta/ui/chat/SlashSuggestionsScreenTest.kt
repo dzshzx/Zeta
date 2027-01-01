@@ -131,6 +131,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
         for ((prefix, name, command) in
             listOf(
                 Triple("/conf", "/config", HarnessConfigCommand.Config),
+                Triple("/mc", "/mcp", HarnessConfigCommand.Mcp),
                 Triple("/perm", "/permissions", HarnessConfigCommand.Permissions),
             )) {
             field.performTextInput(prefix)
@@ -140,7 +141,7 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
             compose.onNodeWithContentDescription(Strings.composerSend()).performClick()
             awaitUi(5_000L) { opened.lastOrNull() == ("s-a" to command) }
         }
-        compose.runOnIdle { assertEquals(2, opened.size) }
+        compose.runOnIdle { assertEquals(3, opened.size) }
     }
 
     @Test
@@ -151,11 +152,12 @@ class SlashSuggestionsScreenTest : ComposeUiTest() {
         }
         field.performTextInput("/")
         waitForText("/config")
+        waitForText("/mcp")
         compose.onAllNodesWithText("/permissions").assertCountEquals(0)
-        compose.onNodeWithText("/config").performClick()
-        waitForFieldText("/config ")
+        compose.onNodeWithText("/mcp").performClick()
+        waitForFieldText("/mcp ")
         compose.onNodeWithContentDescription(Strings.composerSend()).performClick()
-        awaitUi(5_000L) { opened == listOf(HarnessConfigCommand.Config) }
+        awaitUi(5_000L) { opened == listOf(HarnessConfigCommand.Mcp) }
     }
 
     @Test

@@ -29,9 +29,9 @@ type Shell interface {
 	NewChat()
 	// SetConnected 打开、关上设备 id 的「连接」。
 	SetConnected(id string, on bool)
-	// OpenDeviceSettings 打开设备 id 上工具 tool 的设置页；permissions 时直接进权限，工作目录是 cwd。打不开（没这台、
-	// 要权限而那台关着连接）时返回 false。
-	OpenDeviceSettings(id, tool string, permissions bool, cwd string) bool
+	// OpenDeviceSettings 打开设备 id 上工具 tool 的设置页；command 为 chat.McpCommand 或 chat.PermissionsCommand 时直接进对应子页，
+	// 工作目录是 cwd。打不开（没这台、要进子页而那台关着连接）时返回 false。
+	OpenDeviceSettings(id, tool, command, cwd string) bool
 	// Say 弹框说一声结果。
 	Say(title, message string)
 	// Window 是真窗口（在不在前台、发通知、撤通知）。

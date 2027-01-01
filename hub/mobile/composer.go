@@ -449,7 +449,7 @@ type (
 		Editing bool   `json:"editing,omitempty"`
 		Harness string `json:"harness,omitempty"`
 	}
-	// SettingsCommandReply 是识别裸设置命令的结果（"config"、"permissions" 或空串）。
+	// SettingsCommandReply 是识别裸设置命令的结果（"config"、"mcp"、"permissions" 或空串）。
 	SettingsCommandReply struct {
 		Command string `json:"command"`
 	}

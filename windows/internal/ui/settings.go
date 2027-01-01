@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/appversion"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
@@ -343,18 +344,24 @@ func (a *App) aboutPage() {
 	})
 }
 
-// openChatDeviceSettings 从对话打开它所在设备 id 上工具 tool 的工具页，不用侧栏所选的设备；permissions 时直接进权限，
-// 工作目录是对话的 cwd（空时用设备的默认目录）。
-func (a *App) openChatDeviceSettings(id, tool string, permissions bool, cwd string) bool {
+// openChatDeviceSettings 从对话打开它所在设备 id 上工具 tool 的工具页，不用侧栏所选的设备；command 为 chat.McpCommand 或
+// chat.PermissionsCommand 时直接进对应子页，工作目录是对话的 cwd（空时用设备的默认目录）。
+func (a *App) openChatDeviceSettings(id, tool, command, cwd string) bool {
+	needsSubpage := command == chat.McpCommand || command == chat.PermissionsCommand
 	x, ok := a.hub.Host(id)
-	if !ok || (permissions && x.Off) {
+	if !ok || (needsSubpage && x.Off) {
 		return false
 	}
 	a.device = x.ID
 	a.open(pageDevice)
 	a.openDeviceTool(tool)
-	if permissions && a.cfg != nil {
-		a.cfg.OpenPermissions(cmp.Or(cwd, x.DefaultCwd))
+	if a.cfg != nil {
+		switch command {
+		case chat.McpCommand:
+			a.cfg.OpenMcp(cmp.Or(cwd, x.DefaultCwd))
+		case chat.PermissionsCommand:
+			a.cfg.OpenPermissions(cmp.Or(cwd, x.DefaultCwd))
+		}
 	}
 	return true
 }

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
@@ -174,24 +175,26 @@ func TestSlashSettingsSuggestions(t *testing.T) {
 	f.newChat(t)
 	p := f.app.pane
 	_, got := f.app.suggestions(p, "/", 1)
-	if len(got) != 2 || got[0].Name != "config" || got[1].Name != "permissions" {
+	if len(got) != 3 || got[0].Name != "config" || got[1].Name != "mcp" || got[2].Name != "permissions" {
 		t.Fatalf("核心没报命令时的补全：%+v", got)
 	}
-	f.push(`"commands":[{"name":"config","description":"native config"},{"name":"permissions","description":"native permissions"}]`)
+	f.push(`"commands":[{"name":"config","description":"native config"},{"name":"mcp","description":"native mcp"},{"name":"permissions","description":"native permissions"}]`)
 	_, got = f.app.suggestions(p, "/", 1)
-	if len(got) != 2 || got[0].Name != "config" || got[0].Description != locales.HarnesscfgConfigTitle(Harness(f.hub, "", "").Names.Title) ||
-		got[1].Name != "permissions" || got[1].Description != locales.HarnesscfgPermissions() {
+	if len(got) != 3 || got[0].Name != "config" || got[0].Description != locales.HarnesscfgConfigTitle(Harness(f.hub, "", "").Names.Title) ||
+		got[1].Name != "mcp" || got[1].Description != locales.HarnesscfgMcpServers() ||
+		got[2].Name != "permissions" || got[2].Description != locales.HarnesscfgPermissions() {
 		t.Fatalf("同名时应只列本地补全：%+v", got)
 	}
 }
 
 func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 	for _, tc := range []struct {
-		name, input string
-		permissions bool
+		name, input, command string
+		viaButton            bool
 	}{
-		{name: "config", input: "/config"},
-		{name: "permissions", input: "  /permissions  ", permissions: true},
+		{name: "config", input: "/config", command: chat.ConfigCommand},
+		{name: "mcp", input: " /mcp ", command: chat.McpCommand, viaButton: true},
+		{name: "permissions", input: "  /permissions  ", command: chat.PermissionsCommand, viaButton: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newChatFixture(t)
@@ -205,12 +208,12 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 			f.link().Took()
 			f.click(t, "消息")
 			f.tt.Type(tc.input)
-			if tc.permissions {
+			if tc.viaButton {
 				f.click(t, locales.ComposerSend())
 			} else {
 				f.tt.Key(0, ui.KeyEnter)
 			}
-			want := settingsOpened{id: f.id, tool: sessionproto.HarnessAgy, permissions: tc.permissions, cwd: "/home/box/this-chat"}
+			want := settingsOpened{id: f.id, tool: sessionproto.HarnessAgy, command: tc.command, cwd: "/home/box/this-chat"}
 			if len(f.shell.settings) != 1 || f.shell.settings[0] != want {
 				t.Fatalf("应打开当前对话设备的设置，实际为 %+v", f.shell.settings)
 			}
@@ -227,7 +230,7 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 func TestSlashSettingsPreserveNormalSend(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	for _, text := range []string{"/config theme=dark", "/permissions extra", "看看 /config 怎么用"} {
+	for _, text := range []string{"/config theme=dark", "/mcp verbose", "/permissions extra", "看看 /config 怎么用"} {
 		if !f.app.sendWith(text, nil) || len(f.shell.settings) != 0 {
 			t.Fatalf("没有按原路径发送 %q", text)
 		}

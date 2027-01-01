@@ -152,6 +152,7 @@ func SuggestFor(commands []Command, slash Slash, local ...Command) []Command {
 
 const (
 	ConfigCommand      = "config"
+	McpCommand         = "mcp"
 	PermissionsCommand = "permissions"
 )
 
@@ -160,6 +161,7 @@ func SettingsCommandsFor(harness string) []Command {
 	info := HarnessInfo(harness)
 	cmds := []Command{
 		{Name: ConfigCommand, Description: locales.ChatSlashConfig(info.Names.Title)},
+		{Name: McpCommand, Description: locales.ChatSlashMcp()},
 	}
 	if info.Caps.PermissionRules {
 		cmds = append(cmds, Command{Name: PermissionsCommand, Description: locales.ChatSlashPermissions()})
@@ -170,7 +172,7 @@ func SettingsCommandsFor(harness string) []Command {
 // SettingsCommand 是 text 单独是哪条设置命令（前后的空白不算），不是时为空。
 func SettingsCommand(text string) string {
 	switch text = strings.TrimSpace(text); text {
-	case "/" + ConfigCommand, "/" + PermissionsCommand:
+	case "/" + ConfigCommand, "/" + McpCommand, "/" + PermissionsCommand:
 		return text[1:]
 	}
 	return ""

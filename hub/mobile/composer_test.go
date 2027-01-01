@@ -152,9 +152,12 @@ func TestComposerSlashAndSettingsRoutes(t *testing.T) {
 		want    string
 	}{
 		{" /config ", false, "config"},
+		{" /mcp ", false, "mcp"},
 		{"/permissions", false, "permissions"},
 		{"/config", true, ""},
+		{"/mcp", true, ""},
 		{"/config foo", false, ""},
+		{"/mcp verbose", false, ""},
 	} {
 		got := call[SettingsCommandReply](t, x.c, "composer.settings_command", map[string]any{
 			"conv_id": convID, "text": tc.text, "editing": tc.editing,

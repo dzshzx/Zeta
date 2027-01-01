@@ -61,6 +61,7 @@ import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.settings.SettingsLink
 import com.dzshzx.zeta.ui.settings.SettingsScreen
+import com.dzshzx.zeta.ui.setup.HarnessMcpScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import com.dzshzx.zeta.ui.tasks.AgentTreeBoardScreen
@@ -402,15 +403,14 @@ internal fun ZetaApp(conversationRequests: Int) {
                         paneOpen = overlayPaneOpen,
                         pagesOpen = pages.hasVisiblePages,
                         onOpenHarnessConfig = { conversation, command ->
-                            val cwd =
-                                conversation.cwd.takeIf {
-                                    command == HarnessConfigCommand.Permissions
-                                }
+                            val subpage = command.takeIf { it != HarnessConfigCommand.Config }
+                            val cwd = conversation.cwd.takeIf { subpage != null }
                             pages.open(
                                 AppPage.HarnessConfig(
-                                    conversation.backend,
-                                    cwd,
-                                    conversation.harness,
+                                    backend = conversation.backend,
+                                    cwd = cwd,
+                                    harness = conversation.harness,
+                                    subpage = subpage,
                                 ),
                             )
                         },
@@ -502,20 +502,35 @@ private fun HarnessConfigPage(
 ) {
     val deviceSettings = LocalDeviceSettings.current
     val close = { pages.close(page) }
-    val cwd = page.permissionsCwd
-    if (cwd != null) {
+    val subpage = page.subpage
+    if (subpage != null && subpage != HarnessConfigCommand.Config) {
         val setup: (() -> Unit)? =
             if (deviceSettings.usable(page.backend)) null
             else {
                 { pages.open(AppPage.HarnessConfig(page.backend)) }
             }
-        ToolPermissionsScreen(
-            page.backend,
-            onBack = close,
-            cwd = cwd,
-            harness = Harnesses.resolveOrDefault(page.harness),
-            onOpenSetup = setup,
-        )
+        val resolvedCwd =
+            page.cwd?.takeIf { it.isNotEmpty() } ?: deviceSettings.defaultCwd(page.backend)
+        val resolvedHarness = Harnesses.resolveOrDefault(page.harness)
+        when (subpage) {
+            HarnessConfigCommand.Mcp ->
+                HarnessMcpScreen(
+                    backend = page.backend,
+                    onBack = close,
+                    cwd = resolvedCwd,
+                    harness = resolvedHarness,
+                    onOpenSetup = setup,
+                )
+            HarnessConfigCommand.Permissions ->
+                ToolPermissionsScreen(
+                    page.backend,
+                    onBack = close,
+                    cwd = resolvedCwd,
+                    harness = resolvedHarness,
+                    onOpenSetup = setup,
+                )
+            HarnessConfigCommand.Config -> Unit
+        }
     } else {
         HostSettingsScreen(
             backend = page.backend,

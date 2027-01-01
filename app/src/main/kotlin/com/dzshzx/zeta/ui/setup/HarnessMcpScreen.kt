@@ -109,13 +109,13 @@ private fun McpStatus?.of(server: McpServer, failed: Boolean): McpState? =
 internal fun HarnessMcpScreen(
     backend: String,
     onBack: () -> Unit,
+    cwd: String = LocalDeviceSettings.current.defaultCwd(backend),
     harness: String = Harnesses.DEFAULT,
     onOpenSetup: (() -> Unit)? = null,
 ) {
-    key(backend, harness) {
+    key(backend, harness, cwd) {
         val client = rememberConfigClient(backend, harness)
         val scope = rememberCoroutineScope()
-        val cwd = LocalDeviceSettings.current.defaultCwd(backend)
         val state = rememberConfigState<List<McpServer>>()
         var status by remember { mutableStateOf<McpStatus?>(null) }
         var statusError by remember { mutableStateOf<String?>(null) }
@@ -215,6 +215,7 @@ internal fun HarnessMcpScreen(
             McpServerDetail(
                 backend = backend,
                 harness = harness,
+                cwd = cwd,
                 server = server,
                 state = status.of(server, statusError != null),
                 onBack = { detail = null },
@@ -467,6 +468,7 @@ private fun draftProblem(type: String, name: String, command: String): String? =
 private fun McpServerDetail(
     backend: String,
     harness: String,
+    cwd: String,
     server: McpServer,
     state: McpState?,
     onBack: () -> Unit,
@@ -475,7 +477,6 @@ private fun McpServerDetail(
 ) {
     val client = rememberConfigClient(backend, harness)
     val scope = rememberCoroutineScope()
-    val cwd = LocalDeviceSettings.current.defaultCwd(backend)
     val tools = rememberMcpTools(client, server.scope, server.name, server.oauth, cwd)
     var showToken by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }

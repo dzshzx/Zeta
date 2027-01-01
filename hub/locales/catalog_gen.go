@@ -1607,6 +1607,24 @@ func (msgs Messages) ChatSlashConfig(name string) string {
 	return Catalog.Format(msgs.locale, "chatSlashConfig", map[string]any{"name": name})
 }
 
+// ChatSlashMcp says "MCP 服务器"
+// in the language the app shows.
+//
+// 斜杠命令 /mcp 的说明（桌面版），单独发出是打开 MCP
+// 服务器页。
+func ChatSlashMcp() string {
+	return Catalog.Say("chatSlashMcp", nil)
+}
+
+// ChatSlashMcp says "MCP 服务器"
+// in the language of msgs.
+//
+// 斜杠命令 /mcp 的说明（桌面版），单独发出是打开 MCP
+// 服务器页。
+func (msgs Messages) ChatSlashMcp() string {
+	return Catalog.Format(msgs.locale, "chatSlashMcp", nil)
+}
+
 // ChatSlashPermissions says "工具权限"
 // in the language the app shows.
 //

@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -170,9 +171,7 @@ type testShell struct {
 }
 
 type settingsOpened struct {
-	id, tool    string
-	permissions bool
-	cwd         string
+	id, tool, command, cwd string
 }
 
 func (s *testShell) OpenSession(x hostlink.Session) { s.tasks = false; s.hub.OpenSession(x) }
@@ -191,13 +190,14 @@ func (s *testShell) SetConnected(id string, on bool) {
 	}
 }
 
-func (s *testShell) OpenDeviceSettings(id, tool string, permissions bool, cwd string) bool {
+func (s *testShell) OpenDeviceSettings(id, tool, command, cwd string) bool {
+	needsSubpage := command == chat.McpCommand || command == chat.PermissionsCommand
 	x, ok := s.hub.Host(id)
-	if !ok || (permissions && x.Off) {
+	if !ok || (needsSubpage && x.Off) {
 		return false
 	}
 	s.tasks = false
-	s.settings = append(s.settings, settingsOpened{id: id, tool: tool, permissions: permissions, cwd: cwd})
+	s.settings = append(s.settings, settingsOpened{id: id, tool: tool, command: command, cwd: cwd})
 	return true
 }
 

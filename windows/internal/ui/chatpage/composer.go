@@ -205,7 +205,7 @@ func (a *Page) sendWith(text string, clear func()) (sent bool) {
 		}
 	}()
 	if cmd := settingsCommand(p, text); cmd != "" {
-		ok := a.shell.OpenDeviceSettings(p.src.Backend, p.tool(), cmd == chat.PermissionsCommand, a.chatCwd(p))
+		ok := a.shell.OpenDeviceSettings(p.src.Backend, p.tool(), cmd, a.chatCwd(p))
 		if ok && clear != nil {
 			clear()
 		}

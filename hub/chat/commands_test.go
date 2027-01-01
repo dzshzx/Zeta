@@ -111,7 +111,7 @@ func TestCodexDollarSkillTriggerAndSuggest(t *testing.T) {
 		{Name: "simplify", Description: "精简", Kind: "skill"},
 	}
 	local := SettingsCommandsFor("codex")
-	if got := SuggestFor(cmds, Slash{Trigger: '/', Prefix: ""}, local...); len(got) != 4 {
+	if got := SuggestFor(cmds, Slash{Trigger: '/', Prefix: ""}, local...); len(got) != 5 {
 		t.Fatalf("/ 应列出内置+技能+本地：%+v", got)
 	}
 	dollarAll := SuggestFor(cmds, Slash{Trigger: '$', Prefix: ""}, local...)

@@ -673,6 +673,10 @@
       }
     }
   },
+  "chatSlashMcp": "MCP 服务器",
+  "@chatSlashMcp": {
+    "description": "斜杠命令 /mcp 的说明（桌面版），单独发出是打开 MCP 服务器页。"
+  },
   "chatSlashPermissions": "工具权限",
   "@chatSlashPermissions": {
     "description": "斜杠命令 /permissions 的说明（桌面版），单独发出是打开工具权限页。"

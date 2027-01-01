@@ -97,6 +97,7 @@
   "mobileAttachTooMany": "Up to {max} files at a time; the last {dropped} weren’t added",
   "mobilePromptExists": "This prompt is already saved",
   "chatSlashConfig": "{name} configuration",
+  "chatSlashMcp": "MCP servers",
   "chatSlashPermissions": "Tool permissions",
   "diagBundleEnvLine": "{name}: {value}",
   "diagBundleListFailed": "Listing logs: {error}",

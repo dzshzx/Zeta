@@ -14,8 +14,8 @@ func (s chatShell) NewChat() { s.a.newChat() }
 
 func (s chatShell) SetConnected(id string, on bool) { s.a.setConnected(id, on) }
 
-func (s chatShell) OpenDeviceSettings(id, tool string, permissions bool, cwd string) bool {
-	return s.a.openChatDeviceSettings(id, tool, permissions, cwd)
+func (s chatShell) OpenDeviceSettings(id, tool, command, cwd string) bool {
+	return s.a.openChatDeviceSettings(id, tool, command, cwd)
 }
 
 func (s chatShell) Say(title, message string) { s.a.say(title, message) }

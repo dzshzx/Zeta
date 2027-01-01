@@ -20,6 +20,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.dzshzx.zeta.ui.chat.HarnessConfigCommand
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.LocalPageNavigationIsolated
@@ -37,14 +38,15 @@ sealed interface AppPage {
     @Serializable data object Settings : AppPage
 
     /**
-     * 对话所在设备的设置；[permissionsCwd] 非空时打开工具 [harness] 的工具权限页，否则打开设备页，[harness] 非空时直接在那个工具的
-     * 子页上（/config）。
+     * 对话所在设备的设置；[subpage] 为 [HarnessConfigCommand.Mcp] 或 [HarnessConfigCommand.Permissions] 时按
+     * [cwd] 直接打开工具 [harness] 的对应子页，否则打开设备页，[harness] 非空时直接在那个工具的子页上（/config）。
      */
     @Serializable
     data class HarnessConfig(
         val backend: String,
-        val permissionsCwd: String? = null,
+        val cwd: String? = null,
         val harness: String? = null,
+        val subpage: HarnessConfigCommand? = null,
     ) : AppPage
 
     @Serializable data object RemoteHosts : AppPage

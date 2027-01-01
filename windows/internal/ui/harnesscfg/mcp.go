@@ -1,6 +1,7 @@
 package harnesscfg
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -18,6 +19,7 @@ import (
 // 密钥只说有没有，不显示；Token 只在改的时候输入。
 
 type mcpState struct {
+	cwd       string
 	servers   []coreapi.McpServer
 	load      loadState
 	status    *coreapi.McpStatus
@@ -142,17 +144,32 @@ func (m *mcpState) stateOf(s coreapi.McpServer) *coreapi.McpState {
 	return nil
 }
 
+// OpenMcp 打开 MCP 服务器页，按 cwd 查项目与全局 MCP 服务器。
+func (p *Page) OpenMcp(cwd string) {
+	p.push(viewMcp)
+	p.initMcp(cwd)
+}
+
 func (p *Page) openMcp() {
+	p.initMcp(p.opts.Cwd)
+}
+
+func (p *Page) initMcp(cwd string) {
 	sc := p.topScope()
-	p.mcp = mcpState{checkSlot: sc.Slot(), budgetSlot: sc.Slot()}
+	p.mcp = mcpState{cwd: cwd, checkSlot: sc.Slot(), budgetSlot: sc.Slot()}
 	p.mcp.load.bind(sc)
 	p.reloadMcp(true)
 }
 
+func (p *Page) mcpCwd() string {
+	return cmp.Or(p.mcp.cwd, p.opts.Cwd)
+}
+
 func (p *Page) reloadMcp(check bool) {
 	p.loadBudget(false)
+	cwd := p.mcpCwd()
 	p.mcp.load.goLoad(func(ctx context.Context) func() {
-		list, err := p.opts.Core.McpServers(ctx, p.opts.Cwd)
+		list, err := p.opts.Core.McpServers(ctx, cwd)
 		return func() {
 			if err != nil {
 				p.mcp.load.fail(p, locales.HarnesscfgMcpLoadFailed, err)
@@ -172,9 +189,10 @@ func (p *Page) loadBudget(refresh bool) {
 		return
 	}
 	m := &p.mcp
+	cwd := p.mcpCwd()
 	m.budgetLoading = true
 	m.budgetSlot.GoTimeout(timeout, func(ctx context.Context) func() {
-		b, err := p.opts.Core.McpToolBudget(ctx, p.opts.Cwd, refresh)
+		b, err := p.opts.Core.McpToolBudget(ctx, cwd, refresh)
 		return func() {
 			m.budgetLoading = false
 			if err != nil {
@@ -187,9 +205,10 @@ func (p *Page) loadBudget(refresh bool) {
 
 func (p *Page) checkMcp() {
 	m := &p.mcp
+	cwd := p.mcpCwd()
 	m.checking, m.status, m.statusErr = true, nil, nil
 	m.checkSlot.GoTimeout(timeout, func(ctx context.Context) func() {
-		st, err := p.opts.Core.McpStatus(ctx, p.opts.Cwd)
+		st, err := p.opts.Core.McpStatus(ctx, cwd)
 		return func() {
 			m.checking = false
 			if err != nil {
@@ -406,9 +425,10 @@ func (p *Page) openMcpServer(s coreapi.McpServer) {
 func (p *Page) loadTools() {
 	m := &p.mcp
 	s := m.detail
+	cwd := p.mcpCwd()
 	m.toolsBusy, m.toolsErr = true, nil
 	m.toolsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
-		tools, err := p.opts.Core.McpTools(ctx, p.opts.Cwd, s)
+		tools, err := p.opts.Core.McpTools(ctx, cwd, s)
 		return func() {
 			m.toolsBusy = false
 			if err != nil {
@@ -530,9 +550,10 @@ func (p *Page) mcpServerDialogs() {
 		widget.DialogButton(locales.CommonCancel(), widget.Plain).OnClick(viewstate.Action(func() { m.tokenOpen, m.token, m.showToken = false, "", false }))
 		widget.DialogButton(locales.CommonSave(), widget.Recommend).OnClick(viewstate.Action(func() {
 			token, stay := m.token, m.detailScope
+			cwd := p.mcpCwd()
 			m.tokenOpen, m.token, m.showToken, m.working = false, "", false, true
 			p.async(func(ctx context.Context) func() {
-				err := p.opts.Core.SetMcpToken(ctx, p.opts.Cwd, s, token)
+				err := p.opts.Core.SetMcpToken(ctx, cwd, s, token)
 				return func() {
 					same := stay.Alive()
 					if same {
@@ -556,9 +577,10 @@ func (p *Page) mcpServerDialogs() {
 	widget.Confirm(&m.removing, locales.HarnesscfgMcpDelete(), locales.HarnesscfgMcpDeleteMessage(s.Name),
 		widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive, Run: func() {
 			stay := m.detailScope
+			cwd := p.mcpCwd()
 			m.working = true
 			p.async(func(ctx context.Context) func() {
-				err := p.opts.Core.RemoveMcp(ctx, p.opts.Cwd, s)
+				err := p.opts.Core.RemoveMcp(ctx, cwd, s)
 				return func() {
 					if stay.Alive() {
 						m.working = false

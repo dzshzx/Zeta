@@ -86,8 +86,14 @@ func TestSlashAndUTF16Rules(t *testing.T) {
 	if ResolveSettingsCommandFor("codex", "/permissions", false) != "" {
 		t.Fatal("codex should not intercept /permissions")
 	}
+	if ResolveSettingsCommandFor("codex", "/mcp", false) != chat.McpCommand {
+		t.Fatal("codex should intercept /mcp")
+	}
 	if ResolveSettingsCommandFor("agy", "/config", false) != chat.ConfigCommand {
 		t.Fatal("agy should intercept /config")
+	}
+	if ResolveSettingsCommandFor("agy", " /mcp ", false) != chat.McpCommand {
+		t.Fatal("agy should intercept /mcp")
 	}
 	if ResolveSettingsCommandFor("agy", "/permissions", false) != chat.PermissionsCommand {
 		t.Fatal("agy should intercept /permissions")
