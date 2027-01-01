@@ -39,14 +39,14 @@ sealed interface AppPage {
 
     /**
      * 对话所在设备的设置；[subpage] 为 [HarnessConfigCommand.Mcp] 或 [HarnessConfigCommand.Permissions] 时按
-     * [cwd] 直接打开工具 [harness] 的对应子页，否则打开设备页，[harness] 非空时直接在那个工具的子页上（/config）。
+     * [cwd] 直接打开工具 [harness] 的对应子页，为 [HarnessConfigCommand.Config] 时打开设备页（[harness] 非空时直达该工具页）。
      */
     @Serializable
     data class HarnessConfig(
         val backend: String,
         val cwd: String? = null,
         val harness: String? = null,
-        val subpage: HarnessConfigCommand? = null,
+        val subpage: HarnessConfigCommand = HarnessConfigCommand.Config,
     ) : AppPage
 
     @Serializable data object RemoteHosts : AppPage
