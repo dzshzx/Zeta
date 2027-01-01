@@ -262,15 +262,15 @@ func TestThinkingTranslateCollapsedZeroRequestsAndLiveVsHistoryGating(t *testing
 	t.Cleanup(func() { tt.SetLocale("") })
 	tt.Frame()
 
-	// 1. 折叠态零请求，折叠预览保持纯原文。
+	// 1. 折叠态零请求：已结束思考仅展示完成标题，进行中思考在标题展示纯原文动态预览。
 	mu.Lock()
 	gotCalls := len(calls)
 	mu.Unlock()
 	if gotCalls != 0 {
 		t.Fatalf("折叠态不应触发任何翻译请求，实际触发 %d 次", gotCalls)
 	}
-	if !tt.HasText(liveText) || !tt.HasText(histText) {
-		t.Fatalf("折叠态预览应展示纯原文：%q", tt.Texts())
+	if tt.HasText(liveText) || tt.HasText(histText) || !tt.HasText(runningText) {
+		t.Fatalf("折叠态应仅展示进行中思考的纯原文动态预览：%q", tt.Texts())
 	}
 
 	// 2. 展开历史步（Live=false）：绝不自动触发，仅展示轻量「翻译」按钮。

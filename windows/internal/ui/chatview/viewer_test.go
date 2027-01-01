@@ -289,13 +289,16 @@ func TestEditImagesFollowDiff(t *testing.T) {
 		list[1].Steps[0].Images = []items.Image{{Kind: items.Session, File: "/s.jsonl", Ref: "1.0"}}
 		ch.SetItems(list)
 		tt := newTester(t, ch, 900, 700, false)
-		title := "编辑 file0.go"
 		if count > 1 {
-			title = "file0.go"
+			settleImages(ch, tt)
+			if _, shown := tt.AccessByRole(ui.RoleImage, "图片"); shown {
+				t.Fatalf("%d 步工作组折叠时不应显示步骤图片", count)
+			}
+			uitest.Click(t, tt, "调用 2 个工具")
 		}
 		for i, open := range []bool{false, true, false} {
 			if i > 0 {
-				uitest.Click(t, tt, title)
+				uitest.Click(t, tt, "编辑 file0.go")
 			}
 			settleImages(ch, tt)
 			if _, shown := tt.AccessByRole(ui.RoleImage, "图片"); shown != open {

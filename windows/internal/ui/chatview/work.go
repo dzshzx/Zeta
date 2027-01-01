@@ -10,7 +10,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/hub/attach"
@@ -22,8 +21,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
-
-const collapsedCards = 3
 
 // stepPlace 是一步画在哪：整组只有这一步、时间轴上的一行、合并行展开后的一项（不画图标，标题只留文件名）。
 type stepPlace int
@@ -94,8 +91,8 @@ func (ch *Chat) workSummary(itemID string, steps []items.Step, locale string) st
 	return text
 }
 
-// workGroup 画一组连续的思考与工具调用，不画外框：仅含 1 步时直接是那一步；含多步时默认折叠成左对齐的一行摘要
-// （下面露出改了哪些文件），展开后是时间轴，摘要行整行吸顶。
+// workGroup 画一组连续的思考与工具调用，不画外框：仅含 1 步时直接是那一步；含多步时默认折叠成左对齐的一行摘要，
+// 展开后是时间轴，摘要行整行吸顶。
 func (ch *Chat) workGroup(it items.Item, row int) {
 	c := ui.Current()
 	k := widget.Of()
@@ -123,8 +120,6 @@ func (ch *Chat) workGroup(it items.Item, row int) {
 		})
 		ui.Show(func() bool { return !open.Get() }, func() {
 			ch.workRunning[row] = trig
-			ch.collapsedThinking(it.Steps, tools, running, open)
-			ch.collapsedChanges(it.ID, it.Steps, open)
 		})
 		p.Panel(func(panel ui.Element) {
 			panel.Style(style.Width(style.Fill), style.Padding(0, 0, 6, 0))
@@ -342,8 +337,9 @@ func (ch *Chat) workTitle(itemID string, steps []items.Step, tools int, running 
 		return locales.ChatThinking()
 	case running != nil:
 		return locales.ChatThinking()
-	case tools > 0:
-		return ch.workSummary(itemID, steps, locale)
+	}
+	if summary := ch.workSummary(itemID, steps, locale); summary != "" {
+		return summary
 	}
 	return locales.ChatThinkingDone()
 }
@@ -480,16 +476,6 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 	if fold == nil {
 		return
 	}
-	if standalone && s.Kind == items.Thinking && !s.Thinking {
-		if excerpt := sessionproto.ThinkingPreviewExcerpt(s.Text, sessionproto.MaxThinkingExcerptRunes); excerpt != "" {
-			ui.Show(func() bool { return !open.Get() }, func() {
-				ch.collapsedThinkingPreview(excerpt, 3, false, 0, 0, 6, timelineInset, func() {
-					open.Set(true)
-					ch.list.HoldPlace()
-				})
-			})
-		}
-	}
 	fold.Panel(func(panel ui.Element) {
 		// 详情与标题左缘对齐；合并行里的一项没有图标，不再缩进。
 		left := float32(timelineInset)
@@ -499,9 +485,9 @@ func (ch *Chat) stepRow(s items.Step, row int, place stepPlace, card ui.Element)
 		panel.Style(style.Width(style.Fill), style.Padding(2, 0, 8, left))
 		if change != nil {
 			panel.Style(style.Gap(6))
-			ch.changeCard(s, change, false)
+			ch.changeCard(s, change)
 			for _, extra := range ch.extraChangeViews(s) {
-				ch.changeCard(s, extra, false)
+				ch.changeCard(s, extra)
 			}
 			ch.stepLocations(s)
 			ch.stepTerminals(s)
@@ -724,96 +710,6 @@ func (ch *Chat) liveStepOutputBlock(text string, total int64, truncated, wrapped
 			return widget.OutputText(text)
 		})
 	})
-}
-
-func (ch *Chat) collapsedThinking(steps []items.Step, tools int, running *items.Step, groupOpen *ui.Signal[bool]) {
-	if running != nil && running.Kind == items.Thinking {
-		return
-	}
-	pure := tools == 0
-	preview := latestThinkingStepPreview
-	if pure {
-		preview = pureThinkingStepsExcerpt
-	}
-	stepID, text := preview(steps)
-	if text == "" {
-		return
-	}
-	maxLines := 1
-	withIcon := true
-	if pure {
-		maxLines = 3
-		withIcon = false
-	}
-	ch.collapsedThinkingPreview(text, maxLines, withIcon, 0, 0, 6, 0, func() {
-		if stepID != "" {
-			ch.flag("step:"+stepID, false).Set(true)
-		}
-		groupOpen.Set(true)
-		ch.list.HoldPlace()
-	})
-}
-
-func (ch *Chat) collapsedThinkingPreview(text string, maxLines int, withIcon bool, top, right, bottom, left float32, onClick func()) {
-	k := widget.Of()
-	b := ui.ButtonBase().Label(text).Description(locales.ChatToggleFullText()).
-		Style(
-			style.Width(style.Fill),
-			style.Padding(top, right, bottom, left),
-			widget.PointerCursor(),
-		).FocusRingOffset(-2).OnClick(onClick)
-	if withIcon {
-		b.Style(style.Gap(10), style.Align(style.Center))
-	} else {
-		b.Style(style.Align(style.Start))
-	}
-	b.Children(func() {
-		if withIcon {
-			ui.Icon(iconThinking).Style(style.Width(15), style.Height(15), style.TextColor(k.Tertiary), style.NoShrink(true))
-		}
-		t := ui.Text(text).Style(
-			style.FontSize(widget.SizeBodyS),
-			style.TextColor(k.Secondary),
-			style.Ellipsis("…"),
-			style.Grow(1),
-			style.MinWidth(0),
-		)
-		if maxLines <= 1 {
-			t.Style(style.SingleLine(true))
-		} else {
-			t.Style(style.LineHeight(1.45), style.MaxLines(maxLines))
-		}
-	})
-}
-
-func pureThinkingStepsExcerpt(steps []items.Step) (firstStepID, excerpt string) {
-	texts := make([]string, 0, len(steps))
-	for _, s := range steps {
-		if s.Kind != items.Thinking || strings.TrimSpace(s.Text) == "" {
-			continue
-		}
-		if firstStepID == "" {
-			firstStepID = s.ID
-		}
-		texts = append(texts, s.Text)
-	}
-	if len(texts) == 0 {
-		return "", ""
-	}
-	return firstStepID, sessionproto.ThinkingStepsExcerpt(texts, sessionproto.MaxThinkingExcerptRunes)
-}
-
-func latestThinkingStepPreview(steps []items.Step) (stepID, preview string) {
-	for i := len(steps) - 1; i >= 0; i-- {
-		s := steps[i]
-		if s.Kind != items.Thinking {
-			continue
-		}
-		if p := sessionproto.ThinkingPreviewLine(s.Text); p != "" {
-			return s.ID, p
-		}
-	}
-	return "", ""
 }
 
 const toolDetailRetryDelay = 2 * time.Second

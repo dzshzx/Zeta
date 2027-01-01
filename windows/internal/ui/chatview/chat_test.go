@@ -77,11 +77,8 @@ func TestWorkGroupExpands(t *testing.T) {
 	if tt.HasText("跑配置包的测试") {
 		t.Error("折叠着就显示了各步")
 	}
-	// 折叠着也露出改了哪些文件
-	for _, name := range []string{"config.go", "env.go"} {
-		if !tt.HasText(name) {
-			t.Errorf("折叠时没露出 %s 的改动", name)
-		}
+	if len(ch.changes) != 0 || tt.HasText("新文件") || tt.HasText("现在怎么读配置") {
+		t.Errorf("折叠态不应外露文件改动卡片或已结束思考预览：changes=%d texts=%q", len(ch.changes), tt.Texts())
 	}
 	uitest.Click(t, tt, "思考 1 次 · 调用 5 个工具 · 1 个失败")
 	for _, title := range []string{"思考已完成 · 用时 4 秒", "读取 config.go", "跑配置包的测试", "修改 2 个文件", "读取 screenshot.png"} {
@@ -205,15 +202,26 @@ func TestCollapsedChangesLimit(t *testing.T) {
 	ch.SetItems(manyEdits(t, 5))
 	tt := newTester(t, ch, 900, 3000, false)
 	tt.Frame()
+	for k := range 5 {
+		name := "file" + string(rune('0'+k)) + ".go"
+		if tt.HasText(name) {
+			t.Errorf("折叠态不应外露 %s", name)
+		}
+	}
+	uitest.Click(t, tt, "调用 5 个工具")
+	if !ch.open["work:w"].Peek() || !tt.HasText("修改 5 个文件") {
+		t.Fatalf("点摘要行没展开整组：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, "修改 5 个文件")
 	for k, want := range []bool{true, true, true, false, false} {
 		name := "file" + string(rune('0'+k)) + ".go"
 		if tt.HasText(name) != want {
-			t.Errorf("%s 露出：%v，应为 %v", name, !want, want)
+			t.Errorf("合并行默认预览 %s 可见=%v，应为 %v", name, !want, want)
 		}
 	}
-	uitest.Click(t, tt, "还有 2 处改动，展开查看")
-	if !ch.open["work:w"].Peek() || !tt.HasText("修改 5 个文件") || !tt.HasText("file4.go") {
-		t.Errorf("点「还有」没展开整组：%q", tt.Texts())
+	uitest.Click(t, tt, "另外 2 项")
+	if !tt.HasText("file4.go") {
+		t.Errorf("点「另外 2 项」后未显示剩余文件：%q", tt.Texts())
 	}
 }
 
@@ -314,24 +322,33 @@ func TestStreamingSplice(t *testing.T) {
 
 func TestCollapsedChangesOnlyBuildVisiblePreviews(t *testing.T) {
 	ch := New()
-	ch.SetItems(manyEdits(t, collapsedCards+4))
+	ch.SetItems(manyEdits(t, mergedPreview+4))
 	tt := newTester(t, ch, 900, 1200, false)
 	tt.Frame()
-	if len(ch.changes) != collapsedCards {
-		t.Fatalf("折叠时创建了 %d 个差异视图，期望 %d", len(ch.changes), collapsedCards)
+	if len(ch.changes) != 0 {
+		t.Fatalf("工作组折叠时不应创建任何差异视图，实际创建了 %d 个", len(ch.changes))
+	}
+	uitest.Click(t, tt, fmt.Sprintf("调用 %d 个工具", mergedPreview+4))
+	if len(ch.changes) != 0 {
+		t.Fatalf("合并编辑行未展开时不应创建差异视图，实际创建了 %d 个", len(ch.changes))
+	}
+	uitest.Click(t, tt, fmt.Sprintf("修改 %d 个文件", mergedPreview+4))
+	if len(ch.changes) != mergedPreview {
+		t.Fatalf("合并行默认预览创建了 %d 个差异视图，期望 %d", len(ch.changes), mergedPreview)
 	}
 }
 
 func TestSpliceRecomputesChanges(t *testing.T) {
 	ch := New()
-	ch.SetItems(manyEdits(t, 2))
+	ch.SetItems(unmerged(manyEdits(t, 2)))
 	tt := newTester(t, ch, 900, 1200, false)
 	tt.Frame()
+	uitest.Click(t, tt, "调用 2 个工具")
 	kept := ch.changes["e0"]
 	if kept == nil || ch.changes["e1"] == nil {
 		t.Fatal("没算对比")
 	}
-	next := manyEdits(t, 2)[1]
+	next := unmerged(manyEdits(t, 2))[1]
 	next.Steps[1].Diff.Hunks[0].Lines = append(next.Steps[1].Diff.Hunks[0].Lines, items.Line{Kind: items.Added, Text: "b := 3", New: 2})
 	if err := ch.Splice(1, 1, []items.Item{next}); err != nil {
 		t.Fatal(err)

@@ -211,43 +211,6 @@ func HunkGap(sep ui.Element, text string) ui.Element {
 
 func (ch *Chat) editOpen(id string) *ui.Signal[bool] { return ch.flag("edit:"+id, false) }
 
-func (ch *Chat) collapsedChanges(itemID string, steps []items.Step, groupOpen *ui.Signal[bool]) {
-	var shown []items.Step
-	count := 0
-	for _, s := range steps {
-		if s.Diff == nil && len(s.Diffs) == 0 {
-			continue
-		}
-		count++
-		if len(shown) < collapsedCards {
-			shown = append(shown, s)
-		}
-	}
-	if count == 0 {
-		return
-	}
-	ui.Column().Style(style.Width(style.Fill), style.Gap(0), style.Padding(2, 0, 6, 0)).Children(func() {
-		for _, s := range shown {
-			ui.Column().Key(s.ID).Style(style.Width(style.Fill)).Children(func() {
-				ch.changeCard(s, ch.changeView(s), true)
-			})
-		}
-		if count > collapsedCards {
-			widget.MutedTextButton(locales.ChatMoreChanges(count - collapsedCards)).Style(style.AlignSelf(style.Start)).OnClick(func() {
-				// 点它是要看其余的改动：把时间轴上合并的改文件行也一并点开。
-				for _, r := range ch.workTimeline(itemID, steps) {
-					if r.Merged() && (r.Steps[0].Diff != nil || len(r.Steps[0].Diffs) > 0) {
-						ch.flag("rows:"+r.ID(), false).Set(true)
-						ch.flag("more:"+r.ID(), false).Set(true)
-					}
-				}
-				groupOpen.Set(true)
-				ch.list.HoldPlace()
-			})
-		}
-	})
-}
-
 func changeCounts(added, removed int) {
 	k := widget.Of()
 	ui.Row().Style(style.Gap(5), style.NoShrink(true)).Children(func() {
@@ -260,13 +223,13 @@ func changeCounts(added, removed int) {
 	})
 }
 
-// changeCard 是一处文件改动的红绿对比。header 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数，点它展开或收起
-// 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露头尾几行（items.Preview）。
-func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
+// changeCard 是一处文件改动的红绿对比：放在步骤展开详情里，外层标题行已经管着收起展开；长的先只露头尾几行（items.Preview）。
+func (ch *Chat) changeCard(s items.Step, v *changeView) {
 	c := ui.Current()
 	k := widget.Of()
 	running := s.Running()
-	body := func(label string) {
+	label := diffLabel(v.change)
+	body := func() {
 		loading := false
 		if v.change.Deferred && ch.LoadToolDetail != nil && s.ID != "" {
 			_, diff, pending := ch.asyncStepDetailEntry(s.ID, c.Locale(), running, false, true, s.DetailVer)
@@ -297,24 +260,8 @@ func (ch *Chat) changeCard(s items.Step, v *changeView, header bool) {
 		}
 		ch.stepImages(s.Images)
 	}
-	paintBody := func(label string) {
-		widget.OutputSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
-			ui.Dynamic(func() { body(label) })
-		})
-	}
-	if !header {
-		paintBody(diffLabel(v.change))
-		return
-	}
-	ui.Column().Style(style.Width(style.Fill)).Children(func() {
-		open := ch.editOpen(s.ID)
-		p := ui.CollapsibleBase(open)
-		p.Trigger.OnChange(ch.list.HoldPlace)
-		changeHeader(p.Trigger, v, open)
-		p.Panel(func(panel ui.Element) {
-			panel.Style(style.Width(style.Fill), style.Padding(2, 0, 8, timelineInset))
-			paintBody("")
-		})
+	widget.OutputSurface(k).Paint(ui.Column()).Style(style.Width(style.Fill), style.Overflow(style.Clip)).Children(func() {
+		ui.Dynamic(body)
 	})
 }
 
@@ -351,26 +298,6 @@ func changeBody(v *changeView, wrap bool) {
 		}
 		ui.Text(locales.ChatDiffClipped()).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Secondary), style.Padding(top, 10, 7, 10))
 	}
-}
-
-func changeHeader(row ui.Element, v *changeView, open *ui.Signal[bool]) {
-	k := widget.Of()
-	d := v.change
-	widget.Surface{Shape: widget.ShapeControl}.Paint(row).Style(style.Width(style.Fill), style.MinHeight(timelineRow), style.Gap(10), style.Align(style.Center), widget.PointerCursor()).FocusRingOffset(-2).Tooltip(d.Path)
-	if d.Path != "" {
-		row.ContextMenu(func(m *ui.Menu) { CopyFilePathAndNameItems(m, d.Path) })
-	}
-	row.Children(func() {
-		ui.Icon(iconEdit).Style(style.Width(15), style.Height(15), style.TextColor(k.Tertiary), style.NoShrink(true))
-		ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-			ui.Text(items.BaseName(d.Path)).Style(style.FontSize(widget.SizeBodyM), style.TextColor(k.Secondary), style.MaxLines(1), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0)).TruncateMiddle().Tooltip(d.Path)
-			if label := diffLabel(d); label != "" {
-				ui.Text(label).Style(style.FontSize(widget.SizeBodyXS), style.TextColor(k.Tertiary), style.SingleLine(true))
-			}
-		})
-		changeCounts(v.added, v.removed)
-		widget.FoldChevron(open.Get, 16)
-	})
 }
 
 func expandToggle(v *changeView) {

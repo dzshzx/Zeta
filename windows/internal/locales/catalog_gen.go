@@ -14287,22 +14287,6 @@ func (msgs Messages) ChatUnchangedLines(lines int) string {
 	return Catalog.Format(msgs.locale, "chatUnchangedLines", map[string]any{"lines": lines})
 }
 
-// ChatMoreChanges says "还有 {count} 处改动，展开查看"
-// in the language the app shows.
-//
-// 一轮里改了很多文件、改动卡片收着一部分时，底下点开看其余的一行。
-func ChatMoreChanges(count int) string {
-	return Catalog.Say("chatMoreChanges", map[string]any{"count": count})
-}
-
-// ChatMoreChanges says "还有 {count} 处改动，展开查看"
-// in the language of msgs.
-//
-// 一轮里改了很多文件、改动卡片收着一部分时，底下点开看其余的一行。
-func (msgs Messages) ChatMoreChanges(count int) string {
-	return Catalog.Format(msgs.locale, "chatMoreChanges", map[string]any{"count": count})
-}
-
 // ChatNoChanges says "没有改动"
 // in the language the app shows.
 //

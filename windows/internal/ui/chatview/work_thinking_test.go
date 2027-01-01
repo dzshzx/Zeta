@@ -68,7 +68,7 @@ func TestCollapsedSingleStepThinkingPreview(t *testing.T) {
 		t.Fatalf("收起后应恢复动态单行预览：%q", tt.Texts())
 	}
 
-	// 思考结束后标题恢复「思考已完成 · 用时 N 秒」，下方露出纯思考多行摘录；点摘录可直接展开全文。
+	// 思考结束后对齐移动端：收起态保持单行完成标题，不露出静态多行摘录；点击标题展开或收起全文。
 	sec := 4
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
@@ -82,17 +82,16 @@ func TestCollapsedSingleStepThinkingPreview(t *testing.T) {
 		}},
 	}})
 	tt.Frame()
-	wantExcerpt := "Checking bridge.go 先核对协议定义。接下来检查双端队列渲染与撤回逻辑。"
-	if !tt.HasText(locales.ChatThinkingDoneIn(4)) || !tt.HasText(wantExcerpt) {
-		t.Fatalf("带秒数完成后应恢复完成标题并展示思考摘录：%q", tt.Texts())
-	}
-	uitest.Click(t, tt, wantExcerpt)
-	if tt.HasText(wantExcerpt) || !tt.HasText("先核对协议定义。") {
-		t.Fatalf("点击纯思考摘录应直接展开正文：%q", tt.Texts())
+	if !tt.HasText(locales.ChatThinkingDoneIn(4)) || tt.HasText("先核对协议定义。") {
+		t.Fatalf("带秒数完成后应只显示单行完成标题：%q", tt.Texts())
 	}
 	uitest.Click(t, tt, locales.ChatThinkingDoneIn(4))
-	if !tt.HasText(wantExcerpt) {
-		t.Fatalf("收起后应重新展示纯思考摘录：%q", tt.Texts())
+	if !tt.HasText("先核对协议定义。") {
+		t.Fatalf("点击完成标题应展开思考正文：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, locales.ChatThinkingDoneIn(4))
+	if tt.HasText("先核对协议定义。") {
+		t.Fatalf("再次点击标题应收起思考正文：%q", tt.Texts())
 	}
 
 	ch.SetItems([]items.Item{{
@@ -106,8 +105,8 @@ func TestCollapsedSingleStepThinkingPreview(t *testing.T) {
 		}},
 	}})
 	tt.Frame()
-	if !tt.HasText(locales.ChatThinkingDone()) || !tt.HasText("Checking bridge.go 先核对协议定义。") {
-		t.Fatalf("无秒数完成后应恢复「思考已完成」并展示摘录：%q", tt.Texts())
+	if !tt.HasText(locales.ChatThinkingDone()) || tt.HasText("先核对协议定义。") {
+		t.Fatalf("无秒数完成后应恢复单行「思考已完成」且不露出摘录：%q", tt.Texts())
 	}
 
 	// 仅有时长或无实质正文时只展示完成标题，不渲染空白预览也不展开。
@@ -158,7 +157,7 @@ func TestCollapsedMultiStepWorkCardThinkingPreviewAndRevert(t *testing.T) {
 		t.Fatalf("收起多步工作组后未恢复动态单行预览：%q", tt.Texts())
 	}
 
-	// 切换为工具步骤执行：标题恢复为「正在处理第 N 步 · ...」，下方仍保留一行思考预览摘录。
+	// 切换为工具步骤执行：标题恢复为「正在处理第 N 步 · ...」，收起态不再外露已结束思考的预览行。
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w-multi",
@@ -169,11 +168,11 @@ func TestCollapsedMultiStepWorkCardThinkingPreviewAndRevert(t *testing.T) {
 		},
 	}})
 	tt.Frame()
-	if !tt.HasText(locales.ChatWorkRunningStep(2, "跑单测")) || !tt.HasText("Evaluating the immediate interruption path.") {
-		t.Fatalf("切到工具步骤后应显示工具标题并在下方保留思考预览：%q", tt.Texts())
+	if !tt.HasText(locales.ChatWorkRunningStep(2, "跑单测")) || tt.HasText("Evaluating the immediate interruption path.") {
+		t.Fatalf("切到工具步骤后应仅显示单行运行中工具标题：%q", tt.Texts())
 	}
 
-	// 全部步骤完成后恢复为摘要，仍保留一行思考预览；点击预览直接展开工作组并打开该思考步。
+	// 全部步骤完成后恢复为干净的单行摘要，不外露历史思考单行；点击摘要展开时间轴后再点思考步看全文。
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w-multi",
@@ -184,17 +183,21 @@ func TestCollapsedMultiStepWorkCardThinkingPreviewAndRevert(t *testing.T) {
 		},
 	}})
 	tt.Frame()
-	if !tt.HasText("思考 1 次 · 调用 2 个工具") || !tt.HasText("接下来补充折叠预览与双端回归测试。") {
-		t.Fatalf("全部完成后应显示摘要并保留思考预览：%q", tt.Texts())
+	if !tt.HasText("思考 1 次 · 调用 2 个工具") || tt.HasText("接下来补充折叠预览与双端回归测试。") {
+		t.Fatalf("全部完成后应仅显示单行组级摘要：%q", tt.Texts())
 	}
-	uitest.Click(t, tt, "接下来补充折叠预览与双端回归测试。")
-	if !tt.HasText("读取 work.go") || !tt.HasText("第一段分析：已确认布局边界。") {
-		t.Fatalf("点击混合工作组思考预览应展开组并展示思考全文：%q", tt.Texts())
+	uitest.Click(t, tt, "思考 1 次 · 调用 2 个工具")
+	if !tt.HasText("读取 work.go") || tt.HasText("第一段分析：已确认布局边界。") {
+		t.Fatalf("展开工作组后思考步默认仍应收着：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, locales.ChatThinkingDone())
+	if !tt.HasText("第一段分析：已确认布局边界。") {
+		t.Fatalf("点开思考步骤后应展示思考全文：%q", tt.Texts())
 	}
 }
 
 func TestCollapsedThinkingPureMultiStepAndMixedEdges(t *testing.T) {
-	// 1. 多步纯思考（无工具）：折叠态展示合并摘录，点击摘录展开工作组与思考全文。
+	// 1. 多步纯思考（无工具）：对齐移动端，折叠态仅展示「思考 N 次」单行摘要，不外露合并摘录。
 	ch := New()
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
@@ -206,16 +209,16 @@ func TestCollapsedThinkingPureMultiStepAndMixedEdges(t *testing.T) {
 	}})
 	tt := newTester(t, ch, 800, 600, false)
 	tt.Frame()
-	wantMerged := "先分析公开思考在步骤结束后的折叠行为。 再核对 Windows 与 Android 两端配色和行高约束。"
-	if !tt.HasText(locales.ChatThinkingDone()) || !tt.HasText(wantMerged) {
-		t.Fatalf("多步纯思考折叠态应展示合并摘录：%q", tt.Texts())
+	if !tt.HasText("思考 2 次") || tt.HasText("先分析公开思考在步骤结束后的折叠行为。") {
+		t.Fatalf("多步纯思考折叠态应仅展示单行组级摘要：%q", tt.Texts())
 	}
-	uitest.Click(t, tt, wantMerged)
+	uitest.Click(t, tt, "思考 2 次")
+	uitest.Click(t, tt, locales.ChatThinkingDone())
 	if !tt.HasText("先分析公开思考在步骤结束后的折叠行为。") {
-		t.Fatalf("点击多步纯思考摘录应展开正文：%q", tt.Texts())
+		t.Fatalf("展开多步纯思考并点开首步应显示正文：%q", tt.Texts())
 	}
 
-	// 2. 混合组仅含空思考时，不渲染思考预览。
+	// 2. 混合组仅含空思考时，仅显示单行摘要。
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w-mixed-empty",
@@ -225,14 +228,11 @@ func TestCollapsedThinkingPureMultiStepAndMixedEdges(t *testing.T) {
 		},
 	}})
 	tt.Frame()
-	if !tt.HasText("思考 1 次 · 调用 1 个工具") {
-		t.Fatalf("混合组应显示摘要：%q", tt.Texts())
-	}
-	if len(tt.Texts()) != 2 {
-		t.Fatalf("空思考混合组不应渲染额外预览：%q", tt.Texts())
+	if !tt.HasText("思考 1 次 · 调用 1 个工具") || len(tt.Texts()) != 2 {
+		t.Fatalf("空思考混合组应仅显示单行摘要：%q", tt.Texts())
 	}
 
-	// 3. 混合组带多条思考 + 文件改动：优先取最新有实质正文的思考，且位于文件改动卡上方。
+	// 3. 混合组带多条思考 + 文件改动：对齐移动端，折叠态仅保留单行组级摘要，不外露思考预览与文件改动列表。
 	ch.SetItems([]items.Item{{
 		Kind: items.Work,
 		ID:   "w-mixed-diff",
@@ -256,37 +256,14 @@ func TestCollapsedThinkingPureMultiStepAndMixedEdges(t *testing.T) {
 		},
 	}})
 	tt.Frame()
-	previewRect, ok := tt.Find("第二段最新思考：已确认问题根因，准备修改 config.go。")
-	if !ok {
-		t.Fatalf("混合组未展示最新非空思考预览：%q", tt.Texts())
+	if !tt.HasText("思考 3 次 · 调用 2 个工具") {
+		t.Fatalf("混合组未展示组级摘要：%q", tt.Texts())
 	}
-	fileRect, ok := tt.Find("config.go")
-	if !ok {
-		t.Fatalf("混合组折叠态未展示文件改动：%q", tt.Texts())
+	if tt.HasText("第二段最新思考：已确认问题根因，准备修改 config.go。") || tt.HasText("config.go") || len(ch.changes) != 0 {
+		t.Fatalf("混合组折叠态不应外露思考预览或文件改动：changes=%d texts=%q", len(ch.changes), tt.Texts())
 	}
-	if !(previewRect.Y < fileRect.Y) {
-		t.Fatalf("思考预览应位于文件改动卡上方：preview=%v file=%v", previewRect, fileRect)
-	}
-
-	// 4. 超长中文纯思考在窄宽下应受 3 行限制，不会撑爆卡片高度。
-	longCN := "这是一段非常长的中文公开思考内容，用来验证纯思考卡片在折叠状态下会被柔和地限制在最多三行以内并带省略号截断，而不会像未折叠正文一样把整个聊天时间线撑满。" +
-		"这是一段非常长的中文公开思考内容，用来验证纯思考卡片在折叠状态下会被柔和地限制在最多三行以内并带省略号截断，而不会像未折叠正文一样把整个聊天时间线撑满。"
-	chLong := New()
-	chLong.SetItems([]items.Item{{
-		Kind: items.Work,
-		ID:   "w-long-cn",
-		Steps: []items.Step{
-			{Kind: items.Thinking, ID: "th-long", Thinking: false, Text: longCN},
-		},
-	}})
-	ttNarrow := newTester(t, chLong, 360, 600, false)
-	ttNarrow.Frame()
-	excerptRect, ok := ttNarrow.Find(longCN)
-	if !ok {
-		t.Fatalf("长中文纯思考应展示摘录：%q", ttNarrow.Texts())
-	}
-	// 3 行 * 13 DIP * 1.45 ≈ 56.55 DIP，允许字形与行距余量，绝不应超过 80 DIP。
-	if excerptRect.H <= 20 || excerptRect.H > 80 {
-		t.Fatalf("长中文纯思考折叠摘录高度异常（期望折行且受 3 行限制）：h=%v", excerptRect.H)
+	uitest.Click(t, tt, "思考 3 次 · 调用 2 个工具")
+	if !tt.HasText("编辑 config.go") {
+		t.Fatalf("展开工作组后应显示时间轴内的文件编辑步骤：%q", tt.Texts())
 	}
 }

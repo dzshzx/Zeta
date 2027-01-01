@@ -343,19 +343,22 @@ func TestFileChangeCollapsedCardDualIconButtons(t *testing.T) {
 	}})
 	tt := newTester(t, ch, 760, 600, false)
 	tt.Frame()
-	// 多步工作组折叠态会露出独立的文件改动卡片（header=true），点文件名展开。
-	uitest.Click(t, tt, "app.go")
+	if tt.HasText("app.go") {
+		t.Fatalf("多步工作组折叠态不应外露文件改动卡片：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, "调用 2 个工具")
+	uitest.Click(t, tt, "编辑 app.go")
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, locales.ChatCopyFilePath()); !ok {
-		t.Fatalf("折叠卡片展开后缺少复制路径按钮：%v", tt.AccessAll())
+		t.Fatalf("步骤卡片展开后缺少复制路径按钮：%v", tt.AccessAll())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, locales.ChatCopyDiffContent()); !ok {
-		t.Fatalf("折叠卡片展开后缺少复制内容按钮：%v", tt.AccessAll())
+		t.Fatalf("步骤卡片展开后缺少复制内容按钮：%v", tt.AccessAll())
 	}
 	tt.SetClipboard("")
 	uitest.Click(t, tt, locales.ChatCopyDiffContent())
 	if got := tt.Clipboard(); got != "-v := 1\n+v := 2" {
-		t.Fatalf("折叠卡片复制内容 = %q", got)
+		t.Fatalf("步骤卡片复制内容 = %q", got)
 	}
 }
 
@@ -414,9 +417,13 @@ func TestCollapsedChangesDiffsOnly(t *testing.T) {
 	}})
 	tt := newTester(t, ch, 760, 600, false)
 	tt.Frame()
-	uitest.Click(t, tt, "only_diffs.go")
+	if tt.HasText("only_diffs.go") {
+		t.Fatalf("仅含 Diffs 的步骤在工作组折叠态不应外露：%q", tt.Texts())
+	}
+	uitest.Click(t, tt, "调用 2 个工具")
+	uitest.Click(t, tt, "编辑 only_diffs.go")
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, locales.ChatCopyDiffContent()); !ok {
-		t.Fatalf("仅含 Diffs 的折叠改动卡片未渲染或无法展开：%v", tt.AccessAll())
+		t.Fatalf("仅含 Diffs 的编辑步骤未渲染或无法展开：%v", tt.AccessAll())
 	}
 }

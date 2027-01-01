@@ -5029,15 +5029,6 @@
       }
     }
   },
-  "chatMoreChanges": "还有 {count} 处改动，展开查看",
-  "@chatMoreChanges": {
-    "description": "一轮里改了很多文件、改动卡片收着一部分时，底下点开看其余的一行。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chatNoChanges": "没有改动",
   "@chatNoChanges": {
     "description": "改动卡片里：这次改文件前后内容一样。"
