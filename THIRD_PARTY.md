@@ -345,7 +345,6 @@ Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机
 | Lifecycle Runtime Compose | 2.11.0 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-android` | https://github.com/JetBrains/compose-multiplatform |
 | Lifecycle Runtime Compose | 2.11.1 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime-compose`<br>`androidx.lifecycle:lifecycle-runtime-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel | 2.11.1 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel`<br>`androidx.lifecycle:lifecycle-viewmodel-android` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle ViewModel Compose | 2.11.1 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-compose`<br>`androidx.lifecycle:lifecycle-viewmodel-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel Kotlin Extensions | 2.11.1 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-ktx` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel with SavedState | 2.11.1 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-savedstate`<br>`androidx.lifecycle:lifecycle-viewmodel-savedstate-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle-Common | 2.11.0 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-common`<br>`org.jetbrains.androidx.lifecycle:lifecycle-common-jvm` | https://github.com/JetBrains/compose-multiplatform |

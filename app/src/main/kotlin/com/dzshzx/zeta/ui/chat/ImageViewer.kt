@@ -132,7 +132,8 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
     val dark = remember(primary) { darkColorScheme(primary = primary) }
     Dialog(
         onDismissRequest = close,
-        properties = fullScreenDialogProperties(),
+        properties =
+            DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ImmersiveWindow()
         MiuixTheme(colors = dark) {
@@ -419,9 +420,6 @@ fun zoomText(scale: Float): String =
         scale > 1f -> Strings.chatZoomIn("%.1f".format(scale))
         else -> Strings.chatZoomOut("%.1f".format(scale))
     }
-
-private fun fullScreenDialogProperties(): DialogProperties =
-    DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
 @Composable
 private fun PageDots(pager: PagerState, modifier: Modifier = Modifier) {

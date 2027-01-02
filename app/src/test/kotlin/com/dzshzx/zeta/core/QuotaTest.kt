@@ -3,7 +3,9 @@ package com.dzshzx.zeta.core
 import com.dzshzx.zeta.core.hub.HubAccountsDecoder
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,11 +29,20 @@ class QuotaTest {
         """,
         )
 
+    private fun decodeQuota(q: JsonObject?): QuotaView? =
+        HubAccountsDecoder.decode(
+                buildJsonObject {
+                    put("loaded", true)
+                    if (q != null) put("quota", q)
+                },
+            )
+            .quota
+
     @Test
     fun resetCreditIsOptionalAndPreservesConfirmationKey() {
-        assertNull(HubAccountsDecoder.decodeQuota(hub)!!.resetCredit)
+        assertNull(decodeQuota(hub)!!.resetCredit)
         val v =
-            HubAccountsDecoder.decodeQuota(
+            decodeQuota(
                 obj(
                     """{"reset_credit":{"label":"剩余 2 张","action":"使用","title":"确认","confirm":"使用一张","key":"request","note":""}}""",
                 ),
@@ -41,7 +52,7 @@ class QuotaTest {
 
     @Test
     fun hubTextIsShownAsSent() {
-        val v = HubAccountsDecoder.decodeQuota(hub)!!
+        val v = decodeQuota(hub)!!
         assertEquals("Max", v.plan)
         assertTrue(v.blocked)
         assertEquals("45 分钟后重置", v.blockedUntil)
@@ -70,7 +81,7 @@ class QuotaTest {
     @Test
     fun countsAndMissingQuotaHaveNoBar() {
         val v =
-            HubAccountsDecoder.decodeQuota(
+            decodeQuota(
                 obj(
                     """{"windows":[{"label":"A","percent":"0 remaining","used":null},{"label":"B","percent":"Quota unavailable","used":null}]}""",
                 ),
@@ -81,9 +92,9 @@ class QuotaTest {
 
     @Test
     fun missingOrMalformedQuotaIsNothing() {
-        assertNull(HubAccountsDecoder.decodeQuota(null))
+        assertNull(decodeQuota(null))
         val v =
-            HubAccountsDecoder.decodeQuota(
+            decodeQuota(
                 obj(
                     """{"plan":null,"footnote":null,"extra":{"label":"","amount":"   "},"windows":[null,{"percent":"3%"},{"label":"x","percent":"3%","used":0.03}]}""",
                 ),

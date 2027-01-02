@@ -7,6 +7,8 @@ import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.hub.HubChatDecoder
 import com.dzshzx.zeta.core.hub.HubConvParams
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.ChatItemWire
+import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.ui.Fixtures
 import kotlinx.serialization.json.Json
@@ -97,7 +99,11 @@ class AgyNativeAndColdStartTest {
                 """
                     .trimIndent(),
             )
-        val decoded = HubChatDecoder.decodeChat(chatObj)
+        val decoded =
+            HubChatDecoder.fromChatWire(
+                HubWireJson.decode(ChatWire.serializer(), chatObj, "chat"),
+                isDelta = false,
+            )
         assertEquals("max_tokens", decoded.state.stopReason)
         assertEquals("review_plan", decoded.state.mode.native)
         assertEquals(1, decoded.state.configOptions.size)
@@ -125,12 +131,16 @@ class AgyNativeAndColdStartTest {
 
         // 增量省略 config_options 时保留原值
         val omittedDelta =
-            HubChatDecoder.decodeChat(
-                buildJsonObject {
-                    put("conv_id", "c-agy")
-                    put("backend", "r-1")
-                    put("harness", "agy")
-                },
+            HubChatDecoder.fromChatWire(
+                HubWireJson.decode(
+                    ChatWire.serializer(),
+                    buildJsonObject {
+                        put("conv_id", "c-agy")
+                        put("backend", "r-1")
+                        put("harness", "agy")
+                    },
+                    "chat",
+                ),
                 isDelta = true,
             )
         val merged = omittedDelta.mergeState(decoded.state)
@@ -164,7 +174,9 @@ class AgyNativeAndColdStartTest {
                         .trimIndent(),
                 )
                 .jsonObject
-        val work = chatItemOf(workObj) as WorkItem
+        val work =
+            HubWireJson.decode(ChatItemWire.serializer(), workObj, "chat_item").toChatItem()
+                as WorkItem
         val thinking = work.steps[0] as ThinkingStep
         assertEquals(480L, thinking.thoughtTokens)
         val tool = work.steps[1] as ToolStep

@@ -69,12 +69,6 @@ object WmsExcludeConfig {
         return null
     }
 
-    /** Returns `true` iff `/proc/<pid>/status` verifies the process UID is `1000` or `2000`. */
-    fun hasTrustedProcStatusUid(statusText: String?): Boolean {
-        val uid = parseProcStatusUid(statusText) ?: return false
-        return isTrustedDaemonUid(uid)
-    }
-
     /**
      * Authorizes a `WindowManagerService.captureDisplay` caller before excluding Zeta overlays:
      * 1. `callingPid` must be positive, strictly match this variant's registered `daemonPid`, and

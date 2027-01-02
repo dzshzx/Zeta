@@ -38,7 +38,6 @@ enum class PrivilegedBackend {
  */
 object ShizukuProbe {
     const val MANAGER_PACKAGE = ShizukuBridge.MANAGER_PACKAGE
-    const val PROVIDER_AUTHORITY = "moe.shizuku.privileged.api.shizuku"
     const val PERMISSION_API_V23 = ShizukuBridge.PERMISSION_API_V23
     const val DEFAULT_PROBE_WAIT_MS = ShizukuBridge.DEFAULT_REQUEST_BINDER_TIMEOUT_MS
 

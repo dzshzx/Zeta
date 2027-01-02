@@ -280,11 +280,6 @@ internal object HubChatDecoder {
         )
     }
 
-    fun decodeChat(obj: JsonObject, isDelta: Boolean = false): HubChatState {
-        val wire = HubWireJson.decode(ChatWire.serializer(), obj, "chat")
-        return fromChatWire(wire, isDelta = isDelta)
-    }
-
     /** 从 `end` / `archive` / `chat.end` / `chat.send` 应答解出二次确认提示；不需要确认时返回 null。 */
     fun decodeActionConfirm(element: JsonElement?): ActionConfirm? {
         val obj = element as? JsonObject ?: return null

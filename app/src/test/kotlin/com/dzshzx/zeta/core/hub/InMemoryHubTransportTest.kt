@@ -205,7 +205,7 @@ class InMemoryHubTransportTest {
         assertTrue(synced.get())
         assertEquals(listOf(101L), started)
         assertEquals(1, receivedDeltas.size)
-        assertEquals("c-1", receivedDeltas.single().foregroundConvId)
+        assertEquals("c-1", receivedDeltas.single().wire?.state?.foregroundConvId)
 
         active = second
         assertSame(second, binding.obtain())

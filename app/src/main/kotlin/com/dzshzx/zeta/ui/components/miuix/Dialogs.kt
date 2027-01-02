@@ -285,13 +285,10 @@ fun ConfirmDialog(
     onConfirm: () -> Unit,
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
-    cancelText: String = Strings.commonCancel(),
     secondaryText: String? = null,
     onSecondary: (() -> Unit)? = null,
-    secondaryEnabled: Boolean = true,
     confirmEnabled: Boolean = true,
     destructive: Boolean = false,
-    options: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
     val guardedConfirm = rememberGuardedAction(show, onConfirm)
@@ -303,16 +300,16 @@ fun ConfirmDialog(
         modifier,
         title,
         summary,
-        rememberDialogExtras(options, content),
+        rememberDialogExtras(null, content),
     ) {
         ConfirmButtonBar(
             confirmText,
             guardedConfirm,
             guardedDismiss,
-            cancelText,
+            Strings.commonCancel(),
             secondaryText,
             guardedSecondary,
-            secondaryEnabled,
+            true,
             confirmEnabled,
             destructive = destructive,
         )
@@ -354,7 +351,6 @@ fun NoticeDialog(
     onDismissRequest: () -> Unit,
     modifier: Modifier = Modifier,
     closeText: String = Strings.commonClose(),
-    content: (@Composable () -> Unit)? = null,
 ) {
     val guardedDismiss = rememberGuardedAction(show, onDismissRequest)
     PageDialog(
@@ -363,7 +359,7 @@ fun NoticeDialog(
         modifier,
         title,
         summary,
-        rememberDialogExtras(null, content),
+        null,
     ) {
         ButtonBar(ButtonBarAction(closeText, role = ButtonRole.Primary, onClick = guardedDismiss))
     }

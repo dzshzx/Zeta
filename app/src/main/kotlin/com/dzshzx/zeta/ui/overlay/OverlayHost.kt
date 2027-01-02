@@ -901,7 +901,6 @@ object OverlayHost {
     private fun clearTransientMotion(
         cancelAutoDock: Boolean = false,
         clearDrag: Boolean = true,
-        clearPendingShrink: Boolean = true,
         bumpDragReset: Boolean = true,
     ) {
         finishSettle()
@@ -912,11 +911,9 @@ object OverlayHost {
             state.dragPeek = false
             dismissDragTargets()
         }
-        if (clearPendingShrink) {
-            pendingShrink = false
-            morphSettled = true
-            main.removeCallbacks(shrinkFallback)
-        }
+        pendingShrink = false
+        morphSettled = true
+        main.removeCallbacks(shrinkFallback)
         if (cancelAutoDock) {
             main.removeCallbacks(autoDock)
         }

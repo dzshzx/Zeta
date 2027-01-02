@@ -10,6 +10,7 @@ import com.dzshzx.zeta.ui.overlay.OverlayCaptureCoordinator
 import com.dzshzx.zeta.ui.overlay.OverlayCaptureRegistry
 import com.dzshzx.zeta.ui.overlay.ResultCardHost
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -131,17 +132,29 @@ class OverlayHideAndTileCaptureTest {
         try {
             // 1) prepareShow -> 后台 releaseHide -> 主线程 registerPreparedShow：必须恢复 alpha=1f 且
             // applyCount==1
-            val hideHandle = coordinator.hideOverlaysForPendingCapture(Display.DEFAULT_DISPLAY)
+            val anchor = FakeOverlay(title = OverlayCaptureRegistry.TITLE_CAPSULE, events = events)
+            coordinator.register(anchor)
+            val entered1 = CountDownLatch(1)
+            val release1 = CountDownLatch(1)
+            val holder1 =
+                thread(name = "release-during-addview", isDaemon = true) {
+                    coordinator.withOverlaysHiddenForCapture(Display.DEFAULT_DISPLAY) {
+                        entered1.countDown()
+                        release1.await(2, TimeUnit.SECONDS)
+                    }
+                }
+            assertTrue(scheduler.fireNextVsync("race1_vsync:1"))
+            assertTrue(scheduler.fireNextVsync("race1_vsync:2"))
+            assertTrue(entered1.await(2, TimeUnit.SECONDS))
             val lateWindow =
                 FakeOverlay(title = OverlayCaptureRegistry.TITLE_RESULT_CARD, events = events)
             coordinator.prepareShow(lateWindow)
             assertEquals(0f, lateWindow.windowAlpha, 0f)
             assertEquals(0, lateWindow.applyCount)
 
-            val releaser =
-                thread(name = "release-during-addview", isDaemon = true) { hideHandle.close() }
-            releaser.join(1_000)
-            assertFalse(releaser.isAlive)
+            release1.countDown()
+            holder1.join(1_000)
+            assertFalse(holder1.isAlive)
             // 后台 releaseHide 绝不得提前清掉 savedAlphas 或跨线程写 windowAlpha
             assertEquals(0f, lateWindow.windowAlpha, 0f)
             assertEquals(0, lateWindow.applyCount)
@@ -165,16 +178,25 @@ class OverlayHideAndTileCaptureTest {
 
             // 2) prepareShow -> 后台 releaseHide -> 主线程 cancelPreparedShow：复位 alpha=1f 且不调
             // updateViewLayout
-            val hideHandle2 = coordinator.hideOverlaysForPendingCapture(Display.DEFAULT_DISPLAY)
+            val entered2 = CountDownLatch(1)
+            val release2 = CountDownLatch(1)
+            val holder2 =
+                thread(name = "release-during-failed-addview", isDaemon = true) {
+                    coordinator.withOverlaysHiddenForCapture(Display.DEFAULT_DISPLAY) {
+                        entered2.countDown()
+                        release2.await(2, TimeUnit.SECONDS)
+                    }
+                }
+            assertTrue(scheduler.fireNextVsync("race2_vsync:1"))
+            assertTrue(scheduler.fireNextVsync("race2_vsync:2"))
+            assertTrue(entered2.await(2, TimeUnit.SECONDS))
             val failedWindow =
                 FakeOverlay(title = OverlayCaptureRegistry.TITLE_DRAG_TARGETS, events = events)
             coordinator.prepareShow(failedWindow)
             assertEquals(0f, failedWindow.windowAlpha, 0f)
-            val releaser2 =
-                thread(name = "release-during-failed-addview", isDaemon = true) {
-                    hideHandle2.close()
-                }
-            releaser2.join(1_000)
+            release2.countDown()
+            holder2.join(1_000)
+            assertFalse(holder2.isAlive)
             assertEquals(0f, failedWindow.windowAlpha, 0f)
             coordinator.cancelPreparedShow(failedWindow)
             assertEquals(1f, failedWindow.windowAlpha, 0f)
@@ -344,41 +366,41 @@ class OverlayHideAndTileCaptureTest {
         val existing = FakeOverlay(title = OverlayCaptureRegistry.TITLE_CAPSULE, events = events)
         coordinator.register(existing)
 
-        val outer = coordinator.hideOverlaysForPendingCapture(Display.DEFAULT_DISPLAY)
-        assertEquals(0f, existing.windowAlpha, 0f)
+        lateinit var lateOverlay: FakeOverlay
+        coordinator.withOverlaysHiddenForCapture(Display.DEFAULT_DISPLAY) {
+            assertEquals(0f, existing.windowAlpha, 0f)
 
-        val inner = coordinator.hideOverlaysForPendingCapture(Display.DEFAULT_DISPLAY)
-        inner.close()
-        // 重复 close 幂等，且外层仍在时不得提前恢复
-        inner.close()
-        assertEquals(0f, existing.windowAlpha, 0f)
+            // 内层退出时外层仍在，不得提前恢复
+            coordinator.withOverlaysHiddenForCapture(Display.DEFAULT_DISPLAY) {
+                assertEquals(0f, existing.windowAlpha, 0f)
+            }
+            assertEquals(0f, existing.windowAlpha, 0f)
 
-        // 隐藏期间新挂载浮层：prepareShow 直接预置 0f 避免首帧闪入，外层 close 后一并还原为 1f
-        val lateOverlay =
-            FakeOverlay(title = OverlayCaptureRegistry.TITLE_RESULT_CARD, events = events)
-        coordinator.prepareShow(lateOverlay)
-        assertEquals(0f, lateOverlay.windowAlpha, 0f)
-        coordinator.registerPreparedShow(lateOverlay)
-        assertEquals(0f, lateOverlay.windowAlpha, 0f)
+            // 隐藏期间新挂载浮层：prepareShow 直接预置 0f 避免首帧闪入，外层退出后一并还原为 1f
+            lateOverlay =
+                FakeOverlay(title = OverlayCaptureRegistry.TITLE_RESULT_CARD, events = events)
+            coordinator.prepareShow(lateOverlay)
+            assertEquals(0f, lateOverlay.windowAlpha, 0f)
+            coordinator.registerPreparedShow(lateOverlay)
+            assertEquals(0f, lateOverlay.windowAlpha, 0f)
 
-        // addView 失败的浮层应回滚 alpha 且不登记
-        val failedOverlay =
-            FakeOverlay(title = OverlayCaptureRegistry.TITLE_DRAG_TARGETS, events = events)
-        coordinator.prepareShow(failedOverlay)
-        assertEquals(0f, failedOverlay.windowAlpha, 0f)
-        coordinator.cancelPreparedShow(failedOverlay)
-        assertEquals(1f, failedOverlay.windowAlpha, 0f)
-        assertFalse(OverlayCaptureRegistry.TITLE_DRAG_TARGETS in coordinator.mountedTitles(0))
+            // addView 失败的浮层应回滚 alpha 且不登记
+            val failedOverlay =
+                FakeOverlay(title = OverlayCaptureRegistry.TITLE_DRAG_TARGETS, events = events)
+            coordinator.prepareShow(failedOverlay)
+            assertEquals(0f, failedOverlay.windowAlpha, 0f)
+            coordinator.cancelPreparedShow(failedOverlay)
+            assertEquals(1f, failedOverlay.windowAlpha, 0f)
+            assertFalse(OverlayCaptureRegistry.TITLE_DRAG_TARGETS in coordinator.mountedTitles(0))
 
-        // 隐藏期间销毁的浮层：unregister 清理并复位 alpha 供实例复用
-        val reusable =
-            FakeOverlay(title = OverlayCaptureRegistry.TITLE_MATERIALIZE, events = events)
-        coordinator.register(reusable)
-        assertEquals(0f, reusable.windowAlpha, 0f)
-        coordinator.unregister(reusable)
-        assertEquals(1f, reusable.windowAlpha, 0f)
-
-        outer.close()
+            // 隐藏期间销毁的浮层：unregister 清理并复位 alpha 供实例复用
+            val reusable =
+                FakeOverlay(title = OverlayCaptureRegistry.TITLE_MATERIALIZE, events = events)
+            coordinator.register(reusable)
+            assertEquals(0f, reusable.windowAlpha, 0f)
+            coordinator.unregister(reusable)
+            assertEquals(1f, reusable.windowAlpha, 0f)
+        }
         assertEquals(1f, existing.windowAlpha, 0f)
         assertEquals(1f, lateOverlay.windowAlpha, 0f)
     }

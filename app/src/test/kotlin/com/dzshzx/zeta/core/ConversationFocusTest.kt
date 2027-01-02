@@ -6,6 +6,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ToolLookWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.phone.PhoneTools
@@ -408,21 +410,30 @@ class ConversationFocusTest {
     @Test
     fun leanStepsToolLookGuiFieldsDriveNeedsUserResumeWithEmptyResult() {
         val parsed =
-            ToolLook.of(
-                buildJsonObject {
-                    put("icon", "sparkle")
-                    put("title", "手机操作")
-                    put("phone_tool", "run_gui_task")
-                    put("gui_needs_user", true)
-                    put("gui_standby_id", "ep-bak-9")
-                    put("gui_standby_name", "备用视觉端点")
-                },
-            )
+            HubWireJson.decode(
+                    ToolLookWire.serializer(),
+                    buildJsonObject {
+                        put("icon", "sparkle")
+                        put("title", "手机操作")
+                        put("phone_tool", "run_gui_task")
+                        put("gui_needs_user", true)
+                        put("gui_standby_id", "ep-bak-9")
+                        put("gui_standby_name", "备用视觉端点")
+                    },
+                    "tool_look",
+                )
+                .toToolLook()
         assertTrue(parsed.guiNeedsUser)
         assertEquals("ep-bak-9", parsed.guiStandbyId)
         assertEquals("备用视觉端点", parsed.guiStandbyName)
 
-        val defaultLook = ToolLook.of(buildJsonObject { put("icon", "sparkle") })
+        val defaultLook =
+            HubWireJson.decode(
+                    ToolLookWire.serializer(),
+                    buildJsonObject { put("icon", "sparkle") },
+                    "tool_look",
+                )
+                .toToolLook()
         assertTrue(!defaultLook.guiNeedsUser)
         assertEquals("", defaultLook.guiStandbyId)
         assertEquals("", defaultLook.guiStandbyName)

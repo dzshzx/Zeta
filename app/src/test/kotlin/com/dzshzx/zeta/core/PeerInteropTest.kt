@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.conv.userPromptOf
+import com.dzshzx.zeta.core.hub.wire.ChatItemWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.peerSenderTitle
 import kotlinx.serialization.json.Json
@@ -12,12 +14,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PeerInteropTest {
+    private fun decodeChatItem(o: kotlinx.serialization.json.JsonObject): ChatItem =
+        HubWireJson.decode(ChatItemWire.serializer(), o, "chat_item").toChatItem()
+
     @Test
     fun peerItemDefaultCompatAndRoundTrip() {
         val legacy =
             Json.parseToJsonElement("""{"kind":"user","id":"u1","text":"hello","peer":"alpha"}""")
                 .jsonObject
-        val legacyItem = chatItemOf(legacy) as UserItem
+        val legacyItem = decodeChatItem(legacy) as UserItem
         assertEquals("alpha", legacyItem.peer)
         assertNull(legacyItem.peerSession)
         assertNull(legacyItem.peerHarness)
@@ -27,11 +32,11 @@ class PeerInteropTest {
                     """{"kind":"user","id":"u2","text":"跨工具","peer":"Codex 助手","peer_session":"11111111-1111-4111-8111-111111111111","peer_harness":"codex"}""",
                 )
                 .jsonObject
-        val fullItem = chatItemOf(full) as UserItem
+        val fullItem = decodeChatItem(full) as UserItem
         assertEquals("Codex 助手", fullItem.peer)
         assertEquals("11111111-1111-4111-8111-111111111111", fullItem.peerSession)
         assertEquals("codex", fullItem.peerHarness)
-        assertEquals(fullItem, chatItemOf(chatItemJson(fullItem)))
+        assertEquals(fullItem, decodeChatItem(chatItemJson(fullItem)))
     }
 
     @Test

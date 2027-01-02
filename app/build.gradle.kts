@@ -617,7 +617,6 @@ dependencies {
     implementation(libs.miuix.icons.symbol)
     implementation(libs.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigationevent)
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.window)

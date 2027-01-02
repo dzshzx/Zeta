@@ -7,9 +7,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.defaultEffortLevels
-import com.dzshzx.zeta.core.effortLabel
-import com.dzshzx.zeta.core.filterEffortLevels
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.i18n.Strings
@@ -182,32 +179,6 @@ internal fun ModelPreference(
     ) { value ->
         if (deviceSettings.modelChoiceSelectable(backend, value, harness)) onChange(value)
     }
-}
-
-@Composable
-internal fun EffortPreference(
-    effort: String?,
-    harness: String = Harnesses.DEFAULT,
-    allowed: List<String>? = null,
-    enabled: Boolean = true,
-    summary: String? = null,
-    onChange: (String?) -> Unit,
-) {
-    val lang = UiLanguage.current
-    val choices =
-        remember(allowed, harness, lang) {
-            if (allowed == null) defaultEffortLevels(harness) else filterEffortLevels(allowed)
-        }
-    FollowDropdownPreference(
-        Strings.settingsFollowEffort(),
-        choices,
-        effort,
-        unknown = { effortLabel(it) ?: it },
-        followLabel = harnessFollowLabel(harness),
-        summary = summary,
-        enabled = enabled,
-        onChange = onChange,
-    )
 }
 
 @Composable

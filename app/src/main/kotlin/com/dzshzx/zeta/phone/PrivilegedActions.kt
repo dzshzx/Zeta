@@ -275,8 +275,6 @@ internal class PrivilegedActions(
 
     fun currentUid(): Int = uidProvider()
 
-    fun currentCallingPackage(): String = callingPackageForUid(currentUid())
-
     fun injectEvent(displayId: Int, event: InputEvent): Boolean {
         setDisplayIdMethod?.let { invokeReflect(it, event, displayId) }
         val (inst, method) = inputManager

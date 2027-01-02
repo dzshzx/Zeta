@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.core.hub.wire.CompactionWire
-import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.i18n.coreSaid
 import java.io.File
 import kotlinx.serialization.json.JsonArray
@@ -240,12 +238,7 @@ data class Compaction(
     val postTokensExcludesSystem: Boolean = false,
     val coveredTurns: Int = 0,
     val hasSummary: Boolean = false,
-) {
-    companion object {
-        fun of(o: JsonObject): Compaction =
-            HubWireJson.decode(CompactionWire.serializer(), o, "compaction").toCompaction()
-    }
-}
+)
 
 /**
  * 一条提示（出错、已停止等）。[code]、[args] 是核心自己说的提示的种类码和参数（核心文字表的键，docs/i18n.md），有码时按界面语言出字（[said]）； [text]

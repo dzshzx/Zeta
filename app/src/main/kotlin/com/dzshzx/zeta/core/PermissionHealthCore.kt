@@ -763,9 +763,6 @@ object PermissionHealthCore {
             PermissionId.Root -> null
         }
 
-    /** 经特权后端（Root 优先，无 Root 时走 Shizuku `Ready`）修好 [id]（在后台线程调用）。只改 Zeta 自己的条目；返回执行后它是否好了。 */
-    fun fixWithRoot(context: Context, id: PermissionId): Boolean = fixWithPrivileged(context, id)
-
     /** 经统一提权执行层修好 [id]（Root 支持全部 9 项，Shizuku `Ready` 支持 [SHIZUKU_FIXABLE_PERMISSIONS]）。 */
     fun fixWithPrivileged(context: Context, id: PermissionId): Boolean {
         val app = context.applicationContext

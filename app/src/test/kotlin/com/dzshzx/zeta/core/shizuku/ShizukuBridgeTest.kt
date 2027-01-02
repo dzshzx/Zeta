@@ -201,49 +201,7 @@ class ShizukuBridgeTest {
             ShizukuState.Ready(version = 13, uid = ShizukuState.ROOT_UID),
             ShizukuProbe.fromSnapshot(installed = true, snapshot = rootSnap),
         )
-        assertEquals(
-            PackageManager.PERMISSION_GRANTED,
-            ShizukuBridge.checkRemotePermission("android.permission.WRITE_SECURE_SETTINGS"),
-        )
         assertEquals(0, PrivilegedProcessLauncher.activeUid())
-    }
-
-    @Test
-    fun requestPermissionAsyncCallbackUpdatesListenersAndState() {
-        val fake =
-            FakeShizukuService(
-                codec = codec,
-                serverUid = ShizukuState.SHELL_UID,
-                serverVersion = 13,
-                initiallyGranted = false,
-            )
-        ShizukuBridge.onBinderReceived(fake, "com.example.zeta")
-        assertFalse(ShizukuBridge.isPermissionGranted())
-
-        val results = CopyOnWriteArrayList<Pair<Int, Boolean>>()
-        val deniedLatch = CountDownLatch(1)
-        val grantedLatch = CountDownLatch(1)
-        val listener = ShizukuBridge.OnPermissionResultListener { code, granted ->
-            results += code to granted
-            if (code == 101) deniedLatch.countDown()
-            if (code == 102) grantedLatch.countDown()
-        }
-        ShizukuBridge.addPermissionResultListener(listener)
-
-        fake.nextPermissionDecision = false
-        assertTrue(ShizukuBridge.requestPermission(101))
-        assertTrue(deniedLatch.await(2, TimeUnit.SECONDS))
-        assertFalse(ShizukuBridge.snapshot().permissionGranted)
-        assertEquals(listOf(101 to false), results)
-
-        fake.nextPermissionDecision = true
-        assertTrue(ShizukuBridge.requestPermission(102))
-        assertTrue(grantedLatch.await(2, TimeUnit.SECONDS))
-        assertTrue(ShizukuBridge.snapshot().permissionGranted)
-        assertTrue(ShizukuBridge.stateFlow.value.isReady)
-        assertEquals(listOf(101 to false, 102 to true), results)
-
-        ShizukuBridge.removePermissionResultListener(listener)
     }
 
     @Test

@@ -217,7 +217,7 @@ internal constructor(
     }
 
     private val hubStartFailures =
-        object : ZetaHubClient.ChildObserver {
+        object : HubTransport.LifecycleObserver {
             override fun onStartFailed(exit: HubExit, failures: Int) {
                 val reason = exit.reason.ifEmpty { hubExitCause(exit) }
                 android.os.Handler(android.os.Looper.getMainLooper()).post {

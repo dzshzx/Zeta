@@ -143,8 +143,6 @@ internal class AgentTreeBoardUiState(
 fun AgentTreeBoardPage(
     board: AgentTreePage,
     onBack: () -> Unit,
-    initialTab: AgentTreeTab = AgentTreeTab.Overview,
-    initialFollowingLatest: Boolean = true,
     watchError: String? = null,
     onRetry: (() -> Unit)? = null,
     prompts: List<UserPrompt> = emptyList(),
@@ -169,10 +167,10 @@ fun AgentTreeBoardPage(
             AgentTreeBoardUiState.saver(initialExpandedMessages)
         }
     val ui =
-        rememberSaveable(initialTab, initialFollowingLatest, saver = saver) {
+        rememberSaveable(saver = saver) {
             AgentTreeBoardUiState(
-                initialTab = initialTab,
-                followingLatest = initialFollowingLatest,
+                initialTab = AgentTreeTab.Overview,
+                followingLatest = true,
                 initialExpandedMessages = initialExpandedMessages,
             )
         }

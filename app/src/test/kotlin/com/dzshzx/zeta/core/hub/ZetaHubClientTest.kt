@@ -630,7 +630,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Int>()
         val client = newClient(exitLog = exits)
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(failures)
                 }
@@ -655,7 +655,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient(exitLog = exits)
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }
@@ -690,7 +690,7 @@ class ZetaHubClientTest {
                 if (missing.get()) File(tempDir, "no-such-hub") else hubBinary()
             }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     seen.add(failures)
                 }
@@ -990,7 +990,7 @@ class ZetaHubClientTest {
             val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
             val client = newClient(exitLog = exits) { script }
             client.addObserver(
-                object : ZetaHubClient.ChildObserver {
+                object : HubTransport.LifecycleObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
                         failed.add(exit to failures)
                     }
@@ -1061,7 +1061,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient(exitLog = exits) { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }
@@ -1111,7 +1111,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient(exitLog = exits) { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }
@@ -1194,7 +1194,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }
@@ -1240,7 +1240,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Triple<HubExit, Int, String>>()
         val client = newClient { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(Triple(exit, failures, Thread.currentThread().name))
                 }
@@ -1318,7 +1318,7 @@ class ZetaHubClientTest {
             val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
             val client = newClient(destroyWaitMs = 500L) { script }
             client.addObserver(
-                object : ZetaHubClient.ChildObserver {
+                object : HubTransport.LifecycleObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
                         failed.add(exit to failures)
                     }
@@ -1421,7 +1421,7 @@ class ZetaHubClientTest {
             val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
             val client = newClient(destroyWaitMs = 500L) { script }
             client.addObserver(
-                object : ZetaHubClient.ChildObserver {
+                object : HubTransport.LifecycleObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
                         failed.add(exit to failures)
                     }
@@ -1512,7 +1512,7 @@ class ZetaHubClientTest {
             val failed = LinkedBlockingQueue<Triple<HubExit, Int, String>>()
             val client = newClient(destroyWaitMs = 500L) { script }
             client.addObserver(
-                object : ZetaHubClient.ChildObserver {
+                object : HubTransport.LifecycleObserver {
                     override fun onStartFailed(exit: HubExit, failures: Int) {
                         failed.add(Triple(exit, failures, Thread.currentThread().name))
                     }
@@ -1758,7 +1758,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient(exitLog = exits, exitWaitMs = ZetaHubClient.EXIT_WAIT_MS) { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }
@@ -1823,7 +1823,7 @@ class ZetaHubClientTest {
         val spawnThread = AtomicReference<Thread?>(null)
         val spawnClient = newClient(exitLog = spawnExits) { File(tempDir, "missing-hub-sync") }
         spawnClient.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     spawnThread.set(Thread.currentThread())
                     spawnNotified.set(failures == 1 && !exit.started)
@@ -1846,7 +1846,7 @@ class ZetaHubClientTest {
         val callThread = AtomicReference<Thread?>(null)
         val callClient = newClient(helloTimeoutMs = 200L, exitLog = callExits) { silent }
         callClient.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     callThread.set(Thread.currentThread())
                     callNotified.set(failures == 1 && !exit.started)
@@ -1931,7 +1931,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }
@@ -1998,7 +1998,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }
@@ -2187,7 +2187,7 @@ class ZetaHubClientTest {
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient { script }
         client.addObserver(
-            object : ZetaHubClient.ChildObserver {
+            object : HubTransport.LifecycleObserver {
                 override fun onStartFailed(exit: HubExit, failures: Int) {
                     failed.add(exit to failures)
                 }

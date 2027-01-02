@@ -75,9 +75,16 @@ class ComposerProductivityTest : ComposeUiTest() {
                     slash = slashState,
                     mention = mentionState,
                     onPickMention = { entry ->
-                        val trigger = parseMentionTrigger(draft.text.toString(), draft.selection)!!
-                        val (nextText, nextCaret) =
-                            applyFileMention(draft.text.toString(), trigger, entry.relativePath)
+                        val text = draft.text.toString()
+                        val trigger = parseMentionTrigger(text, draft.selection)!!
+                        val inserted = "@${entry.relativePath}"
+                        val suffix = if (text.getOrNull(trigger.caretIndex) == ' ') "" else " "
+                        val nextText =
+                            text.substring(0, trigger.atIndex) +
+                                inserted +
+                                suffix +
+                                text.substring(trigger.caretIndex)
+                        val nextCaret = trigger.atIndex + inserted.length
                         draft.edit {
                             replace(0, length, nextText)
                             selection = TextRange(nextCaret)

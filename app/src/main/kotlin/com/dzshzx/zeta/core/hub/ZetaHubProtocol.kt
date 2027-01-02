@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.UserPrompt
-import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.conv.toUserPrompt
 import com.dzshzx.zeta.core.hub.wire.AnswerRequestWire
@@ -25,8 +24,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /** `zeta-hub` `init` 与 `phone.set_config` 共用的手机工具配置（定义归于 `core/hub/wire`）。 */
 typealias PhoneConfigSpec = com.dzshzx.zeta.core.hub.wire.PhoneConfigSpec
@@ -51,13 +48,9 @@ data class HubInitConfig(
 /** `state.delta` 应答解析结果。 */
 data class HubDelta(
     val seq: Long,
-    val baseSeq: Long,
     val full: Boolean,
     val cursor: String? = null,
     val state: JsonObject? = null,
-    val foregroundConvId: String? = null,
-    val conversations: JsonArray? = null,
-    val removedConvIds: List<String> = emptyList(),
     val raw: JsonObject,
 ) {
     internal var wire: StateDeltaWire? = null
@@ -213,20 +206,12 @@ internal object ZetaHubProtocol {
     fun decodeDelta(obj: JsonObject): HubDelta {
         val wire = HubWireJson.decode(StateDeltaWire.serializer(), obj, "state.delta")
         val state = obj.optObject("state")
-        val source = if (wire.full && state != null) state else obj
         val seq = if (wire.seq != 0L) wire.seq else (wire.state?.seq ?: 0L)
-        val fgId =
-            if (wire.full && wire.state != null) wire.state.foregroundConvId
-            else wire.foregroundConvId.valueOrNull()
         return HubDelta(
                 seq = seq,
-                baseSeq = wire.baseSeq,
                 full = wire.full,
                 cursor = wire.cursor?.takeIf { it.isNotEmpty() },
                 state = state,
-                foregroundConvId = fgId,
-                conversations = source.optArray("conversations"),
-                removedConvIds = wire.removedConvIds.orEmpty().filter { it.isNotEmpty() },
                 raw = obj,
             )
             .also { it.wire = wire }
@@ -259,9 +244,6 @@ internal object ZetaHubProtocol {
     fun decodeBase64(text: String?): ByteArray = HubWireJson.decodeBase64(text)
 
     fun JsonObject.flag(name: String): Boolean = bool(name) == true
-
-    fun JsonObject.stringList(name: String): List<String> =
-        arr(name)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 
     /** 可选的数组字段 [name]：没有或是 null 时是 null；有但不是数组时格式坏了，抛 [HubFormatException]。 */
     fun JsonObject.optArray(name: String): JsonArray? =

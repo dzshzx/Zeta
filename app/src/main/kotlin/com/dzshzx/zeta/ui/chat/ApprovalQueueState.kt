@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,118 +20,6 @@ import kotlinx.coroutines.delay
 
 internal const val ApprovalSwitchGuardBaseMs = 250L
 internal const val ApprovalSwitchGuardMinMs = 150L
-
-/**
- * 审批队列与非破坏置顶停靠条的显式状态机快照。
- *
- * 四项硬不变量（构造期即校验）：
- * 1. 非破坏底栏：审批出现/展开/收起时绝不卸载 `ConversationInput`（零丢草稿，P0-05）；
- * 2. 严格左拒右允：所有按钮栏与快捷条恒为次要/拒绝在左、主操作/允许在右（含 ACP 动态选项排序，T-11）；
- * 3. 队列与高危态一致：队列为空时 `activeIndex == 0`、`!sheetExpanded`、`!guardActive`、`highRiskWarning == null`；
- * 4. 切换防误点：`requestId` 变化后触发 `250ms` 守卫窗口（`0x` 动效缩放下仍保留最低 `150ms` 安全窗），仅禁用允许类主操作（P2-04）。
- */
-@Immutable
-internal data class ApprovalQueueUiState(
-    val queue: List<UserPrompt>,
-    val activeIndex: Int,
-    val sheetExpanded: Boolean,
-    val guardActive: Boolean,
-    val highRiskWarning: String?,
-) {
-    init {
-        if (queue.isEmpty()) {
-            require(activeIndex == 0) { "Empty approval queue must have activeIndex == 0" }
-            require(!sheetExpanded) { "Empty approval queue cannot keep sheetExpanded == true" }
-            require(!guardActive) { "Empty approval queue cannot keep guardActive == true" }
-            require(highRiskWarning == null) {
-                "Empty approval queue cannot carry highRiskWarning"
-            }
-        } else {
-            require(activeIndex in queue.indices) {
-                "activeIndex $activeIndex out of bounds for queue size ${queue.size}"
-            }
-        }
-    }
-
-    val active: UserPrompt?
-        get() = queue.getOrNull(activeIndex)
-
-    val total: Int
-        get() = queue.size
-
-    val displayPosition: String?
-        get() = if (total > 1) "${activeIndex + 1}/$total" else null
-
-    /** 允许类主按钮是否可点：切换防误点守卫期间禁用允许，拒绝/跳过永远可立即响应。 */
-    val allowActionsEnabled: Boolean
-        get() = !guardActive
-
-    /** 是否应渲染最小化置顶审批条（位于 `Composer`/`CrewDock` 上方，永不替代输入框）。 */
-    val showsPinnedBar: Boolean
-        get() = active != null && !sheetExpanded
-
-    /** 审批期间始终保持输入栏挂载，不触发 `Talk` 销毁。 */
-    val keepsComposerMounted: Boolean
-        get() = true
-}
-
-internal data class ApprovalQueueTransition(
-    val state: ApprovalQueueUiState,
-    val shouldArmSwitchGuard: Boolean,
-)
-
-/**
- * 纯状态机推导器：根据最新审批队列、展开态、当前守卫状态与高危检测结果计算 [ApprovalQueueUiState]， 并在活跃 `requestId` 从一个非空项切换到另一个不同项时发出
- * `shouldArmSwitchGuard = true`。
- */
-internal class ApprovalQueueMachine {
-    var lastActiveRequestId: String? = null
-        private set
-
-    fun resolve(
-        queue: List<UserPrompt>,
-        sheetExpanded: Boolean,
-        guardActive: Boolean,
-        detailText: String? = null,
-        activeIndex: Int = 0,
-    ): ApprovalQueueTransition {
-        if (queue.isEmpty()) {
-            lastActiveRequestId = null
-            return ApprovalQueueTransition(
-                state =
-                    ApprovalQueueUiState(
-                        queue = emptyList(),
-                        activeIndex = 0,
-                        sheetExpanded = false,
-                        guardActive = false,
-                        highRiskWarning = null,
-                    ),
-                shouldArmSwitchGuard = false,
-            )
-        }
-        val clampedIndex = activeIndex.coerceIn(0, queue.lastIndex)
-        val active = queue[clampedIndex]
-        val previousId = lastActiveRequestId
-        val switched = shouldArmSwitchGuard(previousId, active.requestId)
-        lastActiveRequestId = active.requestId
-        val risk = detectHighRiskPrompt(active, detailText)
-        return ApprovalQueueTransition(
-            state =
-                ApprovalQueueUiState(
-                    queue = queue,
-                    activeIndex = clampedIndex,
-                    sheetExpanded = sheetExpanded,
-                    guardActive = guardActive || switched,
-                    highRiskWarning = risk,
-                ),
-            shouldArmSwitchGuard = switched,
-        )
-    }
-
-    fun reset() {
-        lastActiveRequestId = null
-    }
-}
 
 internal fun shouldArmSwitchGuard(previousRequestId: String?, nextRequestId: String?): Boolean =
     previousRequestId != null && nextRequestId != null && previousRequestId != nextRequestId

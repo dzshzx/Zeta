@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -33,17 +32,15 @@ fun FloatingBarHost(content: @Composable () -> Unit) {
 
 @Composable
 fun Modifier.topBarScrim(
-    surface: Color = MiuixTheme.colorScheme.surface,
     midAlpha: Float = EdgeScrimMidAlpha,
     edgeAlpha: Float = 1f,
-): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = true)
+): Modifier = edgeScrim(MiuixTheme.colorScheme.surface, midAlpha, edgeAlpha, fromTop = true)
 
 @Composable
 fun Modifier.bottomBarSurface(
-    surface: Color = MiuixTheme.colorScheme.surface,
     midAlpha: Float = EdgeScrimMidAlpha,
     edgeAlpha: Float = 1f,
-): Modifier = edgeScrim(surface, midAlpha, edgeAlpha, fromTop = false)
+): Modifier = edgeScrim(MiuixTheme.colorScheme.surface, midAlpha, edgeAlpha, fromTop = false)
 
 @Composable
 private fun Modifier.edgeScrim(
@@ -187,15 +184,10 @@ fun Modifier.solidActionPillSurface(): Modifier =
 @Composable
 fun ActionPillGroup(
     modifier: Modifier = Modifier,
-    outSidePadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier =
-            modifier
-                .padding(outSidePadding)
-                .solidActionPillSurface()
-                .padding(horizontal = FloatingPillEndInset),
+        modifier = modifier.solidActionPillSurface().padding(horizontal = FloatingPillEndInset),
         horizontalArrangement = Arrangement.spacedBy(FloatingPillActionGap),
         verticalAlignment = Alignment.CenterVertically,
         content = content,

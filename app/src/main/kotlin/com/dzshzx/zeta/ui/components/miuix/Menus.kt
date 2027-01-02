@@ -7,7 +7,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -940,7 +939,6 @@ fun DropdownPill(
     modifier: Modifier = Modifier,
     leadIcon: ImageVector? = null,
     enabled: Boolean = true,
-    showIndication: Boolean = true,
     cornerRadius: ZetaCorner? = null,
     elevated: Boolean = LocalInFloatingBar.current,
 ) {
@@ -960,23 +958,13 @@ fun DropdownPill(
             else -> Modifier.squircleBackground(scheme.tonalFill, cornerRadius.dp)
         }
     val click =
-        when {
-            !enabled -> Modifier.disabledButton(active = false)
-            showIndication ->
-                Modifier.clickable(
-                    role = Role.Button,
-                    onClickLabel = chevronDescription,
-                    onClick = onClick,
-                )
-            else ->
-                Modifier.clickable(
-                    remember { MutableInteractionSource() },
-                    indication = null,
-                    role = Role.Button,
-                    onClickLabel = chevronDescription,
-                    onClick = onClick,
-                )
-        }
+        if (!enabled) Modifier.disabledButton(active = false)
+        else
+            Modifier.clickable(
+                role = Role.Button,
+                onClickLabel = chevronDescription,
+                onClick = onClick,
+            )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
@@ -1024,10 +1012,9 @@ fun AnchoredTooltip(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    position: TooltipAnchorPosition = TooltipAnchorPosition.Above,
     content: @Composable () -> Unit,
 ) {
-    val base = TooltipDefaults.rememberTooltipPositionProvider(position)
+    val base = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above)
     val margin = with(LocalDensity.current) { PopupSafeMargin.roundToPx() }
     TooltipBox(
         positionProvider = remember(base, margin) { SafeMarginPosition(base, margin) },

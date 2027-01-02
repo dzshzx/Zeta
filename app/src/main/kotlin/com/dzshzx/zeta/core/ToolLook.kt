@@ -2,14 +2,6 @@ package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.hub.HubBridge
-import com.dzshzx.zeta.core.hub.wire.FileActivityDirEntryWire
-import com.dzshzx.zeta.core.hub.wire.FileActivityGrepEntryWire
-import com.dzshzx.zeta.core.hub.wire.FileActivityReadLineWire
-import com.dzshzx.zeta.core.hub.wire.FileActivityStatFieldWire
-import com.dzshzx.zeta.core.hub.wire.FileActivityViewWire
-import com.dzshzx.zeta.core.hub.wire.FileActivityWire
-import com.dzshzx.zeta.core.hub.wire.HubWireJson
-import com.dzshzx.zeta.core.hub.wire.ToolLookWire
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.coreSaid
 import java.util.concurrent.ConcurrentHashMap
@@ -41,26 +33,14 @@ data class FileActivity(
     val fileCount: Int = 0,
     val entryCount: Int = 0,
     val truncated: Boolean = false,
-) {
-    companion object {
-        fun of(o: JsonObject): FileActivity? =
-            HubWireJson.decode(FileActivityWire.serializer(), o, "file_activity")
-                .toFileActivityOrNull()
-    }
-}
+)
 
 /** `read` 输出解析出的一行源码及行号（`num <= 0` 表示无行号）。 */
 @Immutable
 data class FileActivityReadLine(
     val num: Int = 0,
     val text: String = "",
-) {
-    companion object {
-        fun of(o: JsonObject): FileActivityReadLine =
-            HubWireJson.decode(FileActivityReadLineWire.serializer(), o, "file_activity_read_line")
-                .let { FileActivityReadLine(num = it.num, text = it.text) }
-    }
-}
+)
 
 /** `grep` 输出解析出的一条命中（`line <= 0` 表示仅文件路径）。 */
 @Immutable
@@ -69,17 +49,7 @@ data class FileActivityGrepEntry(
     val line: Int = 0,
     val col: Int = 0,
     val text: String = "",
-) {
-    companion object {
-        fun of(o: JsonObject): FileActivityGrepEntry =
-            HubWireJson.decode(
-                    FileActivityGrepEntryWire.serializer(),
-                    o,
-                    "file_activity_grep_entry",
-                )
-                .let { FileActivityGrepEntry(it.path, it.line, it.col, it.text) }
-    }
-}
+)
 
 /** `list_directory` 输出解析出的单个目录或文件项。 */
 @Immutable
@@ -88,45 +58,14 @@ data class FileActivityDirEntry(
     val isDir: Boolean = false,
     val meta: String = "",
     val raw: String = "",
-) {
-    companion object {
-        fun of(o: JsonObject): FileActivityDirEntry =
-            HubWireJson.decode(
-                    FileActivityDirEntryWire.serializer(),
-                    o,
-                    "file_activity_dir_entry",
-                )
-                .let { FileActivityDirEntry(it.name, it.isDir, it.meta, it.raw) }
-    }
-}
+)
 
 /** `stat` 输出解析出的一行键值对（或纯文本行）。 */
 @Immutable
 data class FileActivityStatField(
     val key: String = "",
     val value: String = "",
-) {
-    companion object {
-        fun of(o: JsonObject): FileActivityStatField =
-            HubWireJson.decode(
-                    FileActivityStatFieldWire.serializer(),
-                    o,
-                    "file_activity_stat_field",
-                )
-                .let { FileActivityStatField(it.key, it.value) }
-    }
-}
-
-/** 从 JSON 对象数组 [key] 单次遍历解码对象项，缺失或为空时返回 [emptyList]。 */
-inline fun <T> JsonObject.mapObjects(key: String, transform: (JsonObject) -> T): List<T> {
-    val arr = arr(key) ?: return emptyList()
-    if (arr.isEmpty()) return emptyList()
-    val out = ArrayList<T>(arr.size)
-    for (item in arr) {
-        if (item is JsonObject) out.add(transform(item))
-    }
-    return out
-}
+)
 
 /**
  * 5 类只读文件工具输出经核心统一解析后的结构化视图，对应 `helper/transcript/fileactivity.go`。 [omitted] == 0
@@ -154,12 +93,6 @@ data class FileActivityView(
             32L + (d.name.length + d.meta.length + d.raw.length).toLong() * 2L
         for (f in statFields) n += 24L + (f.key.length + f.value.length).toLong() * 2L
         return n
-    }
-
-    companion object {
-        fun of(o: JsonObject): FileActivityView? =
-            HubWireJson.decode(FileActivityViewWire.serializer(), o, "file_activity_view")
-                .toFileActivityViewOrNull()
     }
 }
 
@@ -212,12 +145,6 @@ data class ToolLook(
 
     /** 手机工具的参数：[phoneArgs]，没有时是这一步的整份参数 [input]。 */
     fun phoneInput(input: JsonObject?): JsonObject = phoneArgs ?: input ?: JsonObject(emptyMap())
-
-    companion object {
-        /** 从工具步骤或工具确认的 JSON 里读出来，没写的字段当零值。 */
-        fun of(o: JsonObject): ToolLook =
-            HubWireJson.decode(ToolLookWire.serializer(), o, "tool_look").toToolLook()
-    }
 }
 
 /** `tool.detail` 返回的展开详情（文本、按需延迟取回的完整 Diff、文件工具结构化视图与全量截断信息）。 */

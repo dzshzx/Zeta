@@ -35,8 +35,7 @@ internal interface CaptureFrameScheduler {
  *   [OverlayWindow]；
  * - 无已挂载浮层时 0ms 直通（0 次主线程切换、0 次 VSYNC 等待）；
  * - 有已挂载浮层时在主线程置 `params.alpha = 0f` 并 `updateViewLayout`，严格等待连续 2 个 VSYNC（双层嵌套
- *   `Choreographer.postFrameCallback`）后执行截屏，在 `finally` 中必将 `alpha` 立即还原为原值（默认 `1f`）；
- * - 支持磁贴在 `collapsePanels()` 前显式调用 [hideOverlaysForPendingCapture]，与通知栏收起等待完全重叠。
+ *   `Choreographer.postFrameCallback`）后执行截屏，在 `finally` 中必将 `alpha` 立即还原为原值（默认 `1f`）。
  */
 internal class OverlayCaptureCoordinator(
     private val scheduler: CaptureFrameScheduler,
@@ -173,26 +172,6 @@ internal class OverlayCaptureCoordinator(
                 }
             }
         }
-    }
-
-    /**
-     * 立即在主线程将目标屏当前已挂载浮层置 `alpha = 0f` 并提交 `updateViewLayout`，返回幂等的还原句柄。 若当前无已挂载浮层，则 0ms
-     * 返回（不派发主线程任务），但仍持引用计数保护执行窗口期新挂载浮层首帧隐身。
-     */
-    fun hideOverlaysForPendingCapture(displayId: Int? = null): AutoCloseable {
-        val acquired = acquireHide(displayId)
-        if (acquired.toHide.isEmpty()) {
-            return acquired.handle
-        }
-        try {
-            hideTargetsOnMain(acquired.toHide)
-        } catch (t: Throwable) {
-            val wasInterrupted = t is InterruptedException
-            acquired.handle.close()
-            if (wasInterrupted) Thread.currentThread().interrupt()
-            throw t
-        }
-        return acquired.handle
     }
 
     /**

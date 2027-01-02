@@ -461,10 +461,6 @@ class Conversation(
 
     private var workflowPageErrorState by mutableStateOf<Pair<String, String>?>(null)
 
-    /** 工作流页订阅或拉取失败时的报错文字；成功拿到快照或清空时复位。 */
-    val workflowPageError: String?
-        get() = workflowPageErrorState?.second
-
     /** 指定 [runId] 的工作流页报错文字；只匹配同一工作流，避免切换工作流时串显旧错。 */
     fun workflowPageErrorFor(runId: String): String? =
         workflowPageErrorState?.takeIf { it.first == runId || it.first.isEmpty() }?.second

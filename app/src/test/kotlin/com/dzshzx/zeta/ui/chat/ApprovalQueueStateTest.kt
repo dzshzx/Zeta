@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.PermissionOption
 import com.dzshzx.zeta.core.PermissionRequest
-import com.dzshzx.zeta.core.ToolLook
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -14,81 +13,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ApprovalQueueStateTest {
-    private fun bashRequest(id: String, command: String, title: String = command) =
-        PermissionRequest(
-            requestId = id,
-            toolName = "Bash",
-            input = buildJsonObject { put("command", command) },
-            look = ToolLook("terminal", title),
-        )
-
-    @Test
-    fun emptyQueueEnforcesZeroIndexAndInactiveFlags() {
-        val machine = ApprovalQueueMachine()
-        val transition =
-            machine.resolve(
-                queue = emptyList(),
-                sheetExpanded = true,
-                guardActive = true,
-            )
-        assertFalse(transition.shouldArmSwitchGuard)
-        assertEquals(0, transition.state.activeIndex)
-        assertFalse(transition.state.sheetExpanded)
-        assertFalse(transition.state.guardActive)
-        assertNull(transition.state.highRiskWarning)
-        assertNull(transition.state.displayPosition)
-        assertTrue(transition.state.keepsComposerMounted)
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun invariantRejectsExpandedEmptyQueue() {
-        ApprovalQueueUiState(
-            queue = emptyList(),
-            activeIndex = 0,
-            sheetExpanded = true,
-            guardActive = false,
-            highRiskWarning = null,
-        )
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun invariantRejectsOutOfBoundsActiveIndex() {
-        ApprovalQueueUiState(
-            queue = listOf(bashRequest("r1", "ls")),
-            activeIndex = 2,
-            sheetExpanded = false,
-            guardActive = false,
-            highRiskWarning = null,
-        )
-    }
-
-    @Test
-    fun queueTracksPositionRiskAndArmsGuardOnlyOnRequestSwitch() {
-        val machine = ApprovalQueueMachine()
-        val r1 = bashRequest("r1", "ls -la")
-        val r2 = bashRequest("r2", "rm -rf build/")
-
-        val first =
-            machine.resolve(queue = listOf(r1, r2), sheetExpanded = true, guardActive = false)
-        assertFalse("首个待审批不应误触切项守卫", first.shouldArmSwitchGuard)
-        assertEquals("1/2", first.state.displayPosition)
-        assertTrue(first.state.allowActionsEnabled)
-        assertNull(first.state.highRiskWarning)
-
-        val sameAgain =
-            machine.resolve(queue = listOf(r1, r2), sheetExpanded = false, guardActive = false)
-        assertFalse("同一请求收起/重绘不应重新武装守卫", sameAgain.shouldArmSwitchGuard)
-        assertTrue(sameAgain.state.showsPinnedBar)
-        assertTrue(sameAgain.state.keepsComposerMounted)
-
-        val switched =
-            machine.resolve(queue = listOf(r2), sheetExpanded = true, guardActive = false)
-        assertTrue("切换到下一个待审批请求必须武装防误点守卫", switched.shouldArmSwitchGuard)
-        assertFalse("守卫激活期应禁用允许主按钮", switched.state.allowActionsEnabled)
-        assertEquals("rm -rf", switched.state.highRiskWarning)
-        assertNull("仅剩 1 条时不显示 1/N 角标", switched.state.displayPosition)
-    }
-
     @Test
     fun switchGuardDelayEnforcesFloorEvenAtZeroAnimationScale() {
         assertEquals(250L, approvalSwitchGuardDelayMs(1f))

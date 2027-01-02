@@ -4,7 +4,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -48,57 +47,6 @@ object ZetaScrollbarDefaults {
     /** 按全应用统一 Token 计算轨道底色。 */
     fun trackColor(onBackground: Color, isDark: Boolean): Color =
         onBackground.copy(alpha = if (isDark) TrackAlphaDark else TrackAlphaLight)
-}
-
-@Immutable
-internal data class HorizontalThumbMetrics(
-    val visible: Boolean,
-    val trackLeft: Float,
-    val trackWidth: Float,
-    val thumbLeft: Float,
-    val thumbWidth: Float,
-)
-
-/** 计算轻量横向滚动条几何参数： 仅在 [maxScrollValue] 落于 `1 until Int.MAX_VALUE`（实际发生横向溢出）且视口宽度大于左右内边距之和时可见。 */
-internal fun computeHorizontalThumbMetrics(
-    scrollValue: Int,
-    maxScrollValue: Int,
-    viewportWidthPx: Float,
-    horizontalInsetPx: Float,
-    minThumbWidthPx: Float,
-): HorizontalThumbMetrics {
-    if (maxScrollValue !in 1 until Int.MAX_VALUE || viewportWidthPx <= 0f) {
-        return HorizontalThumbMetrics(
-            visible = false,
-            trackLeft = 0f,
-            trackWidth = 0f,
-            thumbLeft = 0f,
-            thumbWidth = 0f,
-        )
-    }
-    val trackLeft = horizontalInsetPx.coerceAtLeast(0f)
-    val trackWidth = (viewportWidthPx - trackLeft * 2f).coerceAtLeast(0f)
-    if (trackWidth <= 0f) {
-        return HorizontalThumbMetrics(
-            visible = false,
-            trackLeft = 0f,
-            trackWidth = 0f,
-            thumbLeft = 0f,
-            thumbWidth = 0f,
-        )
-    }
-    val totalContentWidth = viewportWidthPx + maxScrollValue.toFloat()
-    val rawThumb = trackWidth * (viewportWidthPx / totalContentWidth)
-    val thumbWidth = rawThumb.coerceIn(minOf(minThumbWidthPx, trackWidth), trackWidth)
-    val fraction = (scrollValue.toFloat() / maxScrollValue.toFloat()).coerceIn(0f, 1f)
-    val thumbLeft = trackLeft + (trackWidth - thumbWidth) * fraction
-    return HorizontalThumbMetrics(
-        visible = true,
-        trackLeft = trackLeft,
-        trackWidth = trackWidth,
-        thumbLeft = thumbLeft,
-        thumbWidth = thumbWidth,
-    )
 }
 
 /**

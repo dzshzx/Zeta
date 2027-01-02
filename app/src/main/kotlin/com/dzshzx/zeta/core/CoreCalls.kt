@@ -276,19 +276,23 @@ fun HubBridge.testFastGui(
 internal fun parseCoreSettingsReply(reply: JsonObject): HubDeviceCoreSettings =
     HubWireJson.decode(CoreSettingsWire.serializer(), reply, "system.settings").toDomain()
 
-/** 主机 [backend] 上命令行工具 [harness] 的版本（`system.<工具名>`），没装时为 null。阻塞，别在主线程上调用。 */
+/** 主机 [backend] 上命令行工具 [harness] 的版本（`system.cli`），没装时为 null。阻塞，别在主线程上调用。 */
 fun HubBridge.cliVersion(backend: String, harness: String): String? =
-    (callCore(backend, "system.$harness", JsonObject(emptyMap())) as? JsonObject)
+    (callCore(backend, "system.cli", buildJsonObject { put("harness", harness) }) as? JsonObject)
         ?.str("version")
         ?.ifEmpty { null }
 
-/** 在主机 [backend] 上更新命令行工具 [harness]（`system.<工具名>_update`）。阻塞几分钟，别在主线程上调用。 */
+/** 在主机 [backend] 上更新命令行工具 [harness]（`system.cli_update`）。阻塞几分钟，别在主线程上调用。 */
 fun HubBridge.updateCli(backend: String, harness: String): CliUpdate =
-    parseCliUpdate(callCore(backend, "system.${harness}_update", JsonObject(emptyMap())))
+    parseCliUpdate(
+        callCore(backend, "system.cli_update", buildJsonObject { put("harness", harness) }),
+    )
 
-/** 在主机 [backend] 上通过官方安装脚本安装命令行工具 [harness]（`system.<工具名>_install`）。阻塞几分钟，别在主线程上调用。 */
+/** 在主机 [backend] 上通过官方安装脚本安装命令行工具 [harness]（`system.cli_install`）。阻塞几分钟，别在主线程上调用。 */
 fun HubBridge.installCli(backend: String, harness: String): CliUpdate =
-    parseCliUpdate(callCore(backend, "system.${harness}_install", JsonObject(emptyMap())))
+    parseCliUpdate(
+        callCore(backend, "system.cli_install", buildJsonObject { put("harness", harness) }),
+    )
 
 /** 主机 [backend] 的整机 CPU 忙碌百分比与核数；读不到返回 null。阻塞，别在主线程上调用。 */
 fun HubBridge.hostCpu(backend: String): HostCpu? {

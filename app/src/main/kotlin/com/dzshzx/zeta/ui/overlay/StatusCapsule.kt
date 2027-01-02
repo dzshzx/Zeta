@@ -911,7 +911,6 @@ private fun rememberCollapsedWidth(
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val baseStepStyle = MiuixTheme.textStyles.footnote1
-    val baseThoughtStyle = MiuixTheme.textStyles.main
     val stepStyle =
         remember(baseStepStyle) { baseStepStyle.copy(fontWeight = ZetaFontWeight.Label) }
     val thoughtStyle = ZetaType.Micro

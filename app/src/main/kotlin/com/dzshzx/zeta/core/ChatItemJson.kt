@@ -9,29 +9,10 @@ import com.dzshzx.zeta.core.hub.wire.DiffLineWire
 import com.dzshzx.zeta.core.hub.wire.FileActivityViewWire
 import com.dzshzx.zeta.core.hub.wire.FileActivityWire
 import com.dzshzx.zeta.core.hub.wire.FileDiffWire
-import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ToolLocationWire
-import com.dzshzx.zeta.core.hub.wire.ToolLocationsEnvelopeWire
 import com.dzshzx.zeta.core.hub.wire.ToolLookWire
 import com.dzshzx.zeta.core.hub.wire.ToolTerminalBlockWire
 import com.dzshzx.zeta.core.hub.wire.WorkStepWire
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.JsonObject
-
-/**
- * 解码 Go 核心推来的 `conv.items` 聊天条目（`helper/transcript/items.go`），缺失字段按零值处理。
- * 认不出的种类读成一条提示（[NoticeItem]），不丢掉：`conv.items` 的增量按下标替换，少一项后面就全对不上了。
- */
-fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem =
-    HubWireJson.decode(ChatItemWire.serializer(), o, "chat_item").toChatItem(conv)
-
-/** 直接从 JSON 数组文本一次解码为聊天条目列表，避免构造中间 `JsonObject` 树。 */
-internal fun chatItemsFromJson(jsonText: String, conv: String = ""): List<ChatItem> =
-    HubWireJson.decodeString(CHAT_ITEM_LIST_SERIALIZER, jsonText, "chat_items").map {
-        it.toChatItem(conv)
-    }
-
-private val CHAT_ITEM_LIST_SERIALIZER = ListSerializer(ChatItemWire.serializer())
 
 internal fun ChatItemWire.toChatItem(conv: String = ""): ChatItem =
     when (kind) {
@@ -83,10 +64,6 @@ internal fun ChatItemWire.toChatItem(conv: String = ""): ChatItem =
         else -> NoticeItem(id = id, text = text, error = error)
     }
 
-/** 一步；认不出的种类是 null（工作组里少一步不影响别的）。 */
-internal fun workStepOf(o: JsonObject, conv: String): WorkStep? =
-    HubWireJson.decode(WorkStepWire.serializer(), o, "work_step").toWorkStep(conv)
-
 internal fun WorkStepWire.toWorkStep(conv: String = ""): WorkStep? =
     when (kind) {
         "thinking" ->
@@ -123,11 +100,6 @@ internal fun WorkStepWire.toWorkStep(conv: String = ""): WorkStep? =
             )
         else -> null
     }
-
-internal fun toolLocationsOf(o: JsonObject): List<ToolLocation> =
-    HubWireJson.decode(ToolLocationsEnvelopeWire.serializer(), o, "tool_locations")
-        .locations
-        .toToolLocations()
 
 internal fun List<ToolLocationWire>?.toToolLocations(): List<ToolLocation> =
     orEmpty().mapNotNull { loc ->
@@ -311,9 +283,6 @@ private fun List<ConversationLinkWire>?.toConversationLinks(): List<Conversation
         val id = link.id.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
         ConversationLink(id = id, label = link.label, exists = link.exists)
     }
-
-internal fun fileDiffOf(o: JsonObject): FileDiff =
-    HubWireJson.decode(FileDiffWire.serializer(), o, "file_diff").toFileDiff()
 
 internal fun FileDiffWire.toFileDiff(): FileDiff {
     val mappedHunks = hunks.orEmpty().map { hunk -> DiffHunk(hunk.lines.orEmpty().map(::diffLine)) }

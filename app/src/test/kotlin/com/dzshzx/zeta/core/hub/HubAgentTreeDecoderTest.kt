@@ -4,12 +4,14 @@ import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.conv.AgentTreeWorktree
-import com.dzshzx.zeta.core.conv.convSubagentOf
+import com.dzshzx.zeta.core.conv.toConvSubagent
 import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.conv.worktreeBaseName
 import com.dzshzx.zeta.core.delegatedWorktreeTarget
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeRootWire
 import com.dzshzx.zeta.core.hub.wire.ChatAgentTreeWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.SubagentPageWire
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.ui.tasks.formatAgentTreeWorktreeLabel
 import kotlinx.serialization.json.Json
@@ -201,10 +203,10 @@ class HubAgentTreeDecoderTest {
     @Test
     fun decodesSubagentWorktreeFieldsAndDefaults() {
         val fullSub =
-            convSubagentOf(
-                "del-wt",
-                ZetaHubProtocol.parseObject(
-                    """{
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject(
+                        """{
                         "state": "completed",
                         "access_mode": "write",
                         "worktree": {
@@ -218,9 +220,10 @@ class HubAgentTreeDecoderTest {
                         },
                         "worktreeLabel": "task/del-wt · worktree 已清理"
                     }""",
-                ),
-                emptyList(),
-            )
+                    ),
+                    "subagent",
+                )
+                .toConvSubagent("del-wt", emptyList())
         assertEquals("write", fullSub.accessMode)
         assertEquals("task/del-wt · worktree 已清理", fullSub.worktreeLabel)
         assertNotNull(fullSub.worktree)
@@ -228,11 +231,12 @@ class HubAgentTreeDecoderTest {
         assertFalse(fullSub.worktree!!.isDirtyPreserved)
 
         val emptySub =
-            convSubagentOf(
-                "plain",
-                ZetaHubProtocol.parseObject("""{"state":"running"}"""),
-                emptyList(),
-            )
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject("""{"state":"running"}"""),
+                    "subagent",
+                )
+                .toConvSubagent("plain", emptyList())
         assertEquals("", emptySub.accessMode)
         assertNull(emptySub.worktree)
         assertEquals("", emptySub.worktreeLabel)

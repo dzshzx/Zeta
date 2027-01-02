@@ -329,9 +329,6 @@ data class ConvImage(
     val original: String = "",
 )
 
-internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
-    HubWireJson.decode(ArtifactInfoWire.serializer(), o, "artifact_info").toArtifactInfo()
-
 internal fun ArtifactInfoWire.toArtifactInfo(): ArtifactInfo =
     ArtifactInfo(
         name = name,
@@ -378,10 +375,6 @@ internal fun ConvMessageWire.toConvMessage(): ConvMessage =
         canCancel = canCancel != false,
     )
 
-/** 后台任务（helper/tasks/task.go 的 Task）。running、readable 两项 [BackgroundTask] 自己算，不读。 */
-internal fun backgroundTaskOf(o: JsonObject): BackgroundTask =
-    HubWireJson.decode(BackgroundTaskWire.serializer(), o, "task").toBackgroundTask()
-
 internal fun BackgroundTaskWire.toBackgroundTask(): BackgroundTask =
     BackgroundTask(
         id = id,
@@ -400,9 +393,6 @@ internal fun BackgroundTaskWire.toBackgroundTask(): BackgroundTask =
         summary = summary.ifEmpty { null },
         error = error.ifEmpty { null },
     )
-
-internal fun taskOutputOf(o: JsonObject): TaskOutput =
-    HubWireJson.decode(TaskOutputReplyWire.serializer(), o, "task_output").toTaskOutput()
 
 internal fun TaskOutputReplyWire.toTaskOutput(): TaskOutput =
     TaskOutput(
@@ -648,10 +638,6 @@ data class ConvSubagent(
     val worktreeLabel: String = "",
 )
 
-/** 解码执行树或子代理载荷里的 Git worktree 状态对象。 */
-internal fun agentTreeWorktreeOf(o: JsonObject): AgentTreeWorktree =
-    HubWireJson.decode(AgentTreeWorktreeWire.serializer(), o, "worktree").toAgentTreeWorktree()
-
 internal fun AgentTreeWorktreeWire.toAgentTreeWorktree(): AgentTreeWorktree =
     AgentTreeWorktree(
         path = path,
@@ -662,14 +648,6 @@ internal fun AgentTreeWorktreeWire.toAgentTreeWorktree(): AgentTreeWorktree =
         aheadCommits = aheadCommits,
         status = status,
     )
-
-/**
- * conv.subagent 里条目以外的字段；条目由调用方按整份或替换合并后给 [items]。state 为 null 或空串时表示核心首次推送尚未到达，映射为
- * [SubagentState.Loading]；非空但认不出时当 [SubagentState.Unfinished]。
- */
-internal fun convSubagentOf(toolUseId: String, o: JsonObject, items: List<ChatItem>): ConvSubagent =
-    HubWireJson.decode(SubagentPageWire.serializer(), o, "subagent")
-        .toConvSubagent(toolUseId, items)
 
 internal fun SubagentPageWire.toConvSubagent(
     toolUseId: String,

@@ -21,6 +21,8 @@ import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.harness.HarnessDefaults
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import java.io.File
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -87,7 +89,10 @@ class HubStateFixturesTest {
         assertEquals(
             "side.drafts_forgotten",
             listOf("s-old"),
-            HubComposerDecoder.decodeForgottenDrafts(raw),
+            HubWireJson.decode(StateWire.serializer(), raw, "state")
+                .side
+                ?.draftsForgotten
+                .orEmpty(),
         )
         assertNull(patch.failedMessage)
     }
@@ -280,7 +285,7 @@ class HubStateFixturesTest {
     fun emptyDeltaChangesNothing() {
         val delta = delta("state_delta_empty.json")
         assertEquals(3L, delta.seq)
-        assertEquals(3L, delta.baseSeq)
+        assertEquals(3L, delta.wire?.baseSeq)
         assertFalse(delta.full)
         val sessions = HubSessionDecoder.decodeDelta(delta)
         assertNull(sessions.sessions)
@@ -297,9 +302,9 @@ class HubStateFixturesTest {
     fun deltaPatchReplacesSessionsAndUpdatesConversations() {
         val delta = delta("state_delta_patch.json")
         assertEquals(8L, delta.seq)
-        assertEquals(7L, delta.baseSeq)
+        assertEquals(7L, delta.wire?.baseSeq)
         assertEquals("eyJzIjo4fQ", delta.cursor)
-        assertEquals(listOf("c-9"), delta.removedConvIds)
+        assertEquals(listOf("c-9"), delta.wire?.removedConvIds)
         val patch = HubSessionDecoder.decodeDelta(delta)
         assertFalse(patch.full)
         val session = patch.sessions!!.single()
@@ -324,7 +329,7 @@ class HubStateFixturesTest {
         val delta = delta("state_delta_full.json")
         assertTrue(delta.full)
         assertEquals(5L, delta.seq)
-        assertNotNull(delta.state)
+        assertNotNull(delta.wire?.state)
         val sessions = HubSessionDecoder.decodeDelta(delta)
         assertTrue(sessions.full)
         assertEquals(emptyList<Any>(), sessions.sessions)

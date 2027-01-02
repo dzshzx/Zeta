@@ -152,7 +152,6 @@ fun FloatingBarVisibility(
     visible: Boolean,
     modifier: Modifier = Modifier,
     placement: FloatingBarPlacement = FloatingBarPlacement.AboveBottom,
-    animateEnter: Boolean = true,
     shadowBleed: PaddingValues = FloatingShadowBleedPadding,
     label: String = "floating-bar",
     content: @Composable () -> Unit,
@@ -161,7 +160,7 @@ fun FloatingBarVisibility(
     var unmountTick by remember { mutableIntStateOf(0) }
     unmountTick // 订阅卸载完成后的单次重组以回收过渡槽位
     if (visible && !mount.mounted) {
-        mount.initialVisible = !animateEnter
+        mount.initialVisible = false
         mount.mounted = true
     }
     if (!mount.mounted) return

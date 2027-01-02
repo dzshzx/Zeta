@@ -2352,7 +2352,6 @@ internal constructor(
     companion object {
         private const val BG_CALL_TIMEOUT_MS = 60_000L
         private const val LONG_CALL_TIMEOUT_MS = 60_000L
-        private const val MCP_CALL_TIMEOUT_MS = 150_000L
         private const val REST_EARLIER_TIMEOUT_MS = 10 * 60_000L
         private const val MAX_RECENTLY_CLOSED_CONVS = 32
     }

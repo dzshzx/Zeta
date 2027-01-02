@@ -171,7 +171,6 @@ fun ActionPill(
     enabled: Boolean = true,
     loading: Boolean = false,
     primary: Boolean = false,
-    primaryColor: Color = MiuixTheme.colorScheme.primary,
 ) {
     val colors = MiuixTheme.colorScheme
     val active = enabled && !loading
@@ -182,7 +181,7 @@ fun ActionPill(
             !enabled -> colors.disabledOnTonalFill
             else -> null
         }
-    val background = if (primary && active) primaryColor else colors.tonalFill
+    val background = if (primary && active) colors.primary else colors.tonalFill
     val interactionSource = remember { MutableInteractionSource() }
     PillFrame(
         modifier = modifier,

@@ -887,13 +887,12 @@ fun NoticeRow(
     item: NoticeItem,
     modifier: Modifier = Modifier,
     inset: Dp = LocalChatItemInsets.current.text,
-    cardInset: Dp = LocalChatItemInsets.current.card,
     onOpenCompaction: ((NoticeItem) -> Unit)? = null,
     wrapSelection: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
     if (item.error || item.isHookContext) {
-        val horizontal = if (item.error) cardInset else inset
+        val horizontal = if (item.error) LocalChatItemInsets.current.card else inset
         val rowModifier =
             modifier.fillMaxWidth().padding(horizontal = horizontal, vertical = ZetaSpacing.XsPlus)
         val content: @Composable () -> Unit = {
@@ -2113,7 +2112,6 @@ private fun ThinkingTailPreview(
             step = step,
             text = { (liveThinking?.invoke(it) ?: it).text },
             backdrop = backdrop,
-            maxLines = CollapsedLiveThinkingLines,
         )
     }
 }
@@ -2124,7 +2122,6 @@ private fun ThinkingTail(
     step: ThinkingStep,
     text: (ThinkingStep) -> String,
     backdrop: Color,
-    maxLines: Int = CollapsedLiveThinkingLines,
 ) {
     val state = remember(step.id) { StreamingMarkdownState() }
     val window = remember(step.id) { ThinkingTailWindow() }
@@ -2134,7 +2131,7 @@ private fun ThinkingTail(
         onDispose { state.detachContent() }
     }
     val lineHeight = rememberMarkdownStyle(MarkdownTone.Thinking).body.lineHeight
-    val maxHeight = with(LocalDensity.current) { lineHeight.toDp() } * maxLines
+    val maxHeight = with(LocalDensity.current) { lineHeight.toDp() } * CollapsedLiveThinkingLines
     Box(
         Modifier.fillMaxWidth().heightIn(max = maxHeight).clipToBounds().drawWithContent {
             drawContent()

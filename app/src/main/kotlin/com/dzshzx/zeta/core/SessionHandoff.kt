@@ -5,13 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.hub.wire.HandoffCardWire
-import com.dzshzx.zeta.core.hub.wire.HandoffResultWire
-import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.OccupantWire
 import com.dzshzx.zeta.core.hub.wire.OptionalField
-import com.dzshzx.zeta.i18n.Strings
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 
 /**
  * Zeta 之外占着会话的 CLI 进程（终端里的，或另一个包托管的）现在的样子：核心 conv.state 的 occupant（blocked 时核心自己每 3 秒查一次，变了才推）。
@@ -39,13 +34,6 @@ data class Occupant(
     companion object {
         const val IDLE = "idle"
         const val UNKNOWN = "unknown"
-
-        /**
-         * conv.state 里的 occupant（`{status, waiting_for, hands_over, app, harness, device,
-         * local}`，后四项可省）：`status` 为 null 是没人占着；没有 `status` 的当作还占着、看不出忙闲。
-         */
-        fun of(o: JsonObject): Occupant? =
-            HubWireJson.decode(OccupantWire.serializer(), o, "occupant").toOccupant()
     }
 }
 
@@ -74,12 +62,7 @@ data class HandoffCard(
     val button: String,
     val enabled: Boolean,
     val place: String = "",
-) {
-    companion object {
-        fun of(o: JsonObject): HandoffCard =
-            HubWireJson.decode(HandoffCardWire.serializer(), o, "handoff").toHandoffCard()
-    }
-}
+)
 
 internal fun HandoffCardWire.toHandoffCard(): HandoffCard =
     HandoffCard(
@@ -89,38 +72,6 @@ internal fun HandoffCardWire.toHandoffCard(): HandoffCard =
         enabled = enabled,
         place = place,
     )
-
-/** 一次接过来（核心的 conv.handoff）的结果。 */
-sealed interface HandoffResult {
-    /** 那边退出了（或本来就没人占着），核心解开了 blocked。 */
-    data object Handed : HandoffResult
-
-    /** 那边这时正忙，没动它。 */
-    data object Busy : HandoffResult
-
-    /** 发了退出信号，那边过了一会儿还没退。 */
-    data object Stuck : HandoffResult
-
-    /** 没做成（连不上等），[reason] 给人看。 */
-    data class Failed(val reason: String) : HandoffResult
-
-    companion object {
-        /** conv.handoff 的 result（`{handed, status}`）。 */
-        fun of(result: JsonElement?): HandoffResult {
-            val o = result as? JsonObject ?: return Failed(Strings.coreHandoffBadReply())
-            val wire =
-                runCatching { HubWireJson.decode(HandoffResultWire.serializer(), o, "handoff") }
-                    .getOrNull() ?: return Failed(Strings.coreHandoffBadReply())
-            return when {
-                wire.handed -> Handed
-                wire.status == STUCK -> Stuck
-                else -> Busy
-            }
-        }
-
-        private const val STUCK = "stuck"
-    }
-}
 
 /**
  * 对话的会话正被 Zeta 之外的进程占着时，用户点「接管」把会话接过来（经 Go `zeta-hub` `handover`）。 接过来或那边自己退出后核心解开 blocked

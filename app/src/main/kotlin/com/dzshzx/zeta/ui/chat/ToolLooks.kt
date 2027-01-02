@@ -121,7 +121,6 @@ fun rememberToolDiff(
     stepId: String,
     diff: FileDiff,
     running: Boolean = false,
-    load: Boolean = true,
     detailVer: String = "",
 ): ResolvedToolDiff {
     if (!diff.deferred || stepId.isEmpty()) {
@@ -136,14 +135,14 @@ fun rememberToolDiff(
             hasDetail = true,
             detailVer = detailVer,
             running = running,
-            load = load,
+            load = true,
             requireDiff = true,
         )
     val loaded = data?.diff?.takeIf { !it.deferred }
     if (loaded != null) {
         return ResolvedToolDiff(loaded, loading = false)
     }
-    val loading = load && data == null && LocalHubBridge.current != null
+    val loading = data == null && LocalHubBridge.current != null
     return ResolvedToolDiff(diff, loading = loading)
 }
 

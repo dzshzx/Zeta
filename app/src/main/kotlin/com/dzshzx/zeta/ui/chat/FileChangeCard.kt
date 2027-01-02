@@ -271,10 +271,9 @@ internal class DiffContextExpander(
 internal fun CopyPathMenu(
     path: String,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (!enabled || !LocalLongPressMenuEnabled.current || path.isBlank()) {
+    if (!LocalLongPressMenuEnabled.current || path.isBlank()) {
         if (modifier === Modifier) content()
         else Box(modifier, propagateMinConstraints = true) { content() }
         return
@@ -562,7 +561,6 @@ fun FileChangeCard(
             stepId = stepId,
             diff = diff,
             running = running,
-            load = true,
             detailVer = detailVer,
         )
     val diffLabel = kindLabel(resolved.diff)

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.convMessageOf
+import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,13 +67,18 @@ class BusySendModesTest {
     @Test
     fun queuedWaitModeAndCanCancelDecodeFromRawComposerAndJson() {
         val chatRaw =
-            HubChatDecoder.decodeChat(
-                    HubWireJson.parseObject(
-                        """{"conv_id":"c1","raw_queued":[""" +
-                            """{"uuid":"r1","text":"不可撤回","wait_mode":"after_step","can_cancel":false},""" +
-                            """{"uuid":"r2","text":"整轮后","wait_mode":"after_turn","can_cancel":true},""" +
-                            """{"uuid":"r3","text":"缺省"}]}""",
+            HubChatDecoder.fromChatWire(
+                    HubWireJson.decode(
+                        ChatWire.serializer(),
+                        HubWireJson.parseObject(
+                            """{"conv_id":"c1","raw_queued":[""" +
+                                """{"uuid":"r1","text":"不可撤回","wait_mode":"after_step","can_cancel":false},""" +
+                                """{"uuid":"r2","text":"整轮后","wait_mode":"after_turn","can_cancel":true},""" +
+                                """{"uuid":"r3","text":"缺省"}]}""",
+                        ),
+                        "chat",
                     ),
+                    isDelta = false,
                 )
                 .state
                 .queued
@@ -86,12 +92,17 @@ class BusySendModesTest {
         )
 
         val chatPreview =
-            HubChatDecoder.decodeChat(
-                    HubWireJson.parseObject(
-                        """{"conv_id":"c1","composer":{"queued":[""" +
-                            """{"uuid":"c1","preview":"已注入","wait_mode":"after_step","can_cancel":false},""" +
-                            """{"uuid":"c2","preview":"整轮","wait_mode":"after_turn","can_cancel":null}]}}""",
+            HubChatDecoder.fromChatWire(
+                    HubWireJson.decode(
+                        ChatWire.serializer(),
+                        HubWireJson.parseObject(
+                            """{"conv_id":"c1","composer":{"queued":[""" +
+                                """{"uuid":"c1","preview":"已注入","wait_mode":"after_step","can_cancel":false},""" +
+                                """{"uuid":"c2","preview":"整轮","wait_mode":"after_turn","can_cancel":null}]}}""",
+                        ),
+                        "chat",
                     ),
+                    isDelta = false,
                 )
                 .state
                 .queued

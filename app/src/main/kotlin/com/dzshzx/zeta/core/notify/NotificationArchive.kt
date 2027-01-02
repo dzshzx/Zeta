@@ -9,7 +9,6 @@ import android.os.Bundle
 import android.os.Parcelable
 import android.service.notification.StatusBarNotification
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.PhoneNotificationItemWire
 import java.io.File
 import java.security.MessageDigest
@@ -17,7 +16,6 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlinx.serialization.json.JsonObject
 
 /** 一条待入库的通知快照（已展开正文，绝不打码）。 */
 internal data class ArchiveInput(
@@ -59,9 +57,6 @@ internal data class ArchivedNotification(
             ongoing = ongoing,
             category = category.orEmpty(),
         )
-
-    fun toWireJson(): JsonObject =
-        HubWireJson.encodeObject(PhoneNotificationItemWire.serializer(), toWire())
 
     /** 估算序列化成单条 JSON 元素的 UTF-8 字节数（含 JSON 键与分隔符余量，零分配）。 */
     fun approxWireBytes(): Int =

@@ -54,21 +54,6 @@ class ComposerProductivityUnitTest {
     }
 
     @Test
-    fun applyFileMentionReplacesTriggerRangeAndAvoidsDoubleSpace() {
-        val t1 = parseMentionTrigger("fix @comp now", TextRange(9))!!
-        assertEquals(
-            "fix @ui/chat/Composer.kt now" to 25,
-            applyFileMention("fix @comp now", t1, "ui/chat/Composer.kt"),
-        )
-
-        val t2 = parseMentionTrigger("fix @comp", TextRange(9))!!
-        assertEquals(
-            "fix @ui/chat/Composer.kt " to 25,
-            applyFileMention("fix @comp", t2, "ui/chat/Composer.kt"),
-        )
-    }
-
-    @Test
     fun rankMentionEntriesStrictlyPrefersBasenamePrefixOverSegmentBoundaryOverFullPath() {
         val entries =
             listOf(

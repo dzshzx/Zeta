@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.wire.ChatItemWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.NoticeDetailReplyWire
 import com.dzshzx.zeta.core.hub.wire.ToolDetailReplyWire
@@ -205,7 +206,9 @@ class ToolDetailCacheTest {
             )
         }
         val work = WorkItem("w-fa", steps)
-        val decodedWork = chatItemOf(chatItemJson(work)) as WorkItem
+        val decodedWork =
+            HubWireJson.decode(ChatItemWire.serializer(), chatItemJson(work), "chat_item")
+                .toChatItem() as WorkItem
         assertEquals(kinds, decodedWork.steps.map { (it as ToolStep).look.fileActivity })
 
         val compaction =
@@ -225,7 +228,9 @@ class ToolDetailCacheTest {
                 code = NoticeCode.AUTO_COMPACTED,
                 compaction = compaction,
             )
-        val decodedNotice = chatItemOf(chatItemJson(okNotice)) as NoticeItem
+        val decodedNotice =
+            HubWireJson.decode(ChatItemWire.serializer(), chatItemJson(okNotice), "chat_item")
+                .toChatItem() as NoticeItem
         assertTrue(decodedNotice.isCompaction)
         assertEquals(compaction, decodedNotice.compaction)
 

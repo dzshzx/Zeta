@@ -17,8 +17,6 @@ import com.dzshzx.zeta.core.hub.wire.PromptsReplaceParamsWire
 import com.dzshzx.zeta.core.hub.wire.PromptsReplyWire
 import com.dzshzx.zeta.core.hub.wire.SavedPromptWire
 import com.dzshzx.zeta.core.hub.wire.SessionWire
-import com.dzshzx.zeta.core.hub.wire.StateWire
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 
 internal data class HubDraftsReply(
@@ -43,14 +41,6 @@ internal object HubComposerDecoder {
         }
         return out
     }
-
-    fun decodeSessionDraftPreviews(sessions: JsonArray): Map<String, String> {
-        val list = sessions.map { HubWireJson.decode(SessionWire.serializer(), it, "sessions[]") }
-        return decodeSessionDraftPreviews(list)
-    }
-
-    fun decodeForgottenDrafts(obj: JsonObject): List<String> =
-        HubWireJson.decode(StateWire.serializer(), obj, "state").side?.draftsForgotten.orEmpty()
 
     fun encodeSaveParams(
         key: String,

@@ -26,9 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
-import kotlin.coroutines.resume
 import kotlin.reflect.KMutableProperty1
-import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** 等设备清单最多等多久：中枢起来通常一两秒，卡住时不能一直攥着唤醒锁。 */
 private const val DEVICES_SYNC_TIMEOUT_MS = 20_000L
@@ -155,14 +153,6 @@ internal constructor(
         syncWaiters += waiter
         main.postDelayed(waiter, timeoutMs)
         bridge.startAsync()
-    }
-
-    /** 同 [whenDevicesSynced]，挂起到清单到了或等够了为止。在主线程的协程里调用。 */
-    suspend fun awaitDevices() {
-        if (devicesSynced) return
-        suspendCancellableCoroutine { waiting ->
-            whenDevicesSynced { if (waiting.isActive) waiting.resume(Unit) }
-        }
     }
 
     /** 中枢用户偏好（`prefs`）是否已同步过至少一次。 */

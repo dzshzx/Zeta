@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
@@ -20,25 +19,16 @@ private val DotGap = ZetaSpacing.Sm
 val StatusDotLabelIndent = DotSize + DotGap
 
 /**
- * 状态圆点：一个 [tone] 色的小圆（[hollow] 为真时画空心圆环，用于等待态）。[breathing] 时透明度来回变，提示还在进行。 点后面跟的是名字（MCP
- * 服务器、成员）而不是状态字时单独用它；跟状态字时用 [StatusDotLabel]。纯展示，不加底色。
+ * 状态圆点：一个 [tone] 色的小圆。[breathing] 时透明度来回变，提示还在进行。 点后面跟的是名字（MCP 服务器、成员）而不是状态字时单独用它；跟状态字时用
+ * [StatusDotLabel]。纯展示，不加底色。
  */
 @Composable
 fun StatusDot(
     tone: StatusTone,
     modifier: Modifier = Modifier,
     breathing: Boolean = false,
-    hollow: Boolean = false,
 ) {
-    val color = statusColor(tone)
-    val dotModifier =
-        if (hollow)
-            modifier
-                .size(DotSize)
-                .breathing(breathing)
-                .border(ZetaStroke.Focus.dp, color, CircleShape)
-        else modifier.size(DotSize).breathing(breathing).background(color, CircleShape)
-    Spacer(dotModifier)
+    Spacer(modifier.size(DotSize).breathing(breathing).background(statusColor(tone), CircleShape))
 }
 
 @Composable

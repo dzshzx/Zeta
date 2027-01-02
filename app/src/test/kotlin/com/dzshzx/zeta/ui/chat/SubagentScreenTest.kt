@@ -150,7 +150,6 @@ class SubagentScreenTest : ComposeUiTest() {
         compose.onNodeWithText(formatElapsed(65000)).assertExists()
         compose.onAllNodesWithText(prompt).assertCountEquals(1)
         compose.onNodeWithText("已核对全部文件").assertExists()
-        compose.onNodeWithText(Strings.chatSteps()).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatToolCalls()).assertDoesNotExist()
         compose.onNodeWithText(Strings.chatExpand()).performClick()
         compose.onNodeWithText(Strings.chatCollapse()).performClick()

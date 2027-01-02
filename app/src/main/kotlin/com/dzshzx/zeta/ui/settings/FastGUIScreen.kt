@@ -87,7 +87,6 @@ object FastGuiTestTags {
 }
 
 internal object FastGuiLimits {
-    const val DEFAULT_MAX_TURNS = 45
     const val MIN_MAX_TURNS = 1
     const val MAX_MAX_TURNS = 200
     const val MAX_NAME_RUNES = 80

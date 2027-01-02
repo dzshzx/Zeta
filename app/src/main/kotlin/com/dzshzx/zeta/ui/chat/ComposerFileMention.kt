@@ -89,20 +89,6 @@ internal fun parseMentionTrigger(text: String, cursor: TextRange): FileMentionTr
     return null
 }
 
-/** 用选中的 `@relativePath ` 替换触发区间并返回替换后的文本与光标位置。 */
-internal fun applyFileMention(
-    text: String,
-    trigger: FileMentionTrigger,
-    relativePath: String,
-): Pair<String, Int> {
-    val hasTrailingSpace = text.getOrNull(trigger.caretIndex) == ' '
-    val inserted = if (hasTrailingSpace) "@$relativePath" else "@$relativePath "
-    val nextText =
-        text.substring(0, trigger.atIndex) + inserted + text.substring(trigger.caretIndex)
-    val nextCaret = trigger.atIndex + 1 + relativePath.length + 1
-    return nextText to nextCaret.coerceAtMost(nextText.length)
-}
-
 /**
  * 子序列模糊打分器：
  * - 阶梯权重严格满足：**文件名（basename）前缀 > 分段边界匹配 > 全路径子序列匹配**；

@@ -21,7 +21,6 @@ fun EditorPage(
     canSave: Boolean,
     onSave: () -> Unit,
     onBack: () -> Unit,
-    saveDescription: String = Strings.commonSave(),
     saving: Boolean = false,
     interceptBack: Boolean = true,
     dialogs: @Composable () -> Unit = {},
@@ -36,7 +35,7 @@ fun EditorPage(
         actions = {
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
-                contentDescription = saveDescription,
+                contentDescription = Strings.commonSave(),
                 enabled = canSave,
                 busy = saving,
                 onClick = onSave,

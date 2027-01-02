@@ -206,43 +206,6 @@ internal object CanvasRouter {
                 }
         }
 
-    fun requireForAction(
-        state: CanvasState,
-        aliveScreen: AgentDisplay?,
-    ): CanvasRoute =
-        when (state) {
-            is CanvasState.BackgroundDisconnected ->
-                CanvasRoute.Unavailable(
-                    reason = state.reason,
-                    lostDisplayId = state.lostDisplayId,
-                    message = disconnectedMessage(),
-                )
-            is CanvasState.Background ->
-                if (
-                    aliveScreen != null &&
-                        aliveScreen.alive &&
-                        aliveScreen.displayId == state.displayId
-                ) {
-                    CanvasRoute.UseBackground(
-                        aliveScreen.displayId,
-                        aliveScreen,
-                        switchedCanvas = false,
-                    )
-                } else {
-                    CanvasRoute.Unavailable(
-                        reason = DisconnectReason.HELPER_EXITED,
-                        lostDisplayId = state.displayId,
-                        message = disconnectedMessage(),
-                    )
-                }
-            CanvasState.Unbound,
-            is CanvasState.Main ->
-                CanvasRoute.UseMain(
-                    explicit = (state as? CanvasState.Main)?.explicit == true,
-                    switchedCanvas = false,
-                )
-        }
-
     fun disconnectedMessage(): String =
         "[$ERROR_CODE_DISPLAY_UNAVAILABLE] 后台屏幕已经关掉了（用户在 Zeta 里关的，太久没用收掉了，或者同时开着的后台屏幕太多、这块被腾掉了），旧画面与控件编号已全部作废，未回落到主屏。要继续就用 open_app 重新打开应用；要看主屏用 screen 并传 display: main。"
 

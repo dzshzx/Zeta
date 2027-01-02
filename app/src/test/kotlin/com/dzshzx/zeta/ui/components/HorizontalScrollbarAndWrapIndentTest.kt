@@ -18,65 +18,6 @@ import org.junit.Test
 
 class HorizontalScrollbarAndWrapIndentTest {
     @Test
-    fun horizontalScrollbarVisibleOnlyOnActualOverflow() {
-        val noOverflow =
-            computeHorizontalThumbMetrics(
-                scrollValue = 0,
-                maxScrollValue = 0,
-                viewportWidthPx = 400f,
-                horizontalInsetPx = 16f,
-                minThumbWidthPx = 48f,
-            )
-        assertFalse(noOverflow.visible)
-
-        val unmeasured =
-            computeHorizontalThumbMetrics(
-                scrollValue = 0,
-                maxScrollValue = Int.MAX_VALUE,
-                viewportWidthPx = 400f,
-                horizontalInsetPx = 16f,
-                minThumbWidthPx = 48f,
-            )
-        assertFalse(unmeasured.visible)
-
-        val atStart =
-            computeHorizontalThumbMetrics(
-                scrollValue = 0,
-                maxScrollValue = 400,
-                viewportWidthPx = 400f,
-                horizontalInsetPx = 16f,
-                minThumbWidthPx = 48f,
-            )
-        assertTrue(atStart.visible)
-        assertEquals(16f, atStart.trackLeft, 0.01f)
-        assertEquals(368f, atStart.trackWidth, 0.01f)
-        assertEquals(184f, atStart.thumbWidth, 0.01f)
-        assertEquals(16f, atStart.thumbLeft, 0.01f)
-
-        val atEnd =
-            computeHorizontalThumbMetrics(
-                scrollValue = 400,
-                maxScrollValue = 400,
-                viewportWidthPx = 400f,
-                horizontalInsetPx = 16f,
-                minThumbWidthPx = 48f,
-            )
-        assertTrue(atEnd.visible)
-        assertEquals(16f + 368f - 184f, atEnd.thumbLeft, 0.01f)
-
-        val hugeContent =
-            computeHorizontalThumbMetrics(
-                scrollValue = 5000,
-                maxScrollValue = 10_000,
-                viewportWidthPx = 300f,
-                horizontalInsetPx = 10f,
-                minThumbWidthPx = 56f,
-            )
-        assertTrue(hugeContent.visible)
-        assertEquals(56f, hugeContent.thumbWidth, 0.01f)
-    }
-
-    @Test
     fun unifiedScrollbarTokenProducesSingleIdenticalColorAcrossAllSurfaces() {
         val lightInk = Color(0xFF14171A)
         val darkInk = Color(0xFFF2F4F8)

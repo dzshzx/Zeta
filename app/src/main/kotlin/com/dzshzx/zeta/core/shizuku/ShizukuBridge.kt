@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core.shizuku
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.Bundle
 import android.os.DeadObjectException
@@ -196,17 +195,12 @@ object ShizukuBridge {
         "shizuku:attach-reply-should-show-request-permission-rationale"
 
     const val REQUEST_PERMISSION_REPLY_ALLOWED = "shizuku:request-permission-reply-allowed"
-    const val REQUEST_PERMISSION_REPLY_IS_ONETIME = "shizuku:request-permission-reply-is-onetime"
 
     const val DEFAULT_REQUEST_BINDER_TIMEOUT_MS = 1_500L
 
     private const val EXTRA_REQUEST_DATA = "data"
     private const val EXTRA_REQUEST_CALLBACK_BINDER = "binder"
     private const val CALLBACK_TRANSACT_BINDER = 1
-
-    fun interface OnPermissionResultListener {
-        fun onPermissionResult(requestCode: Int, granted: Boolean)
-    }
 
     fun interface OnStateChangedListener {
         fun onStateChanged(snapshot: ShizukuBinderSnapshot)
@@ -221,7 +215,6 @@ object ShizukuBridge {
     private val _stateFlow = MutableStateFlow(ShizukuBinderSnapshot())
     val stateFlow: StateFlow<ShizukuBinderSnapshot> = _stateFlow.asStateFlow()
 
-    private val permissionListeners = CopyOnWriteArraySet<OnPermissionResultListener>()
     private val stateListeners = CopyOnWriteArraySet<OnStateChangedListener>()
     private val pendingAttachWaiters = CopyOnWriteArraySet<CountDownLatch>()
 
@@ -294,9 +287,6 @@ object ShizukuBridge {
                     "Shizuku 授权回调：requestCode=$requestCode granted=$granted",
                 )
                 if (updated != null) notifyStateChanged(updated)
-                for (listener in permissionListeners) {
-                    quietly { listener.onPermissionResult(requestCode, granted) }
-                }
             }
 
             override fun showPermissionConfirmation(
@@ -309,20 +299,8 @@ object ShizukuBridge {
             }
         }
 
-    fun addPermissionResultListener(listener: OnPermissionResultListener) {
-        permissionListeners.add(listener)
-    }
-
-    fun removePermissionResultListener(listener: OnPermissionResultListener) {
-        permissionListeners.remove(listener)
-    }
-
     fun addStateChangedListener(listener: OnStateChangedListener) {
         stateListeners.add(listener)
-    }
-
-    fun removeStateChangedListener(listener: OnStateChangedListener) {
-        stateListeners.remove(listener)
     }
 
     /** 当前已持有的原始 Binder（未收到或已断连时为 null）。 */
@@ -582,22 +560,6 @@ object ShizukuBridge {
         return requestPermission(requestCode)
     }
 
-    /** 查询 Shizuku 服务端进程是否具备指定 Android 权限（仅在已授权时可用）。 */
-    fun checkRemotePermission(permission: String): Int {
-        val snap = snapshot()
-        if (!snap.isReady) return PackageManager.PERMISSION_DENIED
-        if (snap.serverUid == 0) return PackageManager.PERMISSION_GRANTED
-        val svc = synchronized(lock) { currentService } ?: return PackageManager.PERMISSION_DENIED
-        return try {
-            svc.checkPermission(permission)
-        } catch (_: DeadObjectException) {
-            synchronized(lock) { currentBinder }?.let(::onBinderDied)
-            PackageManager.PERMISSION_DENIED
-        } catch (_: Throwable) {
-            PackageManager.PERMISSION_DENIED
-        }
-    }
-
     /** 经已授权的 Shizuku 服务端直接读取系统属性（例如 HyperOS 的 `persist.security.adbinput`），免起子进程。 */
     fun getSystemProperty(name: String, defaultValue: String = ""): String? {
         if (!isPermissionGranted()) return null
@@ -765,7 +727,6 @@ object ShizukuBridge {
         },
     ) {
         synchronized(lock) { clearCurrentLocked() }
-        permissionListeners.clear()
         stateListeners.clear()
         releasePendingWaiters()
         bundleCodec = codec

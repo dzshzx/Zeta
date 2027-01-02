@@ -400,7 +400,7 @@ internal fun rememberRenderedDiffPage(
     return rendered
 }
 
-/** 计算当前上下文展开状态下，每个 hunk 首行在渲染 `LazyColumn` 中的精确下标（与 [buildRenderedDiffPage] 严格同构）。 */
+/** 计算当前上下文展开状态下，每个 hunk 首行在渲染 `LazyColumn` 中的精确下标（与 [assembleRenderedDiffPage] 严格同构）。 */
 internal fun computeRenderedDiffStarts(
     page: DiffPageRows,
     expander: DiffContextExpander,
@@ -423,30 +423,7 @@ internal fun computeRenderedDiffStarts(
     return starts
 }
 
-internal fun buildRenderedDiffPage(
-    diff: FileDiff,
-    page: DiffPageRows,
-    hunkHighlights: List<List<AnnotatedString>>,
-    expander: DiffContextExpander,
-    syntaxPalette: SyntaxPalette,
-    palette: DiffPalette,
-): RenderedDiffPage =
-    assembleRenderedDiffPage(
-        page = page,
-        hunkHighlights = hunkHighlights,
-        expander = expander,
-        highlightExpanded = { _, expanded ->
-            highlightDiffHunkLines(
-                lines = expanded,
-                filePath = diff.path,
-                syntaxPalette = syntaxPalette,
-                diffPalette = palette,
-                maxLineChars = PageLineChars,
-            )
-        },
-    )
-
-private fun assembleRenderedDiffPage(
+internal fun assembleRenderedDiffPage(
     page: DiffPageRows,
     hunkHighlights: List<List<AnnotatedString>>,
     expander: DiffContextExpander,

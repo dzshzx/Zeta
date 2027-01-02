@@ -22,7 +22,6 @@ import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
-import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import java.io.File
@@ -636,10 +635,14 @@ class HubConversationBridgeTest {
             ZetaHubProtocol.decodeDelta(
                 client.call("state.delta", buildJsonObject { put("since", 0L) }).jsonObject,
             )
-        val fgId = delta.foregroundConvId.orEmpty()
-        return delta.conversations.orEmpty().filterIsInstance<JsonObject>().mapNotNull {
-            it.str("conv_id")?.takeIf { id -> id.isNotEmpty() && id != fgId }
-        }
+        val wire = checkNotNull(delta.wire)
+        val fgId =
+            (if (wire.full) wire.state?.foregroundConvId else wire.foregroundConvId.valueOrNull())
+                .orEmpty()
+        val convs =
+            (if (wire.full) wire.state?.conversations else wire.conversations.valueOrNull())
+                .orEmpty()
+        return convs.mapNotNull { it.convId.takeIf { id -> id.isNotEmpty() && id != fgId } }
     }
 
     @Test

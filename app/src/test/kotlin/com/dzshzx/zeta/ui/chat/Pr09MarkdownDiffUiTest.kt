@@ -340,13 +340,13 @@ class Pr09MarkdownDiffUiTest : ComposeUiTest() {
         expander.remainingByGapId[gap1.gapId] = rest1
         val partialStarts = computeRenderedDiffStarts(page, expander)
         val partialRendered =
-            buildRenderedDiffPage(
-                diff,
-                page,
-                highlights,
-                expander,
-                testSyntaxPalette,
-                testDiffPalette,
+            assembleRenderedDiffPage(
+                page = page,
+                hunkHighlights = highlights,
+                expander = expander,
+                highlightExpanded = { _, expanded ->
+                    highlightDiffHunkLines(expanded, diff.path, testSyntaxPalette, testDiffPalette)
+                },
             )
         assertEquals(listOf(0, 18, 20), partialStarts)
         assertEquals(partialStarts, partialRendered.hunkStarts)
@@ -368,13 +368,13 @@ class Pr09MarkdownDiffUiTest : ComposeUiTest() {
         expander.remainingByGapId[gap2.gapId] = restGap2
         val fullStarts = computeRenderedDiffStarts(page, expander)
         val fullRendered =
-            buildRenderedDiffPage(
-                diff,
-                page,
-                highlights,
-                expander,
-                testSyntaxPalette,
-                testDiffPalette,
+            assembleRenderedDiffPage(
+                page = page,
+                hunkHighlights = highlights,
+                expander = expander,
+                highlightExpanded = { _, expanded ->
+                    highlightDiffHunkLines(expanded, diff.path, testSyntaxPalette, testDiffPalette)
+                },
             )
         assertEquals(listOf(0, 42, 49), fullStarts)
         assertEquals(fullStarts, fullRendered.hunkStarts)

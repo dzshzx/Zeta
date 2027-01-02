@@ -18,6 +18,9 @@ import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ToolLookWire
+import com.dzshzx.zeta.core.toToolLook
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.ComposeUiTest
 import com.dzshzx.zeta.ui.Fixtures
@@ -281,8 +284,24 @@ class LiveCommandOutputTest : ComposeUiTest() {
         settle(runtime)
 
         assertEquals(emptyList<WatchCall>(), outputWatchCalls(transport))
-        assertTrue(ToolLook.of(buildJsonObject { put("live_output", true) }).liveOutput)
-        assertFalse(ToolLook.of(buildJsonObject { put("icon", "terminal") }).liveOutput)
+        assertTrue(
+            HubWireJson.decode(
+                    ToolLookWire.serializer(),
+                    buildJsonObject { put("live_output", true) },
+                    "tool_look",
+                )
+                .toToolLook()
+                .liveOutput,
+        )
+        assertFalse(
+            HubWireJson.decode(
+                    ToolLookWire.serializer(),
+                    buildJsonObject { put("icon", "terminal") },
+                    "tool_look",
+                )
+                .toToolLook()
+                .liveOutput,
+        )
     }
 
     @Test

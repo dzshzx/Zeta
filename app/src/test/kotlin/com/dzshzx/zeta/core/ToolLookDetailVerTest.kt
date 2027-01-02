@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.wire.ChatItemWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ToolLookWire
 import com.dzshzx.zeta.core.hub.wire.WorkStepWire
@@ -40,12 +41,15 @@ class ToolLookDetailVerTest {
             )
         }
 
-        val item = chatItemOf(raw) as WorkItem
+        val item =
+            HubWireJson.decode(ChatItemWire.serializer(), raw, "chat_item").toChatItem() as WorkItem
         val step = item.steps.single() as ToolStep
         assertEquals("a1b2c3d4", step.look.detailVer)
 
         val serialized = chatItemJson(item)
-        val roundTripped = chatItemOf(serialized) as WorkItem
+        val roundTripped =
+            HubWireJson.decode(ChatItemWire.serializer(), serialized, "chat_item").toChatItem()
+                as WorkItem
         val roundTrippedStep = roundTripped.steps.single() as ToolStep
         assertEquals("a1b2c3d4", roundTrippedStep.look.detailVer)
 
@@ -66,19 +70,26 @@ class ToolLookDetailVerTest {
                 },
             )
         }
-        val emptyStep = (chatItemOf(emptyVerRaw) as WorkItem).steps.single() as ToolStep
+        val emptyStep =
+            (HubWireJson.decode(ChatItemWire.serializer(), emptyVerRaw, "chat_item").toChatItem()
+                    as WorkItem)
+                .steps
+                .single() as ToolStep
         assertEquals("", emptyStep.look.detailVer)
 
         val directLook =
-            ToolLook.of(
-                buildJsonObject {
-                    put("icon", "terminal")
-                    put("title", "MCP")
-                    put("has_detail", true)
-                    put("result_in_detail", true)
-                    put("detail_ver", "deadbeef")
-                },
-            )
+            HubWireJson.decode(
+                    ToolLookWire.serializer(),
+                    buildJsonObject {
+                        put("icon", "terminal")
+                        put("title", "MCP")
+                        put("has_detail", true)
+                        put("result_in_detail", true)
+                        put("detail_ver", "deadbeef")
+                    },
+                    "tool_look",
+                )
+                .toToolLook()
         assertEquals("deadbeef", directLook.detailVer)
     }
 

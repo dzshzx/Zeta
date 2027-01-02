@@ -351,10 +351,6 @@ class WmsCaptureExcludeHookTest {
             1000,
             WmsExcludeConfig.parseProcStatusUid("Uid:   1000   1000   1000   1000\r\n"),
         )
-        assertTrue(WmsExcludeConfig.hasTrustedProcStatusUid(statusForUid(1000)))
-        assertTrue(WmsExcludeConfig.hasTrustedProcStatusUid(statusForUid(2000)))
-        assertFalse(WmsExcludeConfig.hasTrustedProcStatusUid(statusForUid(10234)))
-        assertFalse(WmsExcludeConfig.hasTrustedProcStatusUid(statusForUid(0)))
         assertNull(
             "mismatched real vs effective UID must be rejected",
             WmsExcludeConfig.parseProcStatusUid("Uid:\t10234\t1000\t1000\t1000\n"),

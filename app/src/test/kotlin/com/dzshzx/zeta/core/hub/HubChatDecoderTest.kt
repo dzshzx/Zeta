@@ -23,8 +23,11 @@ import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.conv.SwarmKind
 import com.dzshzx.zeta.core.conv.WorkflowMark
 import com.dzshzx.zeta.core.conv.artifactContentOf
-import com.dzshzx.zeta.core.conv.artifactInfoOf
-import com.dzshzx.zeta.core.conv.convSubagentOf
+import com.dzshzx.zeta.core.conv.toArtifactInfo
+import com.dzshzx.zeta.core.conv.toConvSubagent
+import com.dzshzx.zeta.core.hub.wire.ArtifactInfoWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.SubagentPageWire
 import com.dzshzx.zeta.phone.MemorySharedPreferences
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -437,7 +440,11 @@ class HubChatDecoderTest {
                     """{"name":"plan.md","kind":"markdown","group":"document","summary":"计划","size":120,"preview":"# 计划\n正文"},""" +
                     """{"name":"old.txt","size":3}]}""",
             )
-        val items = (list["items"] as JsonArray).map { artifactInfoOf(it as JsonObject) }
+        val items =
+            (list["items"] as JsonArray).map {
+                HubWireJson.decode(ArtifactInfoWire.serializer(), it as JsonObject, "artifact_info")
+                    .toArtifactInfo()
+            }
         assertEquals(ArtifactKind.IMAGE, items[0].kind)
         assertEquals(
             SessionImage("/home/zeta/brain/s1/transcript.jsonl", "agy-artifact:mockup.png"),
@@ -467,22 +474,24 @@ class HubChatDecoderTest {
     @Test
     fun swarmMemberSubagentPage() {
         val member =
-            convSubagentOf(
-                "m1",
-                ZetaHubProtocol.parseObject(
-                    """{"state":"waiting","swarm_status":"waiting","swarmStatusText":"等待","prompt":"写接口"}""",
-                ),
-                emptyList(),
-            )
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject(
+                        """{"state":"waiting","swarm_status":"waiting","swarmStatusText":"等待","prompt":"写接口"}""",
+                    ),
+                    "subagent",
+                )
+                .toConvSubagent("m1", emptyList())
         assertEquals(SubagentState.Waiting, member.state)
         assertEquals("等待", member.swarmStatusText)
         assertEquals("写接口", member.prompt)
         val plain =
-            convSubagentOf(
-                "t1",
-                ZetaHubProtocol.parseObject("""{"state":"running"}"""),
-                emptyList(),
-            )
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject("""{"state":"running"}"""),
+                    "subagent",
+                )
+                .toConvSubagent("t1", emptyList())
         assertEquals("", plain.swarmStatusText)
     }
 
@@ -899,37 +908,55 @@ class HubChatDecoderTest {
         assertFalse(content.truncated)
 
         val killedSubagent =
-            convSubagentOf(
-                "n-dead",
-                ZetaHubProtocol.parseObject(
-                    """{"state":"killed","meta":{"agent_id":"n-dead","failed":true}}""",
-                ),
-                emptyList(),
-            )
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject(
+                        """{"state":"killed","meta":{"agent_id":"n-dead","failed":true}}""",
+                    ),
+                    "subagent",
+                )
+                .toConvSubagent("n-dead", emptyList())
         assertEquals(SubagentState.Killed, killedSubagent.state)
         assertTrue(killedSubagent.meta!!.failed)
     }
 
     @Test
     fun convSubagentStateAndErrorMapping() {
-        val missingState = convSubagentOf("s1", ZetaHubProtocol.parseObject("""{}"""), emptyList())
+        val missingState =
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject("""{}"""),
+                    "subagent",
+                )
+                .toConvSubagent("s1", emptyList())
         assertEquals(SubagentState.Loading, missingState.state)
         assertEquals("", missingState.error)
 
         val nullState =
-            convSubagentOf("s2", ZetaHubProtocol.parseObject("""{"state":null}"""), emptyList())
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject("""{"state":null}"""),
+                    "subagent",
+                )
+                .toConvSubagent("s2", emptyList())
         assertEquals(SubagentState.Loading, nullState.state)
 
         val emptyState =
-            convSubagentOf("s3", ZetaHubProtocol.parseObject("""{"state":""}"""), emptyList())
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject("""{"state":""}"""),
+                    "subagent",
+                )
+                .toConvSubagent("s3", emptyList())
         assertEquals(SubagentState.Loading, emptyState.state)
 
         val unknownState =
-            convSubagentOf(
-                "s4",
-                ZetaHubProtocol.parseObject("""{"state":"paused","error":"执行超时"}"""),
-                emptyList(),
-            )
+            HubWireJson.decode(
+                    SubagentPageWire.serializer(),
+                    ZetaHubProtocol.parseObject("""{"state":"paused","error":"执行超时"}"""),
+                    "subagent",
+                )
+                .toConvSubagent("s4", emptyList())
         assertEquals(SubagentState.Unfinished, unknownState.state)
         assertEquals("执行超时", unknownState.error)
     }

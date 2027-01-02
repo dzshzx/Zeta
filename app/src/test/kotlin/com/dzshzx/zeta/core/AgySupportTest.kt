@@ -257,13 +257,18 @@ class AgySupportTest {
 
         val transport =
             InMemoryHubTransport()
-                .onCore("system.agy") { Json.parseToJsonElement("""{"version":"1.5.18"}""") }
-                .onCore("system.agy_update") {
+                .onCore("system.cli") { params ->
+                    assertEquals(Harnesses.AGY, params.str("harness"))
+                    Json.parseToJsonElement("""{"version":"1.5.18"}""")
+                }
+                .onCore("system.cli_update") { params ->
+                    assertEquals(Harnesses.AGY, params.str("harness"))
                     Json.parseToJsonElement(
                         """{"ok":true,"before":"1.5.17","version":"1.5.18","output":"updated"}""",
                     )
                 }
-                .onCore("system.agy_install") {
+                .onCore("system.cli_install") { params ->
+                    assertEquals(Harnesses.AGY, params.str("harness"))
                     Json.parseToJsonElement(
                         """{"ok":true,"before":null,"version":"1.5.20","output":"installed"}""",
                     )

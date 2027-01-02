@@ -10,6 +10,9 @@ import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.ToolLookWire
+import com.dzshzx.zeta.core.toToolLook
 import com.dzshzx.zeta.i18n.UiLanguage
 import java.io.File
 import kotlinx.serialization.json.Json
@@ -75,7 +78,7 @@ class WorkTimelineTest {
                 subagent = o.text("subagent") == "true",
                 startedAt = o.long("started_at"),
                 endedAt = o.long("ended_at"),
-                look = ToolLook.of(o),
+                look = HubWireJson.decode(ToolLookWire.serializer(), o, "tool_look").toToolLook(),
             )
 
     @Test

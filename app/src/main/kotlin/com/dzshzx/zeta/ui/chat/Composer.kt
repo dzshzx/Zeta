@@ -183,7 +183,6 @@ fun Composer(
     onPickMention: (MentionFileEntry) -> Unit = {},
     fullScreenOpen: Boolean? = null,
     onFullScreenOpenChange: ((Boolean) -> Unit)? = null,
-    enableFullScreenEditor: Boolean = true,
     tools: @Composable () -> Unit = {},
     focus: FocusRequester = remember { FocusRequester() },
     onInputFocused: (() -> Unit)? = null,
@@ -334,12 +333,7 @@ fun Composer(
                                     offlineHint = offlineHint,
                                     compactHeight = compactHeight,
                                     compactSuggestions = hasSuggestions,
-                                    onExpandFullScreen =
-                                        if (enableFullScreenEditor) {
-                                            { setFullScreen(true) }
-                                        } else {
-                                            null
-                                        },
+                                    onExpandFullScreen = { setFullScreen(true) },
                                 )
                             }
                         },
@@ -365,31 +359,29 @@ fun Composer(
             )
         }
     }
-    if (enableFullScreenEditor) {
-        ComposerFullScreenEditor(
-            show = isFullScreen,
-            onDismiss = { setFullScreen(false) },
-            state = state,
-            busy = busy,
-            enabled = enabled,
-            sendEnabled = sendEnabled,
-            textStyle = textStyle,
-            attachments = attachments,
-            files = files,
-            onRemoveAttachment = onRemoveAttachment,
-            onRemoveFile = onRemoveFile,
-            onSend = onSend,
-            onStop = onStop,
-            slash = slash,
-            onPickSlash = onPickSlash,
-            mention = mention,
-            onPickMention = onPickMention,
-            harness = harness,
-            clearOnSend = clearOnSend,
-            offlineHint = offlineHint,
-            markdown = markdown,
-        )
-    }
+    ComposerFullScreenEditor(
+        show = isFullScreen,
+        onDismiss = { setFullScreen(false) },
+        state = state,
+        busy = busy,
+        enabled = enabled,
+        sendEnabled = sendEnabled,
+        textStyle = textStyle,
+        attachments = attachments,
+        files = files,
+        onRemoveAttachment = onRemoveAttachment,
+        onRemoveFile = onRemoveFile,
+        onSend = onSend,
+        onStop = onStop,
+        slash = slash,
+        onPickSlash = onPickSlash,
+        mention = mention,
+        onPickMention = onPickMention,
+        harness = harness,
+        clearOnSend = clearOnSend,
+        offlineHint = offlineHint,
+        markdown = markdown,
+    )
 }
 
 @Composable

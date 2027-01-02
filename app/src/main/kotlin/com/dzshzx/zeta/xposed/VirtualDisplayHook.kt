@@ -76,12 +76,6 @@ internal class ManagedDisplayRegistry(val managedName: String) {
         return byId.remove(id)
     }
 
-    fun unregisterById(displayId: Int): ManagedVirtualDisplay? {
-        val removed = byId.remove(displayId) ?: return null
-        removed.appToken?.let { tokenToId.remove(it, displayId) }
-        return removed
-    }
-
     fun get(displayId: Int): ManagedVirtualDisplay? = byId[displayId]
 
     fun getByToken(appToken: Any?): ManagedVirtualDisplay? =

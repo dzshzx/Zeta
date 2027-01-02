@@ -24,6 +24,9 @@ import org.junit.Test
 class ChatItemJsonTest {
     private val dir = File("../helper/testdata/transcript")
 
+    private fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem =
+        HubWireJson.decode(ChatItemWire.serializer(), o, "chat_item").toChatItem(conv)
+
     private fun cases(): List<File> =
         dir.listFiles { f -> f.name.endsWith(".items.json") }
             .orEmpty()
@@ -57,12 +60,10 @@ class ChatItemJsonTest {
             val strictWire =
                 HubWireJson.strictContractJson.decodeFromString(listSerializer, rawText)
             val fromStrict = strictWire.map { it.toChatItem(conv = "c-strict") }
-            val fromStream = chatItemsFromJson(rawText, conv = "c-strict")
             val fromObjects =
                 Json.parseToJsonElement(rawText).jsonArray.map {
                     chatItemOf(it.jsonObject, conv = "c-strict")
                 }
-            assertEquals("${case.name} strict vs stream", fromStrict, fromStream)
             assertEquals("${case.name} strict vs object", fromStrict, fromObjects)
         }
 
@@ -489,7 +490,13 @@ class ChatItemJsonTest {
         repeat(5) {
             val warmed = objects.map { chatItemOf(it, conv = "c1") }
             assertEquals(total, warmed.size)
-            val warmedStr = chatItemsFromJson(arrayText, conv = "c1")
+            val warmedStr =
+                HubWireJson.decodeString(
+                        ListSerializer(ChatItemWire.serializer()),
+                        arrayText,
+                        "chat_items",
+                    )
+                    .map { it.toChatItem(conv = "c1") }
             assertEquals(total, warmedStr.size)
         }
 
@@ -503,7 +510,13 @@ class ChatItemJsonTest {
             assertEquals(total, decoded.size)
 
             val t1 = System.nanoTime()
-            val decodedE2e = chatItemsFromJson(arrayText, conv = "c1")
+            val decodedE2e =
+                HubWireJson.decodeString(
+                        ListSerializer(ChatItemWire.serializer()),
+                        arrayText,
+                        "chat_items",
+                    )
+                    .map { it.toChatItem(conv = "c1") }
             e2eTimesMs[r] = (System.nanoTime() - t1) / 1_000_000.0
             assertEquals(total, decodedE2e.size)
         }

@@ -89,7 +89,7 @@ class HubSessionBridgeTest {
             put("base_seq", 1L)
             put("sessions", JsonObject(emptyMap()))
         }
-        transport.pushDelta(HubDelta(seq = 2L, baseSeq = 1L, full = false, raw = badRaw))
+        transport.pushDelta(HubDelta(seq = 2L, full = false, raw = badRaw))
         assertEquals("解不出来的增量应请中枢整份重发", 2, transport.snapshotRequests)
     }
 
@@ -331,7 +331,7 @@ class HubSessionBridgeTest {
                 .jsonObject
         sessionList.applyHubPatch(
             HubSessionDecoder.decodeDelta(
-                HubDelta(seq = 8, baseSeq = 7, full = false, state = null, raw = deltaToQuiet),
+                HubDelta(seq = 8, full = false, state = null, raw = deltaToQuiet),
             ),
         )
         assertNull("增量清成空串后应立即清除未读/闲置状态", sessionList.sessionStatus("s-unread"))
@@ -364,7 +364,6 @@ class HubSessionBridgeTest {
             HubSessionDecoder.decodeDelta(
                 HubDelta(
                     seq = 9,
-                    baseSeq = 8,
                     full = false,
                     state = null,
                     raw = searchingWithUnread,
@@ -377,7 +376,7 @@ class HubSessionBridgeTest {
         )
         sessionList.applyHubPatch(
             HubSessionDecoder.decodeDelta(
-                HubDelta(seq = 10, baseSeq = 9, full = false, state = null, raw = deltaToQuiet),
+                HubDelta(seq = 10, full = false, state = null, raw = deltaToQuiet),
             ),
         )
         assertNull("搜索结果里增量清除未读也应立即生效", sessionList.sessionStatus("s-unread"))

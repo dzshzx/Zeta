@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.hub.HubChatDecoder
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.ChatWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.OccupantWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.ui.Fixtures
 import kotlinx.serialization.json.Json
@@ -26,7 +29,9 @@ class SessionHandoffTest {
 
     private fun json(text: String) = Json.parseToJsonElement(text)
 
-    private fun occupant(text: String) = Occupant.of(json(text).jsonObject)
+    private fun occupant(text: String) =
+        HubWireJson.decode(OccupantWire.serializer(), json(text).jsonObject, "occupant")
+            .toOccupant()
 
     @Test
     fun occupantField() {
@@ -67,7 +72,11 @@ class SessionHandoffTest {
                         """"button":"接管对话","enabled":true,"place":"work-pc 的终端中"}}""",
                 )
                 .jsonObject
-        val decoded = HubChatDecoder.decodeChat(chatJson)
+        val decoded =
+            HubChatDecoder.fromChatWire(
+                HubWireJson.decode(ChatWire.serializer(), chatJson, "chat"),
+                isDelta = false,
+            )
         val card = decoded.state.handoff
         assertEquals(
             HandoffCard(
@@ -80,25 +89,15 @@ class SessionHandoffTest {
             card,
         )
         val unblocked =
-            HubChatDecoder.decodeChat(json("""{"conv_id":"c2","blocked":false}""").jsonObject)
+            HubChatDecoder.fromChatWire(
+                HubWireJson.decode(
+                    ChatWire.serializer(),
+                    json("""{"conv_id":"c2","blocked":false}""").jsonObject,
+                    "chat",
+                ),
+                isDelta = false,
+            )
         assertNull(unblocked.state.handoff)
-    }
-
-    @Test
-    fun handoffResult() {
-        assertEquals(
-            HandoffResult.Handed,
-            HandoffResult.of(json("""{"handed":true,"status":null}""")),
-        )
-        assertEquals(
-            HandoffResult.Stuck,
-            HandoffResult.of(json("""{"handed":false,"status":"stuck"}""")),
-        )
-        assertEquals(
-            HandoffResult.Busy,
-            HandoffResult.of(json("""{"handed":false,"status":"shell"}""")),
-        )
-        assertTrue(HandoffResult.of(null) is HandoffResult.Failed)
     }
 
     @Test

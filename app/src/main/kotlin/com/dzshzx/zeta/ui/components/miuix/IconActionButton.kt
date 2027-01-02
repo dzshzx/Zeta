@@ -1,10 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -43,7 +41,6 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
-import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 val LocalInFloatingBar = staticCompositionLocalOf { false }
@@ -61,10 +58,6 @@ fun IconActionButton(
     busy: Boolean = false,
     holdDownState: Boolean = false,
     backgroundColor: Color = Color.Unspecified,
-    minWidth: Dp = IconButtonDefaults.MinWidth,
-    minHeight: Dp = IconButtonDefaults.MinHeight,
-    cornerRadius: Dp = IconButtonDefaults.CornerRadius,
-    iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     elevated: Boolean = LocalInFloatingBar.current,
     onClick: () -> Unit,
@@ -78,9 +71,7 @@ fun IconActionButton(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                modifier =
-                    if (elevated) Modifier.size(IconButtonSize.Large.icon).then(iconModifier)
-                    else iconModifier,
+                modifier = if (elevated) Modifier.size(IconButtonSize.Large.icon) else Modifier,
                 tint = iconTint,
             )
         }
@@ -103,9 +94,6 @@ fun IconActionButton(
         enabled = active,
         holdDownState = holdDownState,
         backgroundColor = backgroundColor,
-        cornerRadius = cornerRadius,
-        minHeight = minHeight,
-        minWidth = minWidth,
         content = content,
     )
 }
@@ -125,7 +113,6 @@ private fun HoldDownEffect(interaction: MutableInteractionSource, active: Boolea
 }
 
 /** 轻量半透明陶瓷圆钮（顶栏与聊天底栏圆钮共用）。 */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SolidCircleButton(
     onClick: () -> Unit,
@@ -134,34 +121,22 @@ fun SolidCircleButton(
     busy: Boolean = false,
     busyLabel: String = "",
     holdDownState: Boolean = false,
-    size: Dp = FloatingPillHeight,
-    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val active = enabled && !busy
     val interaction = remember { MutableInteractionSource() }
     HoldDownEffect(interaction, active && holdDownState)
     val click =
-        when {
-            !active -> Modifier.disabledButton(active = false, busy = busy, label = busyLabel)
-            onLongClick != null ->
-                Modifier.combinedClickable(
-                    interaction,
-                    LocalIndication.current,
-                    role = Role.Button,
-                    onLongClick = onLongClick,
-                    onClick = onClick,
-                )
-            else ->
-                Modifier.clickable(
-                    interaction,
-                    LocalIndication.current,
-                    role = Role.Button,
-                    onClick = onClick,
-                )
-        }
+        if (!active) Modifier.disabledButton(active = false, busy = busy, label = busyLabel)
+        else
+            Modifier.clickable(
+                interaction,
+                LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            )
     Box(
-        modifier.size(size).solidCapsule().then(click),
+        modifier.size(FloatingPillHeight).solidCapsule().then(click),
         contentAlignment = Alignment.Center,
     ) {
         content()

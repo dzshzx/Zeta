@@ -337,7 +337,6 @@ private fun TotalsLines(usage: UsageView) {
 @Composable
 private fun TurnsSection(usage: UsageView) {
     UsageSectionHeader(Strings.composerPerTurn(), null)
-    val baseFootnote = MiuixTheme.textStyles.footnote1
     val detailStyle = ZetaType.Caption
     Column(verticalArrangement = Arrangement.spacedBy(ZetaSpacing.SmPlus)) {
         usage.background?.let { bg -> BackgroundUsageRow(bg, detailStyle) }

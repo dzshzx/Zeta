@@ -72,8 +72,9 @@ import kotlinx.serialization.json.jsonObject
  * - 一个应用进程里至多有一个就绪过的子进程，不自动重启。意外退出时先让在途请求失败，再记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、标准错误末尾）。
  * - 就绪过的子进程意外退出：记录写入文件后结束应用进程（[exitApp]），由系统把应用重新拉起。起来不到 [stableUptimeMs] 就退出的另记一次连续启动失败；连续启动失败达到
  *   [MAX_START_FAILURES] 次时不再结束应用（防止拉起、再崩、再拉起的循环），交给
- *   [ChildObserver.onStartFailed]（界面报错），这个应用进程里之后的调用都以带原因的报错失败。
- * - 就绪之前就失败的（起不来、握手或 `init` 不成）：不结束应用，记一次连续启动失败并交给 [ChildObserver.onStartFailed]，下一次调用再试。
+ *   [HubTransport.LifecycleObserver.onStartFailed]（界面报错），这个应用进程里之后的调用都以带原因的报错失败。
+ * - 就绪之前就失败的（起不来、握手或 `init` 不成）：不结束应用，记一次连续启动失败并交给
+ *   [HubTransport.LifecycleObserver.onStartFailed]，下一次调用再试。
  * - 连续启动失败次数存在退出记录里，子进程稳定运行满 [stableUptimeMs] 后归零。
  * - 子进程由应用进程直接 `ProcessBuilder` 起，与应用同一个 uid，退出码经 `Process.exitValue()` 拿得到。
  */
@@ -92,9 +93,6 @@ class ZetaHubClient(
     private val deltaThrottleMs: Long = DEFAULT_DELTA_THROTTLE_MS,
     private val program: () -> File,
 ) : SshBridge, HubTransport {
-    /** 观察 `zeta-hub` 子进程启动成功与启动失败。 */
-    interface ChildObserver : HubTransport.LifecycleObserver
-
     /** Zeta 自身 Keystore 密钥（首次需要时按需取，签名不出 Keystore）。 */
     override val key: SshKey by lazy(ownKey)
 
@@ -674,7 +672,7 @@ class ZetaHubClient(
             )
         val obj = extractCallResult(reply).jsonObject
         val delta = ZetaHubProtocol.decodeDelta(obj)
-        if (!delta.full || delta.state == null) {
+        if (!delta.full || delta.wire?.state == null) {
             throw HubFormatException("state", "a full state object")
         }
         return delta
@@ -1008,7 +1006,7 @@ class ZetaHubClient(
                 )
                 return fallbackFullDelta(active)
             }
-        if (delta.full && delta.state == null) {
+        if (delta.full && delta.wire?.state == null) {
             return if (since > 0L) fallbackFullDelta(active) else null
         }
         return delta
