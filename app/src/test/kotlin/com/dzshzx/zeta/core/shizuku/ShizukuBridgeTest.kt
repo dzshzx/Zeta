@@ -225,6 +225,39 @@ class ShizukuBridgeTest {
     }
 
     @Test
+    fun requestPermissionAsyncCallbackUpdatesStateAndListeners() {
+        val fake =
+            FakeShizukuService(
+                codec = codec,
+                serverUid = ShizukuState.SHELL_UID,
+                serverVersion = 13,
+                initiallyGranted = false,
+            )
+        ShizukuBridge.onBinderReceived(fake, "com.example.zeta")
+        assertFalse(ShizukuBridge.snapshot().permissionGranted)
+        assertFalse(ShizukuBridge.stateFlow.value.isReady)
+
+        val deniedLatch = CountDownLatch(1)
+        val grantedLatch = CountDownLatch(1)
+        ShizukuBridge.addStateChangedListener { snap ->
+            if (!snap.permissionGranted) deniedLatch.countDown()
+            if (snap.isReady && snap.permissionGranted) grantedLatch.countDown()
+        }
+
+        fake.nextPermissionDecision = false
+        assertTrue(ShizukuBridge.requestPermission(101))
+        assertTrue(deniedLatch.await(2, TimeUnit.SECONDS))
+        assertFalse(ShizukuBridge.snapshot().permissionGranted)
+        assertFalse(ShizukuBridge.stateFlow.value.isReady)
+
+        fake.nextPermissionDecision = true
+        assertTrue(ShizukuBridge.requestPermission(102))
+        assertTrue(grantedLatch.await(2, TimeUnit.SECONDS))
+        assertTrue(ShizukuBridge.snapshot().permissionGranted)
+        assertTrue(ShizukuBridge.stateFlow.value.isReady)
+    }
+
+    @Test
     fun deathRecipientClearsStateAndIgnoresStaleCallbackAfterReconnect() {
         val first =
             FakeShizukuService(
