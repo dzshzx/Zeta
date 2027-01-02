@@ -68,6 +68,24 @@ func drainChanged(t *testing.T, c *Core, changed <-chan struct{}) {
 	}
 }
 
+func (c *Core) Call(method string, params []byte) (out []byte) {
+	c.CallValueWith(method, params, func(result any, err error) {
+		if err != nil {
+			out, _ = json.Marshal(struct {
+				Error string `json:"error"`
+			}{Error: locales.ErrorText(err)})
+			return
+		}
+		var merr error
+		if out, merr = json.Marshal(result); merr != nil {
+			out, _ = json.Marshal(struct {
+				Error string `json:"error"`
+			}{Error: merr.Error()})
+		}
+	})
+	return out
+}
+
 func call[T any](t *testing.T, c *Core, method string, params any) T {
 	t.Helper()
 	raw, _ := json.Marshal(params)
@@ -151,11 +169,11 @@ func probeDevice(t *testing.T, c *Core, target, key string) Probed {
 func TestProbeAddListOpen(t *testing.T) {
 	c, d := newCore(t)
 	p := probeDevice(t, c, " me@box ", "")
-	if p.Token == "" || p.Fingerprint == "" || p.Hostname != "me@box" || p.HostKey == "" {
+	if p.Token == "" || p.HostKey == "" {
 		t.Fatalf("探测 %+v", p)
 	}
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	if added.ID == "" || added.Device.ID != added.ID {
+	if added.Device.ID == "" || added.Device.Hostname != "me@box" || added.Device.Fingerprint == "" {
 		t.Fatalf("add 返回异常：%+v", added)
 	}
 	if why := failure(c, "add", `{"token":"`+p.Token+`"}`); why != locales.MobileProbeFirst() {

@@ -281,12 +281,6 @@ func (at *Attachments) Remove(id int, runner Runner, removeUpload func(string)) 
 	at.RemoveFile(id, runner, removeUpload)
 }
 
-func (at *Attachments) CancelUploads() {
-	for _, f := range at.Files {
-		f.Cancel()
-	}
-}
-
 func (at *Attachments) RemoveWhereFiles(gone func(*QueuedFile) bool) {
 	at.Files = slices.DeleteFunc(at.Files, gone)
 }

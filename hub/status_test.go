@@ -309,9 +309,6 @@ func TestActiveChatsStaysConstantAcrossConversationSwitches(t *testing.T) {
 			}
 		}
 	}
-	if w, ans, bg := h.ActiveChatCounts(hostlink.Session{}, Local{Busy: true}); w != 1 || ans != 2 || bg != 1 {
-		t.Fatalf("空 current 计数异常：w=%d ans=%d bg=%d", w, ans, bg)
-	}
 	gotMismatch := h.ActiveChats(hostlink.Session{Backend: a.ID, ID: "bg"}, Local{Busy: true})
 	if len(gotMismatch) != 4 {
 		t.Fatalf("foreground=idle 且传入 current=bg 时不应污染 idle：%d %+v", len(gotMismatch), gotMismatch)

@@ -9,6 +9,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
+func newConversation(client *Client, name string, spec Spec, slot string, fence uint64) *Conversation {
+	resolved, h, harnessErr := resolveSpecHarness(spec)
+	return newResolvedConversation(client, name, resolved, h, harnessErr, slot, fence)
+}
+
 func TestStatePushRejectsInvalidCursorAndReplacesFields(t *testing.T) {
 	client := NewClient(nil, nil)
 	c := newConversation(client, "w", Spec{}, "", 0)

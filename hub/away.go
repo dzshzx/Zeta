@@ -98,11 +98,6 @@ func (h *Hub) SetSilent(silent bool) {
 	h.SetPresence(h.away.Load(), nil, &silent, nil)
 }
 
-// SetBackgroundWatching 设当前是否有悬浮胶囊正在后台观看对话（away.watching 为真）。主线程上调用。
-func (h *Hub) SetBackgroundWatching(watching bool) {
-	h.SetPresence(h.away.Load(), &watching, nil, nil)
-}
-
 // SetPresence 一次性合并更新 away、watching（可选）、silent（可选）与 grace（可选），只执行一次连接/选项/额度同步。主线程上调用。
 func (h *Hub) SetPresence(away bool, watching, silent, grace *bool) {
 	wasAway := h.away.Load()

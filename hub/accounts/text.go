@@ -1,7 +1,6 @@
 package accounts
 
 import (
-	"cmp"
 	"fmt"
 	"math"
 	"strconv"
@@ -171,8 +170,7 @@ func formatCreditsExtra(e coreapi.QuotaExtra, subscription string) ExtraDisplay 
 	if e.Unlimited {
 		return ExtraDisplay{Label: label, Value: locales.AccountsExtraUnlimited()}
 	}
-	// 兼容 v0.8.1 之前的 zeta-helper 放在 limitMinor 的积分余额；各主机都升到 v0.8.1 及以上后可删 LimitMin 这一项。
-	if s := formatMoney(cmp.Or(e.BalanceMin, e.LimitMin), e.Currency, e.DecimalPlaces); s != "" {
+	if s := formatMoney(e.BalanceMin, e.Currency, e.DecimalPlaces); s != "" {
 		return ExtraDisplay{Label: label, Value: locales.AccountsExtraRemaining(s)}
 	}
 	return ExtraDisplay{Label: label, Value: locales.AccountsExtraAvailable()}

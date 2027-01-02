@@ -292,7 +292,7 @@ func (c *Core) probe(p probeParams) (Probed, error) {
 	c.mu.Lock()
 	c.storeProbeLocked(token, probed{target: target, key: matched, found: f}, now)
 	c.mu.Unlock()
-	return probedFromFound(f, token, matched, nil), nil
+	return probedFromFound(f, token), nil
 }
 
 func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
@@ -375,24 +375,20 @@ func (c *Core) checkDevice(id string) (Probed, error) {
 	if err != nil {
 		return probeError(err)
 	}
-	var (
-		dev     Device
-		matched string
-		saveErr error
-	)
+	var saveErr error
 	c.Do(func() {
-		dev, matched, saveErr = c.applyCheckRefresh(id, f)
+		saveErr = c.applyCheckRefresh(id, f)
 	})
 	if saveErr != nil {
 		return Probed{}, saveErr
 	}
-	return probedFromFound(f, "", matched, &dev), nil
+	return probedFromFound(f, ""), nil
 }
 
-func (c *Core) applyCheckRefresh(id string, f host.Found) (Device, string, error) {
+func (c *Core) applyCheckRefresh(id string, f host.Found) error {
 	cur, still := c.hub.Host(id)
 	if !still {
-		return Device{}, "", locales.Err(locales.MobileDeviceGone)
+		return locales.Err(locales.MobileDeviceGone)
 	}
 	updated, changed := refreshHostMetadata(cur, f)
 	var saveErr error
@@ -400,16 +396,12 @@ func (c *Core) applyCheckRefresh(id string, f host.Found) (Device, string, error
 		cur = updated
 		saveErr = c.hub.UpdateHost(cur)
 	}
-	matched := cmp.Or(cur.Key, f.MatchedKey)
 	if cur.Key == "" && f.MatchedKey != "" {
 		if err := c.hub.SetHostMatchedKey(cur.ID, f.MatchedKey); err != nil && saveErr == nil {
 			saveErr = err
 		}
-		if latest, ok := c.hub.Host(id); ok {
-			cur = latest
-		}
 	}
-	return c.device(cur), matched, saveErr
+	return saveErr
 }
 
 func refreshHostMetadata(cur sshlink.Host, f host.Found) (sshlink.Host, bool) {
@@ -499,13 +491,7 @@ func (c *Core) setPrefs(p prefsParams) error {
 		}
 	}
 	if p.BusySendMode != nil {
-		parsed := settings.ParseBusySendMode(*p.BusySendMode)
-		prev := s.BusySendMode()
-		err := s.SetBusySendMode(parsed)
-		if parsed != prev {
-			c.busySendRev++
-		}
-		if err != nil {
+		if err := s.SetBusySendMode(settings.ParseBusySendMode(*p.BusySendMode)); err != nil {
 			return err
 		}
 	}

@@ -251,7 +251,6 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 
 	var at Attachments
 	text, restored := b.Enter("s1", "box", &at, RestoreOptions{
-		SyncImages: false,
 		BuildThumb: func(im coreapi.Image) any { return "thumb:" + string(im.Data) },
 		CheckPath:  func(p string) (hostlink.PathKind, error) { return d.CheckPath(h, p) },
 	})
@@ -269,8 +268,7 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 
 	var at2 Attachments
 	b.Enter("s1", "box", &at2, RestoreOptions{
-		SyncImages: false,
-		CheckPath:  func(p string) (hostlink.PathKind, error) { return d.CheckPath(h, p) },
+		CheckPath: func(p string) (hostlink.PathKind, error) { return d.CheckPath(h, p) },
 	})
 	at2.Clear()
 	pendingPosts[0]()
@@ -282,7 +280,6 @@ func TestDraftBookAsyncRestoreAndStaleCallback(t *testing.T) {
 	valid := true
 	var at3 Attachments
 	b.Enter("s1", "box", &at3, RestoreOptions{
-		SyncImages: false,
 		StillValid: func() bool { return valid },
 	})
 	valid = false
@@ -369,7 +366,7 @@ func TestDraftBookAsyncRestoreKeepsImagesDuringEditAndLeave(t *testing.T) {
 	})
 
 	var att Attachments
-	text, restored := b.Enter("s1", "local", &att, RestoreOptions{SyncImages: false})
+	text, restored := b.Enter("s1", "local", &att, RestoreOptions{})
 	if !restored || text != "原文" || att.Loading != 1 || len(att.Images) != 0 {
 		t.Fatalf("Enter 初始状态不对：restored=%v text=%q loading=%d imgs=%d", restored, text, att.Loading, len(att.Images))
 	}
@@ -392,7 +389,7 @@ func TestDraftBookAsyncRestoreKeepsImagesDuringEditAndLeave(t *testing.T) {
 	}
 
 	var att2 Attachments
-	text2, restored2 := b.Enter("s1", "local", &att2, RestoreOptions{SyncImages: false})
+	text2, restored2 := b.Enter("s1", "local", &att2, RestoreOptions{})
 	if !restored2 || text2 != "改过的正文" {
 		t.Fatalf("二次 Enter 状态不对：restored=%v text=%q", restored2, text2)
 	}

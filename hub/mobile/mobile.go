@@ -1,8 +1,8 @@
 // Package mobile 是 Android（经 hub/androidbridge 与 cmd/zeta-hub）的移动端核心桥：
-// 把桌面版的中枢（hub）跑在手机上，SSH 认证经 Android 注入的密钥库端口完成（不读 ~/.ssh），向上层只露按方法名调用的 JSON
-// Call 和「有变化了」回调。
+// 把桌面版的中枢（hub）跑在手机上，SSH 认证经 Android 注入的密钥库端口完成（不读 ~/.ssh），向上层只露按方法名调用的
+// CallValueWith 和「有变化了」回调。
 //
-// 中枢的方法要在同一个线程上调（见 hub 的包说明）。这里自己起一个 goroutine 当那个线程：中枢的 post 和界面的每次 Call
+// 中枢的方法要在同一个线程上调（见 hub 的包说明）。这里自己起一个 goroutine 当那个线程：中枢的 post 和界面的每次调用
 // 都排进它，逐个跑完后通知界面一次。会阻塞的（探测）不进这个 goroutine，在调用方的线程上跑。
 package mobile
 
@@ -87,7 +87,6 @@ type Core struct {
 	modelTokens  map[string]*modelToken
 	relay        *relayDraft
 	said         map[string]saidHarnesses
-	busySendRev  uint64
 	draftsRowRev uint64
 
 	awayUrgent      atomic.Bool
@@ -430,22 +429,9 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 	return res, nil
 }
 
-// Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
+// CallValueWith 调一个方法并通过 deliver 直接交付类型化的 (result, err)，供同进程调用方跳过中间 JSON 编解码与错误字段反解。
+// 对于在核心 goroutine 上完成的方法，deliver 在本次任务返回前调用，早于本批结束的 changed 通知和后续推送。
 // 可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
-func (c *Core) Call(method string, params []byte) (out []byte) {
-	c.CallWith(method, params, func(b []byte) { out = b })
-	return out
-}
-
-// CallWith 同 Call，只是通过 deliver 交付应答：对于在核心 goroutine 上完成的方法，deliver 在核心 goroutine 本次任务返回前调用，
-// 从而在写出通道应答时严格早于本批结束的 changed 通知和后续推送。
-func (c *Core) CallWith(method string, params []byte, deliver func([]byte)) {
-	c.CallValueWith(method, params, func(result any, err error) {
-		deliver(marshalReply(result, err))
-	})
-}
-
-// CallValueWith 同 CallWith，但直接交付类型化的 (result, err)，供同进程调用方跳过中间 JSON 编解码与错误字段反解。
 func (c *Core) CallValueWith(method string, params []byte, deliver func(any, error)) {
 	var once sync.Once
 	finish := func(result any, err error) {
@@ -465,18 +451,6 @@ func (c *Core) CallValueWith(method string, params []byte, deliver func(any, err
 		return
 	}
 	c.dispatchWith(method, params, finish)
-}
-
-func marshalReply(result any, err error) []byte {
-	if err != nil {
-		out, _ := json.Marshal(ErrorReply{Error: locales.ErrorText(err)})
-		return out
-	}
-	out, merr := json.Marshal(result)
-	if merr != nil {
-		out, _ = json.Marshal(ErrorReply{Error: merr.Error()})
-	}
-	return out
 }
 
 var ok = OKReply{OK: true}
@@ -627,36 +601,20 @@ func (c *Core) session(backend, id string) (hostlink.Session, bool) {
 	return c.hub.Session(backend, id)
 }
 
-// Probed 是探测（probe）与连接检查（device.check）共用的单一结果结构：
-// 探测时带 Token 供 add 使用，检查已有设备时带更新后的 Device，指纹变化时 HostKeyChanged 为真并带回新公钥与指纹。
+// Probed 是探测（probe）与连接检查（device.check）共用的结果：
+// 探测时带 Token 供 add 使用，指纹变化时 HostKeyChanged 为真并带回新公钥。
 type Probed struct {
-	Token          string  `json:"token"`
-	Summary        string  `json:"summary"`
-	Hostname       string  `json:"hostname"`
-	Fingerprint    string  `json:"fingerprint"`
-	Home           string  `json:"home,omitempty"`
-	Agy            string  `json:"agy,omitempty"`
-	Codex          string  `json:"codex,omitempty"`
-	System         string  `json:"system,omitempty"`
-	HostKey        string  `json:"host_key,omitempty"`
-	HostKeyChanged bool    `json:"host_key_changed,omitempty"`
-	MatchedKey     string  `json:"matched_key,omitempty"`
-	Device         *Device `json:"device,omitempty"`
+	Token          string `json:"token"`
+	Summary        string `json:"summary"`
+	HostKey        string `json:"host_key,omitempty"`
+	HostKeyChanged bool   `json:"host_key_changed,omitempty"`
 }
 
-func probedFromFound(f host.Found, token, matched string, dev *Device) Probed {
+func probedFromFound(f host.Found, token string) Probed {
 	return Probed{
-		Token:       token,
-		Summary:     f.Summary(),
-		Hostname:    f.Hostname,
-		Fingerprint: sshlink.Fingerprint(f.HostKey),
-		Home:        f.Home,
-		Agy:         f.Agy,
-		Codex:       f.Codex,
-		System:      f.System,
-		HostKey:     f.HostKey,
-		MatchedKey:  matched,
-		Device:      dev,
+		Token:   token,
+		Summary: f.Summary(),
+		HostKey: f.HostKey,
 	}
 }
 
@@ -665,16 +623,14 @@ func probeError(err error) (Probed, error) {
 	if errors.As(err, &changed) {
 		return Probed{
 			HostKey:        changed.Seen,
-			Fingerprint:    sshlink.Fingerprint(changed.Seen),
 			HostKeyChanged: true,
 		}, nil
 	}
 	return Probed{}, err
 }
 
-// AddReply 是 add 的结果：新设备的编号和完整设备投影。
+// AddReply 是 add 的结果：完整设备投影。
 type AddReply struct {
-	ID     string `json:"id"`
 	Device Device `json:"device"`
 }
 
@@ -691,5 +647,5 @@ func (c *Core) add(token string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return AddReply{ID: x.ID, Device: c.device(x)}, nil
+	return AddReply{Device: c.device(x)}, nil
 }

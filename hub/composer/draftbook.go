@@ -37,11 +37,8 @@ type DraftBookOptions struct {
 type RestoreOptions struct {
 	// RestoreEditor 在恢复内存快照时同步还原输入框。
 	RestoreEditor func(DraftSnapshot)
-	// SyncImages 为真时同步读取盘上图片字节（无位图解码开销）；
-	// 为假时在后台读图并计入 Attachments.Loading，完成后回主循环写回。
-	SyncImages bool
-	BuildThumb func(coreapi.Image) any
-	CheckPath  func(string) (hostlink.PathKind, error)
+	BuildThumb    func(coreapi.Image) any
+	CheckPath     func(string) (hostlink.PathKind, error)
 	// StillValid 是后台恢复回调落回主循环时的额外有效性检查（已内置 Attachments.Gen 校验）。
 	StillValid func() bool
 }
@@ -334,29 +331,7 @@ func (b *DraftBook) restoreFromDisk(key string, att *Attachments, r drafts.Draft
 			uploaded = append(uploaded, f.Entry)
 		}
 	}
-	if opts.SyncImages {
-		b.restoreSyncImages(key, att, r.Images, uploaded, opts)
-		return
-	}
 	b.restoreAsync(key, att, r.Images, uploaded, opts)
-}
-
-func (b *DraftBook) restoreSyncImages(key string, att *Attachments, images []drafts.Image, uploaded []string, opts RestoreOptions) {
-	for _, d := range loadRestoredImages(b.store, images, opts.BuildThumb) {
-		att.AddImage(d.Image, d.ContentHash(), d.Thumb)
-		b.images[d.ContentHash()] = d.Image.Data
-	}
-	if len(uploaded) == 0 || opts.CheckPath == nil {
-		return
-	}
-	gen := att.Gen()
-	check, stillValid := opts.CheckPath, opts.StillValid
-	b.runner.run(func() {
-		missing := checkMissingPaths(uploaded, check)
-		b.runner.post(func() {
-			b.applyRestored(key, att, gen, nil, missing, stillValid)
-		})
-	})
 }
 
 func (b *DraftBook) restoreAsync(key string, att *Attachments, rawImages []drafts.Image, uploaded []string, opts RestoreOptions) {

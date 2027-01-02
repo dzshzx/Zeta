@@ -724,15 +724,15 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 	p := h.probe("alice@example.com")
 	added := decodeAs[mobile.AddReply](t, h.call("add", map[string]any{"token": p.Token}))
 	snapBefore, _ := h.fullState()
-	openedBefore := h.dev.Opened(added.ID)
-	onKeyMatched(added.ID, "k-imp")
+	openedBefore := h.dev.Opened(added.Device.ID)
+	onKeyMatched(added.Device.ID, "k-imp")
 	h.waitChangedAfter(snapBefore.Seq)
 	snapAfter, _ := h.fullState()
 	if len(snapAfter.Devices) != 1 || snapAfter.Devices[0].Key != "k-imp" {
 		t.Fatalf("onKeyMatched did not persist key into hub state: %+v", snapAfter.Devices)
 	}
-	if h.dev.Opened(added.ID) != openedBefore {
-		t.Fatalf("onKeyMatched tore down connection: before=%d after=%d", openedBefore, h.dev.Opened(added.ID))
+	if h.dev.Opened(added.Device.ID) != openedBefore {
+		t.Fatalf("onKeyMatched tore down connection: before=%d after=%d", openedBefore, h.dev.Opened(added.Device.ID))
 	}
 	h.wireMu.Lock()
 	for _, raw := range h.wireLog {
@@ -747,7 +747,7 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 	if snapCleared, _ := h.fullState(); snapCleared.Devices[0].Key != "" {
 		t.Fatalf("device.clear_key did not clear host key: %+v", snapCleared.Devices)
 	}
-	h.call("device.setkey", map[string]any{"id": added.ID, "key": "k-imp"})
+	h.call("device.setkey", map[string]any{"id": added.Device.ID, "key": "k-imp"})
 	if snapSet, _ := h.fullState(); snapSet.Devices[0].Key != "k-imp" {
 		t.Fatalf("device.setkey did not set imported key via list_keys: %+v", snapSet.Devices)
 	}
@@ -1474,7 +1474,7 @@ func TestBridgePendingMatchedFlushedAfterInit(t *testing.T) {
 	h1.initDefault(map[string]any{"dir": dir})
 	p := h1.probe("alice@example.com")
 	added := decodeAs[mobile.AddReply](t, h1.call("add", map[string]any{"token": p.Token}))
-	hostID := added.ID
+	hostID := added.Device.ID
 	_ = h1.request(map[string]any{"method": "shutdown"})
 	_ = h1.inW.Close()
 

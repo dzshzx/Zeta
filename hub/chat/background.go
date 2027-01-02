@@ -133,9 +133,6 @@ func (s State) BackgroundStatusIn(busy bool, lang string) BackgroundStatus {
 	return out
 }
 
-// RestActive 是工作流和协同队伍以外在跑的个数。
-func (s State) RestActive() int { return s.restActive(s.ExtraTasks()) }
-
 func (s State) restActive(extra []tasks.Task) int {
 	rest := State{Process: s.Process, Tasks: extra}
 	if s.AgentTree != nil {
@@ -160,12 +157,6 @@ func (s State) backgroundKind(workflow bool, rest int, extra []tasks.Task) strin
 // HasSwarmBoard 报告协同工作板有东西可看：有成员、多机不支持或读盘出错（错误只有空白不算）。
 func HasSwarmBoard(sw *coreapi.SwarmState) bool {
 	return sw != nil && (len(sw.Members) > 0 || sw.RemoteUnsupported || strings.TrimSpace(sw.ReadError) != "")
-}
-
-// BackgroundOrder 按最近开始的时刻排工作流、执行树、工作板与普通后台任务几类入口（即 BackgroundStatus.Order），新的在上；
-// 时刻相同时保持这里的先后。后三类入口有没有由调用方算好传进来，桌面端详情轨每帧画时不必再算一遍。
-func (s State) BackgroundOrder(hasTree, hasSwarm bool, extra []tasks.Task) []string {
-	return s.backgroundOrder(s.workflowStats().latest, hasTree, hasSwarm, extra)
 }
 
 func (s State) backgroundOrder(workflowAt int64, hasTree, hasSwarm bool, extra []tasks.Task) []string {

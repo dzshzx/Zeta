@@ -22,15 +22,9 @@ type rankChange struct {
 	rank float64
 }
 
-// CanMove：把会话 s 移到目标分组（targetPinned 决定是否置顶）里 target 的上方或下方是否有效：
-// 同组内挪完顺序变了，或跨组改变了置顶状态。target 为 nil 时仅允许跨组（例如拖入原本为空的置顶区，或拖到目标组首/尾）。
+// Move 把会话 s 移到目标分组（targetPinned 决定是否置顶）里 target 的上方或下方，返回是否执行了移动：
+// 同组内挪完顺序变了，或跨组改变了置顶状态时有效；target 为 nil 时仅允许跨组（例如拖入原本为空的置顶区，或拖到目标组首/尾）。
 // 使用上一次 Groups 计算的分组快照。
-func (h *Hub) CanMove(s hostlink.Session, target *hostlink.Session, targetPinned, below bool) bool {
-	_, _, _, ok := h.placement(s, target, targetPinned, below)
-	return ok
-}
-
-// Move 同 CanMove 那样把会话 s 移到目标分组与位置，返回是否执行了移动：
 // 新位置取落点上下两行 Rank 的中间（首位取下一个整数前的空隙，末位减 rankGap，浮点数分不开时均匀重排）；
 // 跨组时一并变更置顶状态（sessions.pin）并同步写入新位置（sessions.order）。
 // 界面先乐观更新，失败时回滚并将原因交给 failed（主线程上）。

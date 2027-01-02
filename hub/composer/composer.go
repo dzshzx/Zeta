@@ -178,11 +178,6 @@ func permissionMenusLocalized(loc sessionproto.HarnessInfo, mode string) []Permi
 	return out
 }
 
-// ModeChoicesForInfo 返回工具描述 info 按当前语言出好标签的有序模式选项列表。
-func ModeChoicesForInfo(info sessionproto.HarnessInfo) []Choice {
-	return modeChoicesLocalized(info.In(i18n.Locale()))
-}
-
 func modeChoicesLocalized(loc sessionproto.HarnessInfo) []Choice {
 	modes := loc.PermissionModeOptions
 	out := make([]Choice, 0, len(modes))
@@ -190,12 +185,6 @@ func modeChoicesLocalized(loc sessionproto.HarnessInfo) []Choice {
 		out = append(out, Choice{Value: m.Value, Name: m.Label})
 	}
 	return out
-}
-
-// ModeLabelForInfo 从工具描述 info 返回权限模式 mode 按当前语言显示的标签；
-// 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
-func ModeLabelForInfo(info sessionproto.HarnessInfo, mode string) string {
-	return modeLabelLocalized(info.In(i18n.Locale()), mode)
 }
 
 func modeLabelLocalized(loc sessionproto.HarnessInfo, mode string) string {
@@ -206,12 +195,6 @@ func modeLabelLocalized(loc sessionproto.HarnessInfo, mode string) string {
 		return loc.ModeUnset.Label
 	}
 	return mode
-}
-
-// ModeLabelFor 返回工具 harness 下权限模式 mode 按当前语言显示的标签；
-// 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
-func ModeLabelFor(harness, mode string) string {
-	return ModeLabelForInfo(chat.HarnessInfo(harness), mode)
 }
 
 func utf16ToRunesExact(text string, utf16Offset int) (int, bool) {

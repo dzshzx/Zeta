@@ -103,9 +103,6 @@ func TestMovePicksMidpointTopAndBottom(t *testing.T) {
 	}
 	for _, c := range cases {
 		h, d, id := manualHub(t, c.ranks)
-		if !h.CanMove(session(id, c.drag), sessionPtr(id, c.onto), false, c.below) {
-			t.Errorf("%s：说不能挪", c.what)
-		}
 		if !h.Move(session(id, c.drag), sessionPtr(id, c.onto), false, c.below, func(err error) { t.Error(err) }) {
 			t.Errorf("%s：没挪", c.what)
 			continue
@@ -151,8 +148,7 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	h, d, id := manualHub(t, []float64{400, 300, 200, 100}, "s0", "s1")
 	nope := func(what string, drag, onto string, targetPinned, below bool) {
 		t.Helper()
-		if h.CanMove(session(id, drag), sessionPtr(id, onto), targetPinned, below) ||
-			h.Move(session(id, drag), sessionPtr(id, onto), targetPinned, below, func(err error) { t.Error(err) }) {
+		if h.Move(session(id, drag), sessionPtr(id, onto), targetPinned, below, func(err error) { t.Error(err) }) {
 			t.Errorf("%s：挪了", what)
 		}
 	}
@@ -194,8 +190,7 @@ func TestMoveSameGroupGuardsAndCrossGroupPin(t *testing.T) {
 	}
 
 	h2, d2, id2 := manualHub(t, []float64{300, 200})
-	if !h2.CanMove(session(id2, "s1"), nil, true, false) ||
-		!h2.Move(session(id2, "s1"), nil, true, false, func(err error) { t.Error(err) }) {
+	if !h2.Move(session(id2, "s1"), nil, true, false, func(err error) { t.Error(err) }) {
 		t.Fatal("拖进空置顶区失败")
 	}
 	g2 := h2.Groups(time.Now(), hostlink.Session{})

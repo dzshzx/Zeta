@@ -32,7 +32,6 @@ type StateDelta struct {
 	State            *State     `json:"state,omitempty"`
 	Devices          *[]Device  `json:"devices,omitempty"`
 	DevicesDegraded  bool       `json:"devices_degraded,omitempty"`
-	BusySendMode     *string    `json:"busy_send_mode,omitempty"`
 	Listed           *string    `json:"listed,omitempty"`
 	Backend          *string    `json:"backend,omitempty"`
 	Sessions         *[]Session `json:"sessions,omitempty"`
@@ -87,7 +86,6 @@ type deltaCursor struct {
 	FGID      string                `json:"f,omitempty"`
 	FGActive  fgActiveSnap          `json:"fa,omitzero"`
 	Hub       hub.StateRevs         `json:"h"`
-	BusySend  uint64                `json:"bs,omitempty"`
 	Tomb      uint64                `json:"tb,omitempty"`
 	Side      uint64                `json:"sd,omitempty"`
 	Acct      uint64                `json:"ac,omitempty"`
@@ -129,7 +127,6 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 	sideHead := c.sidebar.headSeq()
 	acctSeq := c.accountsSeqValue()
 	quotaSeq := h.QuotaSeq()
-	busySend := c.busySendRev
 	draftsRow := c.draftsRowRev
 
 	curSess, curLocal := c.currentActiveSource()
@@ -152,7 +149,6 @@ func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
 		FGID:      fgID,
 		FGActive:  fgActive,
 		Hub:       hubRevs,
-		BusySend:  busySend,
 		Tomb:      tombHead,
 		Side:      sideHead,
 		Acct:      acctSeq,
@@ -232,10 +228,6 @@ func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed 
 		devices := c.buildDevices()
 		d.Devices = &devices
 		d.DevicesDegraded = h.Settings().LoadError() != nil
-	}
-	if next.BusySend != prev.BusySend {
-		mode := string(h.Settings().BusySendMode())
-		d.BusySendMode = &mode
 	}
 	if next.Hub.Listed != prev.Hub.Listed {
 		listed := ""
@@ -391,7 +383,6 @@ func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale
 	h := c.hub
 	st := State{
 		Seq:              seq,
-		BusySendMode:     string(h.Settings().BusySendMode()),
 		Backend:          h.Backend(),
 		Problem:          h.Problem(),
 		Devices:          c.buildDevices(),
@@ -440,9 +431,6 @@ func ApplyDelta(prev State, d StateDelta) State {
 	if d.Devices != nil {
 		next.Devices = slices.Clone(*d.Devices)
 		next.DevicesDegraded = d.DevicesDegraded
-	}
-	if d.BusySendMode != nil {
-		next.BusySendMode = *d.BusySendMode
 	}
 	if d.Listed != nil {
 		next.Listed = *d.Listed

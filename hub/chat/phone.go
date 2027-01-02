@@ -35,23 +35,6 @@ func (c *Conversation) SetDesiredPresence(away, silent bool) bool {
 	return c.optSeq > c.sentOptSeq
 }
 
-func (c *Conversation) applyOptions(ctx context.Context, mutate func(*coreapi.Options)) error {
-	c.mu.Lock()
-	mutate(&c.spec.Options)
-	c.optSeq++
-	c.mu.Unlock()
-	return c.FlushOptions(ctx)
-}
-
-// SetBaseOptions 更新除 Away 与 Silent 外的进程选项并统一经 FlushOptions 串行下发，避免并发覆盖后台/静默状态。
-func (c *Conversation) SetBaseOptions(ctx context.Context, o coreapi.Options) error {
-	return c.applyOptions(ctx, func(cur *coreapi.Options) {
-		o.Away = cur.Away
-		o.Silent = cur.Silent
-		*cur = o
-	})
-}
-
 // FlushOptions 在单对话串行锁保护下把最新 Options 下发给核心；
 // 若下发期间又有新改动，则自动再冲刷一轮，避免并发切换乱序覆盖；若失败则保留未对齐序号供下次重试。
 func (c *Conversation) FlushOptions(ctx context.Context) error {

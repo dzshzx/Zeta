@@ -43,35 +43,3 @@ func HasLastTurnChanges(list []items.Item) bool {
 	}
 	return false
 }
-
-// LastTurnChanges 按第一次修改的先后归组。未完成的工具和失败的调用不算已写入。
-func LastTurnChanges(list []items.Item) []TurnChange {
-	start := len(list)
-	for start > 0 && list[start-1].Kind != items.User {
-		start--
-	}
-	var changes []TurnChange
-	indices := make(map[string]int)
-	for _, it := range list[start:] {
-		for j := range it.Steps {
-			step := &it.Steps[j]
-			path := changedPath(step)
-			if path == "" {
-				continue
-			}
-			d := step.Diff
-			i, ok := indices[path]
-			if !ok {
-				i = len(changes)
-				indices[path] = i
-				changes = append(changes, TurnChange{Path: path})
-			}
-			f := &changes[i]
-			f.Edits = append(f.Edits, TurnEdit{ID: step.ID, Version: step.DetailVer, Diff: d})
-			added, removed, _ := d.Counts()
-			f.Added += added
-			f.Deleted += removed
-		}
-	}
-	return changes
-}

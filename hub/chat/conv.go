@@ -209,11 +209,6 @@ func resolveSpecHarness(spec Spec) (Spec, string, error) {
 	return spec, parsed, nil
 }
 
-func newConversation(client *Client, name string, spec Spec, slot string, fence uint64) *Conversation {
-	resolved, h, harnessErr := resolveSpecHarness(spec)
-	return newResolvedConversation(client, name, resolved, h, harnessErr, slot, fence)
-}
-
 func newResolvedConversation(client *Client, name string, spec Spec, harness string, harnessErr error, slot string, fence uint64) *Conversation {
 	seed := spec.Seed
 	spec.BeforeOpen = nil

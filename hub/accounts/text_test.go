@@ -137,14 +137,8 @@ func TestFormatExtraAcrossAgents(t *testing.T) {
 	})
 }
 
-func TestFormatExtraLegacyAndLargeCredits(t *testing.T) {
+func TestFormatExtraLargeAndNegZeroCredits(t *testing.T) {
 	dp0 := 0
-	legacyAgy := FormatExtra(coreapi.QuotaExtra{
-		Enabled: true, LimitMin: new(233100.0), Currency: "credits", DecimalPlaces: nil,
-	}, "antigravity")
-	if legacyAgy.Label != "AI Credits" || legacyAgy.Value != "剩余 2,331 积分" {
-		t.Fatalf("legacy agy = %+v", legacyAgy)
-	}
 	hugeCredits := FormatExtra(coreapi.QuotaExtra{
 		Enabled: true, BalanceMin: new(1e20), Currency: "credits", DecimalPlaces: &dp0,
 	}, "codex")

@@ -153,7 +153,7 @@ func TestClear(t *testing.T) {
 func TestParseSkipsGarbage(t *testing.T) {
 	data := "2026-11-23 10:00:00.001 信息 [应用] 好的\n半行坏的\n    坏的后续\n2026-11-23 10:00:00.002 未知 [应用] 认不出的轻重\n" +
 		"2026-11-23 10:00:00.003 警告 [设备] 也好\n    第二行\n"
-	got := Parse([]byte(data))
+	got := ParseIn([]byte(data), nil)
 	if len(got) != 2 || got[0].Message != "好的" || got[1].Message != "也好\n第二行" || got[1].Topic != Device {
 		t.Fatalf("%+v", got)
 	}
@@ -206,7 +206,7 @@ func TestFormatAndOpenRespectLocation(t *testing.T) {
 	if len(defBack) != 1 || !defBack[0].At.Equal(utc) {
 		t.Fatalf("默认时区重读 UTC 写入后时刻漂移：%+v，期望 %v", defBack, utc)
 	}
-	parsed := Parse([]byte(Format(Entry{At: utc, Level: Info, Topic: App, Message: "直调 Format"})))
+	parsed := ParseIn([]byte(FormatIn(Entry{At: utc, Level: Info, Topic: App, Message: "直调 FormatIn"}, nil)), nil)
 	if len(parsed) != 1 || !parsed[0].At.Equal(utc) {
 		t.Fatalf("Format/Parse 往返 UTC 时刻漂移：%+v，期望 %v", parsed, utc)
 	}

@@ -100,7 +100,7 @@ func TestToolDetailFromConvRPC(t *testing.T) {
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
 	p := probeDevice(t, c, "me@box", "")
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	backend := added.ID
+	backend := added.Device.ID
 
 	var gotCalls []string
 	d.Handle("conv.tool_detail", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
@@ -224,7 +224,7 @@ func TestMobileToolDetailFullAndNoticeDetail(t *testing.T) {
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
 	p := probeDevice(t, c, "me@box", "")
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	backend := added.ID
+	backend := added.Device.ID
 
 	var gotFullReq string
 	var gotNoticeReq string

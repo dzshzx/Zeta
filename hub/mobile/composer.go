@@ -397,25 +397,23 @@ func (c *Core) projectComposer(ch *hub.Chat, s chat.State, convCanSwitch bool, l
 	return v
 }
 
-// Prompt 是常用指令的一条：Title 是显示的名字（没起名时取内容开头）。
+// Prompt 是常用指令的一条。
 type Prompt struct {
-	ID    string `json:"id"`
-	Name  string `json:"name"`
-	Text  string `json:"text"`
-	Title string `json:"title"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Text string `json:"text"`
 }
 
-// Prompts 是方法 prompts 的结果：Full 时不能再加。
+// Prompts 是方法 prompts 的结果。
 type Prompts struct {
 	List []Prompt `json:"list"`
-	Full bool     `json:"full"`
 }
 
 func (c *Core) prompts() Prompts {
 	list := c.hub.Prompts()
-	out := Prompts{List: []Prompt{}, Full: len(list) >= settings.MaxPrompts}
+	out := Prompts{List: []Prompt{}}
 	for _, p := range list {
-		out.List = append(out.List, Prompt{ID: p.ID, Name: p.Name, Text: p.Text, Title: p.DisplayName()})
+		out.List = append(out.List, Prompt{ID: p.ID, Name: p.Name, Text: p.Text})
 	}
 	return out
 }

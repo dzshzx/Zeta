@@ -398,21 +398,6 @@ func (h *Hub) ActiveTodoCounts(current hostlink.Session, local Local) (c TodoCou
 	return c
 }
 
-// ActiveChatCounts 统计侧栏所列各台上进行中对话的各状态数量，避免为角标构造并排序完整列表。
-func (h *Hub) ActiveChatCounts(current hostlink.Session, local Local) (waiting, answering, background int) {
-	h.forEachActiveChat(current, local, false, func(item ActiveChat) {
-		switch {
-		case item.NeedsApproval():
-			waiting++
-		case item.Activity.State == "answering":
-			answering++
-		case !item.Unread:
-			background++
-		}
-	})
-	return waiting, answering, background
-}
-
 func activeChatBucket(x ActiveChat) int {
 	switch {
 	case x.NeedsApproval():

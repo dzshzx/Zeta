@@ -250,9 +250,6 @@ func clean(message string) string {
 	return s
 }
 
-// Format 按系统默认时区把一条记录写成文件里的一行（带换行，与 Parse 互逆）：时间、轻重、[类别]、消息；消息里的换行后面缩进四个空格。
-func Format(e Entry) string { return FormatIn(e, time.Local) }
-
 // FormatIn 按指定时区 loc 把一条记录写成文件里的一行（loc 为 nil 时回退系统默认时区，与 ParseIn 互逆）。
 func FormatIn(e Entry, loc *time.Location) string {
 	if loc == nil {
@@ -262,10 +259,7 @@ func FormatIn(e Entry, loc *time.Location) string {
 		strings.ReplaceAll(e.Message, "\n", "\n    ") + "\n"
 }
 
-// Parse 按系统默认时区解析 Format 写的各行。
-func Parse(data []byte) []Entry { return ParseIn(data, time.Local) }
-
-// ParseIn 按指定时区解析 Format 写的各行：缩进四个空格的行接在上一条后面；认不出的行跳过。
+// ParseIn 按指定时区解析 FormatIn 写的各行：缩进四个空格的行接在上一条后面；认不出的行跳过。
 func ParseIn(data []byte, loc *time.Location) []Entry {
 	if loc == nil {
 		loc = time.Local

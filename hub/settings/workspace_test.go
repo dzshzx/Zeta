@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
@@ -67,7 +68,7 @@ func TestWorkspaceIsolationAndCleanup(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.DeleteWorkspace("remote", "codex", "a"); err != nil {
+	if err := s.DeleteWorkspaces([]hostlink.Session{{Backend: "remote", Harness: "codex", ID: "a"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetHosts([]sshlink.Host{{ID: "remote", Target: "remote"}}); err != nil {

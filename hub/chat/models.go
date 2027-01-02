@@ -523,11 +523,6 @@ func modelEffortSuffix(model string) string {
 	return ""
 }
 
-// ModelShowsEffort 报告模型名或模型 ID 是否已包含思考强度后缀（如 -high、-xhigh 或 (High)）。
-func ModelShowsEffort(model string) bool {
-	return modelEffortSuffix(model) != ""
-}
-
 // SubagentModelParts 返回子代理面板要展示的模型名与需额外补显的思考强度：
 // 声明了 SubagentRawModel 能力的工具直接保留远程返回的完整模型名/ID（不做元素名精简，也不剥离 -tiered 或思考强度后缀），其余工具沿用 ModelName；
 // 仅当展示模型名本身已体现同一思考强度档位时才省去 extraEffort，避免把如 qwen-max + high 或不匹配的真实思考强度静默吞掉。

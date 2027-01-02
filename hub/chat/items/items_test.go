@@ -252,8 +252,8 @@ func TestImageCacheKey(t *testing.T) {
 	f1 := Image{Kind: File, Path: "/a.png", Version: "1-2"}
 	f2 := Image{Kind: File, Path: "/a.png", Version: "3-4"}
 	f0 := Image{Kind: File, Path: "/a.png"}
-	if f1.CacheKey() == f2.CacheKey() || f1.CacheKey() == f0.CacheKey() || f1.Remote() || f1.FilePath() != "/a.png" {
-		t.Errorf("文件图缓存键不对：f1=%q f2=%q f0=%q path=%q", f1.CacheKey(), f2.CacheKey(), f0.CacheKey(), f1.FilePath())
+	if f1.CacheKey() == f2.CacheKey() || f1.CacheKey() == f0.CacheKey() || f1.Remote() {
+		t.Errorf("文件图缓存键不对：f1=%q f2=%q f0=%q", f1.CacheKey(), f2.CacheKey(), f0.CacheKey())
 	}
 	r := Image{Kind: Remote, URL: "https://example.com/x.png"}
 	if !r.Remote() || r.CacheKey() != "remote:https://example.com/x.png" {

@@ -47,7 +47,7 @@ func addBareDevice(t *testing.T, c *Core) string {
 	t.Helper()
 	p := probeDevice(t, c, "me@box", "")
 	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	return added.ID
+	return added.Device.ID
 }
 
 func device(t *testing.T, c *Core, id string) Device {
@@ -142,12 +142,8 @@ func TestPrefs(t *testing.T) {
 	}
 }
 
-func TestBusySendModePrefsAndDelta(t *testing.T) {
+func TestBusySendModePrefs(t *testing.T) {
 	c, _ := newCore(t)
-	dc := newDeltaClient(t, c)
-	if dc.state.BusySendMode != string(settings.BusySendAfterStep) {
-		t.Fatalf("initial BusySendMode = %q, want %q", dc.state.BusySendMode, settings.BusySendAfterStep)
-	}
 	if got := call[Prefs](t, c, "prefs", nil).BusySendMode; got != string(settings.BusySendAfterStep) {
 		t.Fatalf("prefs BusySendMode = %q, want %q", got, settings.BusySendAfterStep)
 	}
@@ -162,24 +158,12 @@ func TestBusySendModePrefsAndDelta(t *testing.T) {
 		{"interrupt", string(settings.BusySendInterrupt)},
 		{"unknown", string(settings.BusySendAfterStep)},
 	} {
-		prev := dc.state.BusySendMode
 		call[OKReply](t, c, "prefs.set", map[string]any{"busy_send_mode": tc.in})
 		if got := call[Prefs](t, c, "prefs", nil).BusySendMode; got != tc.want {
 			t.Fatalf("prefs.set(%q) -> prefs %q, want %q", tc.in, got, tc.want)
 		}
-		d := dc.pull(t, c)
-		if d.Full {
-			t.Fatalf("prefs.set(%q) should not require full delta", tc.in)
-		}
-		if tc.want != prev {
-			if d.BusySendMode == nil || *d.BusySendMode != tc.want {
-				t.Fatalf("prefs.set(%q) delta BusySendMode = %v, want %q", tc.in, d.BusySendMode, tc.want)
-			}
-		} else if d.BusySendMode != nil {
-			t.Fatalf("unchanged prefs.set(%q) should not emit BusySendMode delta: %v", tc.in, *d.BusySendMode)
-		}
-		if dc.state.BusySendMode != tc.want {
-			t.Fatalf("applied BusySendMode = %q, want %q", dc.state.BusySendMode, tc.want)
+		if got := string(c.hub.Settings().BusySendMode()); got != tc.want {
+			t.Fatalf("stored BusySendMode = %q, want %q", got, tc.want)
 		}
 	}
 }
@@ -204,41 +188,42 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	c.keys = &stubMobileKeyStore{ids: []string{"k-1"}}
 	hostKey := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	first := addProbed(t, c, d, "me@10.0.0.1:2222", "k-1", host.Found{Home: "/home/me", Hostname: "ws", HostKey: hostKey})
-	if first.ID == "" || first.Device.ID != first.ID || first.Device.HostKey != hostKey || first.Device.Key != "k-1" {
+	firstID := first.Device.ID
+	if firstID == "" || first.Device.HostKey != hostKey || first.Device.Key != "k-1" {
 		t.Fatalf("first add = %+v", first)
 	}
-	call[OKReply](t, c, "device.rename", map[string]string{"id": first.ID, "name": "工作站"})
+	call[OKReply](t, c, "device.rename", map[string]string{"id": firstID, "name": "工作站"})
 	second := addProbed(t, c, d, "me@10.0.0.2:2222", "", host.Found{Home: "/home/zeta", HostKey: hostKey, Agy: "1.2.3"})
-	call[OKReply](t, c, "connect", map[string]any{"id": second.ID, "on": false})
+	call[OKReply](t, c, "connect", map[string]any{"id": second.Device.ID, "on": false})
 
 	list := fullState(t, c).Devices
-	if len(list) != 2 || list[0].ID != first.ID || list[0].CustomName != "工作站" || list[0].HostKey != hostKey || !list[1].Off {
+	if len(list) != 2 || list[0].ID != firstID || list[0].CustomName != "工作站" || list[0].HostKey != hostKey || !list[1].Off {
 		t.Fatalf("devices = %+v", list)
 	}
 
 	call[OKReply](t, c, "list", map[string]string{"id": ""})
-	call[OKReply](t, c, "backend", map[string]string{"id": second.ID})
+	call[OKReply](t, c, "backend", map[string]string{"id": second.Device.ID})
 	st := fullState(t, c)
-	if st.Backend != second.ID || st.Listed != "" {
+	if st.Backend != second.Device.ID || st.Listed != "" {
 		t.Fatalf("list all + backend 后 state = backend:%q listed:%q", st.Backend, st.Listed)
 	}
 
-	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "agy"})
-	if got := device(t, c, first.ID).Settings.DefaultHarness; got != "agy" {
+	call[OKReply](t, c, "device.setharness", map[string]any{"id": firstID, "harness": "agy"})
+	if got := device(t, c, firstID).Settings.DefaultHarness; got != "agy" {
 		t.Fatalf("改默认工具后 = %q, want agy", got)
 	}
 
 	call[OKReply](t, c, "pins.import", map[string]any{
-		"pins": []string{first.ID + "/s1", "local-1", first.ID + "/s1"},
+		"pins": []string{firstID + "/s1", "local-1", firstID + "/s1"},
 	})
 	gotPins := call[PinsReply](t, c, "pins.list", nil).Pins
-	if !slices.Equal(gotPins, []string{first.ID + "/s1"}) {
+	if !slices.Equal(gotPins, []string{firstID + "/s1"}) {
 		t.Fatalf("pins.list = %v", gotPins)
 	}
-	d.Push(first.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s-core", Pinned: true}}})
+	d.Push(firstID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s-core", Pinned: true}}})
 	c.Do(func() {})
 	gotPins = call[PinsReply](t, c, "pins.list", nil).Pins
-	wantCore := first.ID + "/s-core"
+	wantCore := firstID + "/s-core"
 	foundCore := false
 	for _, k := range gotPins {
 		if k == wantCore {
@@ -257,7 +242,7 @@ func TestDeviceTrustHostKeyClearKeyAndCheck(t *testing.T) {
 
 	key1 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	key2 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
-	id := addProbed(t, c, d, "me@box", "k-1", host.Found{Home: "/home/me", Hostname: "old-host", HostKey: key1}).ID
+	id := addProbed(t, c, d, "me@box", "k-1", host.Found{Home: "/home/me", Hostname: "old-host", HostKey: key1}).Device.ID
 
 	if got := failed(t, c, "device.trust_hostkey", map[string]string{"id": id, "host_key": "not-a-key"}); got != locales.SshInvalidAcceptHostKey() {
 		t.Fatalf("bad host key err = %q", got)
@@ -288,9 +273,9 @@ func TestDeviceTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	}
 	openedBefore = d.Opened(id)
 	chk := call[Probed](t, c, "device.check", map[string]string{"id": id})
-	if chk.HostKeyChanged || chk.Home != "/home/newme" || chk.Hostname != "new-host" || chk.MatchedKey != "k-1" ||
-		chk.Device == nil || chk.Device.DefaultCwd != "/home/newme" || chk.Device.Key != "k-1" {
-		t.Fatalf("device.check ok = %+v", chk)
+	dev := device(t, c, id)
+	if chk.HostKeyChanged || dev.Home != "/home/newme" || dev.Hostname != "new-host" || dev.DefaultCwd != "/home/newme" || dev.Key != "k-1" {
+		t.Fatalf("device.check ok = %+v, dev = %+v", chk, dev)
 	}
 	if d.Opened(id) != openedBefore {
 		t.Fatalf("device.check should not tear down connection: before=%d after=%d", openedBefore, d.Opened(id))
@@ -299,7 +284,7 @@ func TestDeviceTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	key3 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	d.Probes["me@box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: key3}}
 	chkChanged := call[Probed](t, c, "device.check", map[string]string{"id": id})
-	if !chkChanged.HostKeyChanged || chkChanged.HostKey != key3 || chkChanged.Fingerprint != sshlink.Fingerprint(key3) {
+	if !chkChanged.HostKeyChanged || chkChanged.HostKey != key3 {
 		t.Fatalf("device.check changed = %+v", chkChanged)
 	}
 }
@@ -311,15 +296,9 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 	d.Probes["auto@box"] = hubtest.Probe{Found: foundAuto}
 
 	p1 := probeDevice(t, c, "auto@box", "")
-	if p1.MatchedKey != "k-matched" {
-		t.Fatalf("p1.MatchedKey = %q, want k-matched", p1.MatchedKey)
-	}
 	call[AddReply](t, c, "add", map[string]string{"token": p1.Token})
 
 	p2 := probeDevice(t, c, "explicit@box", sshlink.KeyZeta)
-	if p2.MatchedKey != sshlink.KeyZeta {
-		t.Fatalf("p2.MatchedKey = %q, want %q", p2.MatchedKey, sshlink.KeyZeta)
-	}
 	call[AddReply](t, c, "add", map[string]string{"token": p2.Token})
 
 	if got := d.ProbedKeys(); len(got) != 2 || got[0] != "" || got[1] != sshlink.KeyZeta {
@@ -552,7 +531,7 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	if got := failed(t, c, "probe", map[string]string{"target": "me@box", "expected": hk.HostKey}); got != locales.SshTimeout() || strings.Contains(strings.ToLower(got), "context deadline exceeded") {
 		t.Fatalf("probe deadline err = %q, want %q", got, locales.SshTimeout())
 	}
-	if got := failed(t, c, "device.check", map[string]string{"id": added.ID}); got != locales.SshTimeout() || strings.Contains(strings.ToLower(got), "context deadline exceeded") {
+	if got := failed(t, c, "device.check", map[string]string{"id": added.Device.ID}); got != locales.SshTimeout() || strings.Contains(strings.ToLower(got), "context deadline exceeded") {
 		t.Fatalf("device.check deadline err = %q, want %q", got, locales.SshTimeout())
 	}
 	spy.verifiedErr = nil
@@ -560,7 +539,7 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 	// 第 1 步与第 2 步之间主机密钥变更：返回 host_key_changed 且不签发 token
 	spy.verifiedErr = &sshlink.HostKeyChangedError{Seen: key2}
 	changed := call[Probed](t, c, "probe", map[string]string{"target": "me@box", "expected": hk.HostKey})
-	if !changed.HostKeyChanged || changed.Token != "" || changed.HostKey != key2 || changed.Fingerprint != sshlink.Fingerprint(key2) {
+	if !changed.HostKeyChanged || changed.Token != "" || changed.HostKey != key2 {
 		t.Fatalf("probe host key changed = %+v", changed)
 	}
 	c.mu.Lock()
@@ -573,8 +552,8 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 
 	// device.check 走 ProbeVerified
 	verifiedBefore := spy.verifiedCalls
-	chk := call[Probed](t, c, "device.check", map[string]string{"id": added.ID})
-	if chk.HostKeyChanged || chk.HostKey != key1 || chk.Device == nil {
+	chk := call[Probed](t, c, "device.check", map[string]string{"id": added.Device.ID})
+	if chk.HostKeyChanged || chk.HostKey != key1 || device(t, c, added.Device.ID).HostKey != key1 {
 		t.Fatalf("device.check = %+v", chk)
 	}
 	if spy.verifiedCalls != verifiedBefore+1 {
@@ -584,24 +563,24 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 
 	// 存量设备缺失或损坏 HostKey 时，device.check 也 fail-closed
 	c.Do(func() {
-		x, _ := c.hub.Host(added.ID)
+		x, _ := c.hub.Host(added.Device.ID)
 		x.HostKey = ""
 		if err := c.hub.UpdateHost(x); err != nil {
 			t.Fatal(err)
 		}
 	})
 	verifiedBefore = spy.verifiedCalls
-	if got := failed(t, c, "device.check", map[string]string{"id": added.ID}); got != wantMissing {
+	if got := failed(t, c, "device.check", map[string]string{"id": added.Device.ID}); got != wantMissing {
 		t.Fatalf("device.check empty hostkey err = %q, want %q", got, wantMissing)
 	}
 	c.Do(func() {
-		x, _ := c.hub.Host(added.ID)
+		x, _ := c.hub.Host(added.Device.ID)
 		x.HostKey = "corrupt!!!"
 		if err := c.hub.UpdateHost(x); err != nil {
 			t.Fatal(err)
 		}
 	})
-	if got := failed(t, c, "device.check", map[string]string{"id": added.ID}); got != locales.SshCorruptHostKey() {
+	if got := failed(t, c, "device.check", map[string]string{"id": added.Device.ID}); got != locales.SshCorruptHostKey() {
 		t.Fatalf("device.check corrupt hostkey err = %q, want %q", got, locales.SshCorruptHostKey())
 	}
 	if spy.verifiedCalls != verifiedBefore {
@@ -611,12 +590,12 @@ func TestTwoStepTOFUHostKeyFetchProbeAndCheck(t *testing.T) {
 
 	// device.setkey 不触发 ProbeVerified，直接更新密钥
 	c.keys = &stubMobileKeyStore{ids: []string{"k-1"}}
-	call[OKReply](t, c, "device.setkey", map[string]string{"id": added.ID, "key": "k-1"})
+	call[OKReply](t, c, "device.setkey", map[string]string{"id": added.Device.ID, "key": "k-1"})
 	if spy.verifiedCalls != verifiedBefore {
 		t.Fatalf("device.setkey must not probe: verified=%d (before=%d)",
 			spy.verifiedCalls, verifiedBefore)
 	}
-	if got := device(t, c, added.ID).Key; got != "k-1" {
+	if got := device(t, c, added.Device.ID).Key; got != "k-1" {
 		t.Fatalf("device key after setkey = %q, want k-1", got)
 	}
 }

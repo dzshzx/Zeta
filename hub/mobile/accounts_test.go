@@ -213,8 +213,11 @@ func TestRelayDraft(t *testing.T) {
 	call[map[string]bool](t, c, "relay.edit", map[string]string{"id": id, "harness": "agy", "name": "r1"})
 	call[map[string]bool](t, c, "relay.draft", map[string]string{"id": id, "harness": "agy", "name": "改名", "base_url": "https://r2", "model": "m2"})
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
-	if d := v.Draft; d == nil || d.Create || d.Name != "r1" || d.BaseURL != "https://r2" || d.KeyEditable || !d.Ready || !d.CanFetch {
+	if d := v.Draft; d == nil || !d.Ready || !d.CanFetch {
 		t.Fatalf("草稿 %+v", v.Draft)
+	}
+	if r := c.relay.d; r.Create || r.Name != "r1" || r.BaseURL != "https://r2" || r.KeyEditable {
+		t.Fatalf("草稿源状态 %+v", r)
 	}
 	call[map[string]bool](t, c, "relay.fetch", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool { m, ok := c.relay.d.Models(); return ok && len(m) == 2 })

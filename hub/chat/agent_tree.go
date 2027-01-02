@@ -707,11 +707,6 @@ func (b AgentTreeBoard) filterChoiceNodes() []*AgentTreeBoardNode {
 	return out
 }
 
-// AgentTreeActiveDetail 返回单行化并去重后的当前活跃标签与动作（无则返回空串）。
-func AgentTreeActiveDetail(s *coreapi.AgentTreeState) string {
-	return AgentTreeActiveDetailIn(s, "")
-}
-
 // AgentTreeActiveDetailIn 返回按界面语言 lang 本地化、单行化并去重后的当前活跃标签与动作（无则返回空串）。
 func AgentTreeActiveDetailIn(s *coreapi.AgentTreeState, lang string) string {
 	if s == nil {

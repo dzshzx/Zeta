@@ -113,12 +113,6 @@ func (s *Settings) SetWorkspace(backend, harness, sessionID string, w Workspace)
 	})
 }
 
-// DeleteWorkspace 只删除指定工具的这条会话。
-func (s *Settings) DeleteWorkspace(backend, harness, sessionID string) error {
-	key := workspaceKey{backend, harness, sessionID}
-	return s.filterWorkspaces(func(k workspaceKey) bool { return k != key })
-}
-
 // DeleteWorkspaces 在核心确认删除后批量清理，只写一次设置文件。
 func (s *Settings) DeleteWorkspaces(deleted []hostlink.Session) error {
 	if len(deleted) == 0 {

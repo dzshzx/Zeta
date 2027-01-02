@@ -69,7 +69,6 @@ func TestJSONContractFixtures(t *testing.T) {
 		{file: "state_delta_empty.json", value: StateDelta{Seq: 3, BaseSeq: 3}, make: func() any { return new(StateDelta) }},
 		{file: "state_delta_patch.json", value: patchDelta, make: func() any { return new(StateDelta) }},
 		{file: "state_delta_full.json", value: StateDelta{Seq: 5, BaseSeq: 0, Full: true, State: &emptyFullState}, make: func() any { return new(StateDelta) }},
-		{file: "error_reply.json", value: ErrorReply{Error: "unknown method: nope"}, make: func() any { return new(ErrorReply) }},
 		{file: "ok_reply.json", value: OKReply{OK: true}, make: func() any { return new(OKReply) }},
 		{file: "action_confirm_reply.json", value: ActionReply{OK: false, Confirm: &hub.ActionConfirm{
 			Title:   "结束这个对话？",

@@ -15,7 +15,8 @@ func TestHarnesses(t *testing.T) {
 	i18n.SetLocaleFunc(func() string { return "en" })
 	c, d, changed := newWatchedCore(t)
 
-	builtin := call[sessionproto.HarnessesReply](t, c, "harnesses", nil).Harnesses
+	var builtin []sessionproto.HarnessInfo
+	c.Do(func() { builtin = *c.harnesses("") })
 	agy, ok := sessionproto.FindHarness(builtin, sessionproto.HarnessAgy)
 	if !ok || agy.Relay.KeyHint != "AIza…" {
 		t.Fatalf("中枢自带的：%+v", builtin)
@@ -32,7 +33,7 @@ func TestHarnesses(t *testing.T) {
 		l.Connect()
 	}
 	p := probeDevice(t, c, "me@box", "")
-	id := call[AddReply](t, c, "add", map[string]string{"token": p.Token}).ID
+	id := call[AddReply](t, c, "add", map[string]string{"token": p.Token}).Device.ID
 	call[OKReply](t, c, "settings.open", nil)
 	var first *[]sessionproto.HarnessInfo
 	until(t, c, changed, func() bool {
@@ -42,8 +43,10 @@ func TestHarnesses(t *testing.T) {
 	if got := (*first)[0].Tools[0].Label; got != "Read files" {
 		t.Errorf("设备项的叫法：%q", got)
 	}
-	if got := call[sessionproto.HarnessesReply](t, c, "harnesses", map[string]string{"backend": id}).Harnesses; len(got) != 1 {
-		t.Errorf("按设备取：%+v", got)
+	var devHarnesses []sessionproto.HarnessInfo
+	c.Do(func() { devHarnesses = *c.harnesses(id) })
+	if len(devHarnesses) != 1 {
+		t.Errorf("按设备取：%+v", devHarnesses)
 	}
 	c.Do(func() {
 		if again := c.stateDelta(0, "").State.Devices[0].Harnesses; again != first {

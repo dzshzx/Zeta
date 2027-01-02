@@ -380,7 +380,6 @@ func TestRequests(t *testing.T) {
 		{func() error { return conv.SetModel(ctx, &opus) }, call{"conv.model", `{"conv":"w1","value":"opus"}`}},
 		{func() error { return conv.SetMode(ctx, nil) }, call{"conv.mode", `{"conv":"w1","value":null}`}},
 		{func() error { return conv.SetEffort(ctx, nil) }, call{"conv.effort", `{"conv":"w1","value":null}`}},
-		{func() error { return conv.SetOptions(ctx, coreapi.Options{Away: true}) }, call{"conv.options", `{"conv":"w1","options":{"away":true}}`}},
 		{func() error { return conv.Compact(ctx) }, call{"conv.compact", `{"conv":"w1"}`}},
 		{func() error { return conv.StopTask(ctx, "t1") }, call{"conv.stop_task", `{"conv":"w1","task":"t1"}`}},
 		{func() error { return conv.End(ctx) }, call{"conv.end", `{"conv":"w1"}`}},

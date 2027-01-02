@@ -372,7 +372,7 @@ func TestPrompts(t *testing.T) {
 	c, _ := newCore(t)
 	call[Prompts](t, c, "prompts.add", map[string]string{"text": "第一条"})
 	got := call[Prompts](t, c, "prompts.add", map[string]any{"name": "二", "text": "第二条"})
-	if len(got.List) != 2 || got.List[0].Title != "二" {
+	if len(got.List) != 2 || got.List[0].Name != "二" {
 		t.Fatalf("清单 %+v", got.List)
 	}
 	raw, _ := json.Marshal(map[string]any{"text": " 第一条 ", "dedupe": true})

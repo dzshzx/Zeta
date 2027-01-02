@@ -39,24 +39,6 @@ func IsImage(name string) bool {
 	return false
 }
 
-// FitWithin 把 w×h 等比缩到最长边不超过 edge，不放大；四舍五入，至少 1（同 Images.fitWithin）。
-func FitWithin(w, h, edge int) (int, int) {
-	longest := max(w, h)
-	if longest <= edge || longest <= 0 {
-		return w, h
-	}
-	scale := float64(edge) / float64(longest)
-	return max(1, int(float64(w)*scale+0.5)), max(1, int(float64(h)*scale+0.5))
-}
-
-// Label 是附件上显示的名字：大文件后面注明大小。size 不知道时给 -1。
-func Label(name string, size int64) string {
-	if size >= NoteBytes {
-		return name + " · " + FormatBytes(size)
-	}
-	return name
-}
-
 // EntryName 是附件说明（/路径，或 @路径、@文件夹/ 的引用）的显示名：路径的最后一段，根目录是 /（同 AttachedPaths.label）。
 func EntryName(entry string) string {
 	name := path.Base(strings.TrimRight(strings.TrimPrefix(entry, "@"), "/"))

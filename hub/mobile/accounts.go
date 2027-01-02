@@ -96,15 +96,8 @@ type ExtraView struct {
 	Detail string   `json:"detail,omitempty"`
 }
 
-// DraftView 是添加或编辑中的中转。密钥不交回去：界面自己留着用户填的那份。
+// DraftView 是添加或编辑中的中转状态投影（表单内容与密钥由界面自己维护）。
 type DraftView struct {
-	Create        bool                 `json:"create"`
-	Name          string               `json:"name"`
-	BaseURL       string               `json:"base_url"`
-	Model         string               `json:"model"`
-	HasKey        bool                 `json:"has_key"`
-	KeyEditable   bool                 `json:"key_editable"`
-	Current       bool                 `json:"current"`
 	Ready         bool                 `json:"ready"`
 	CanFetch      bool                 `json:"can_fetch"`
 	Loading       bool                 `json:"loading"`
@@ -233,10 +226,6 @@ func init() {
 			svc.Remove(a)
 		}
 		return err
-	})
-	onRemote("accounts.save", func(_ *Core, svc *accounts.Service, _ *accounts.Quota, _ string, _ deviceParams) error {
-		svc.Save()
-		return nil
 	})
 	onRemote("accounts.login", func(_ *Core, svc *accounts.Service, _ *accounts.Quota, _ string, _ deviceParams) error {
 		svc.StartLogin()
@@ -422,8 +411,7 @@ func draftView(r *relayDraft) *DraftView {
 	if models == nil {
 		models = []coreapi.RelayModel{}
 	}
-	return &DraftView{Create: d.Create, Name: d.Name, BaseURL: d.BaseURL, Model: d.Model, HasKey: d.HasKey,
-		KeyEditable: d.KeyEditable, Current: d.Current, Ready: d.Ready(), CanFetch: d.CanFetch(), Loading: d.Loading(),
+	return &DraftView{Ready: d.Ready(), CanFetch: d.CanFetch(), Loading: d.Loading(),
 		Fetched: fetched, Models: models, ModelsProblem: d.ModelsProblem(), Saved: r.saved}
 }
 

@@ -159,16 +159,6 @@ func (h *Hub) ModelLists(backend, tool string, reported []chat.ModelOption) [][]
 	return h.CachedModelSource(backend, tool).ModelLists(reported)
 }
 
-// ModelsPending 报告当前是否有尚未完成的模型目录后台请求。仅在主线程调用。
-func (h *Hub) ModelsPending() bool {
-	for _, s := range h.modelLists {
-		if s.pending {
-			return true
-		}
-	}
-	return false
-}
-
 // ForgetModels 丢掉设备 backend 下所有工具的模型来源缓存。仅在主线程调用。
 func (h *Hub) ForgetModels(backend string) {
 	removed := false

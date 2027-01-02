@@ -522,17 +522,6 @@ func (im Image) Remote() bool {
 	return im.Kind == Linked && (strings.HasPrefix(im.URL, "https://") || strings.HasPrefix(im.URL, "http://"))
 }
 
-// FilePath 返回这张图对应的主机文件路径（file 类型为 Path，本地 linked 类型为 URL）；其余种类返回空串。
-func (im Image) FilePath() string {
-	if im.Kind == File {
-		return im.Path
-	}
-	if im.Kind == Linked && !im.Remote() {
-		return im.URL
-	}
-	return ""
-}
-
 // Diff 是一次改文件的工具调用改了什么、该怎么画，核心算好的（helper/transcript 的 Diff）：工具给了 structuredPatch 时照它，
 // 没给时核心按工具名和参数对比出来。界面照着画，不认工具名。
 type Diff struct {

@@ -2,82 +2,14 @@ package hub
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
-
-func TestSetBaseOptionsPreservesAwayAndSilentUnderConcurrency(t *testing.T) {
-	f := newChatFixture(t)
-	h := f.hub
-	var optMu sync.Mutex
-	var lastOpts coreapi.Options
-	var found bool
-	f.devices.OnChat = func(l *hubtest.ChatLink) {
-		l.Connect()
-		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-			if c.Method == "conv.options" {
-				raw, _ := json.Marshal(c.Params)
-				var p struct {
-					Options coreapi.Options `json:"options"`
-				}
-				if json.Unmarshal(raw, &p) == nil {
-					optMu.Lock()
-					lastOpts = p.Options
-					found = true
-					optMu.Unlock()
-				}
-			}
-			return nil, nil
-		})
-	}
-	h.Start()
-	h.NewChat()
-	fg := h.Conv(h.ForegroundID())
-	if fg == nil || fg.Conv == nil {
-		t.Fatal("预期前台对话已打开")
-	}
-	conv := fg.Conv
-
-	var wg sync.WaitGroup
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		for i := 0; i < 20; i++ {
-			_ = conv.SetBaseOptions(context.Background(), coreapi.Options{
-				ImageRefs: i%2 == 0,
-				Away:      false,
-				Silent:    false,
-			})
-		}
-	}()
-	go func() {
-		defer wg.Done()
-		for i := 0; i < 20; i++ {
-			conv.SetDesiredPresence(true, true)
-			_ = conv.FlushOptions(context.Background())
-		}
-	}()
-	wg.Wait()
-
-	conv.SetDesiredPresence(true, true)
-	if err := conv.FlushOptions(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	optMu.Lock()
-	gotFound, gotOpts := found, lastOpts
-	optMu.Unlock()
-	if !gotFound || !gotOpts.Away || !gotOpts.Silent {
-		t.Fatalf("期望最后一次 conv.options 保留 Away=true 与 Silent=true，实际 found=%v opts=%+v", gotFound, gotOpts)
-	}
-}
 
 func TestTrackRunningActivityGhostEntryReapedWhenActivityClears(t *testing.T) {
 	f := newChatFixture(t)

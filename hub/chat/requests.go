@@ -223,11 +223,6 @@ func (c *Conversation) keepChoice(field **string, value *string) {
 	c.mu.Unlock()
 }
 
-// SetOptions 改起进程用的设置，下次起进程时生效；重连后重新打开时也用它。
-func (c *Conversation) SetOptions(ctx context.Context, o coreapi.Options) error {
-	return c.applyOptions(ctx, func(cur *coreapi.Options) { *cur = o })
-}
-
 // Prepare 只起好对话进程、不发消息（conv.prepare；打 / 时、设置要设备的模型清单时）：起好后斜杠命令和模型清单随 conv.state 推来。
 // 已经接着进程时核心什么也不做。
 func (c *Conversation) Prepare(ctx context.Context) error {

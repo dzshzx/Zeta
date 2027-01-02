@@ -454,12 +454,6 @@ func TestSubagentModelDisplayAndEffort(t *testing.T) {
 		{Value: "gemini-helium", DisplayName: "Gemini Helium"},
 		{Value: "claude-haiku-4-5", DisplayName: "Haiku 4.5"},
 	}
-	if !ModelShowsEffort("gemini-4-hydrogen-tiered-high") || !ModelShowsEffort("Gemini 4 Neon (High)") {
-		t.Fatal("ModelShowsEffort 应识别带思考强度后缀的模型 ID 与展示名")
-	}
-	if ModelShowsEffort("gemini-4-neon") || ModelShowsEffort("claude-haiku-4-5") {
-		t.Fatal("ModelShowsEffort 不应误判无思考强度后缀的模型")
-	}
 	// Antigravity 子代理保留远程完整模型名，模型名已带思考强度时不重复拼思考强度。
 	if got := SubagentModelText(sessionproto.HarnessAgy, "gemini-4-hydrogen-tiered-high", "", "zh-Hans", opts); got != "gemini-4-hydrogen-tiered-high" {
 		t.Fatalf("agy 分档变体应保留完整模型名，got %q", got)

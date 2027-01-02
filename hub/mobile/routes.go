@@ -19,10 +19,6 @@ import (
 )
 
 type (
-	// ErrorReply 是 Call 出错时的统一应答。
-	ErrorReply struct {
-		Error string `json:"error"`
-	}
 	// OKReply 是只报告成功与否的方法应答。
 	OKReply struct {
 		OK bool `json:"ok"`
