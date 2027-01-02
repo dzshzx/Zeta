@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
 
@@ -141,10 +140,6 @@ data class PermissionRequest(
     val toolName: String,
     val input: JsonObject,
     val questions: List<Question> = emptyList(),
-    /** “以后不再问”会做的几件事，逐条的大白话（源语言，界面用 [suggestionLinesSaid]）；空的时候不给这个选项。 */
-    val suggestionLines: List<String> = emptyList(),
-    /** 同样的几句的种类码和参数（suggestion_msgs），和 [suggestionLines] 一一对应。 */
-    val suggestionMsgs: List<CoreMsg> = emptyList(),
     /** ACP 动态多选项权限审批的选项列表（`options`）。 */
     val options: List<PermissionOption> = emptyList(),
     /** 工具调用涉及的完整文件位置列表（`locations`）。 */
@@ -183,11 +178,6 @@ data class PermissionRequest(
     override val delegatedWorktreePath: String = "",
     override val delegatedWorktreeBranch: String = "",
 ) : UserPrompt {
-    /** “以后不再问”的几句用界面语言说出来；种类码和文字对不上条数时照文字。 */
-    fun suggestionLinesSaid(): List<String> =
-        if (suggestionMsgs.size != suggestionLines.size) suggestionLines
-        else suggestionMsgs.zip(suggestionLines) { msg, line -> msg.said(line) }
-
     /** 后台子代理的叫法用界面语言说出来；主对话发起的为 null。 */
     fun agentLabelSaid(): String? = agentLabel?.let { coreSaid(agentLabelCode, null, it) }
 }

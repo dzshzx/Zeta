@@ -49,18 +49,6 @@ func TestModelFallbackMsg(t *testing.T) {
 	})
 }
 
-func TestSessionWritesLostMsg(t *testing.T) {
-	checkNotices(t, []noticeCase{
-		{"磁盘满、两样", sessionWritesLostNotice(bridgeproto.NoticeBody{ErrorCode: "ENOSPC", Lost: []string{"transcript", "global_config"}}), "noticeWritesLostTargets",
-			"本地持久化写入丢失（磁盘空间不足）：会话记录、全局配置", "Local data was not saved (disk full): session transcript, global config"},
-		{"配额满、三样含不认得的", sessionWritesLostNotice(bridgeproto.NoticeBody{ErrorCode: "EDQUOT", Lost: []string{"transcript", "", "plans", "global_config"}}), "noticeWritesLostTargets",
-			"本地持久化写入丢失（磁盘配额已满）：会话记录、plans、全局配置", "Local data was not saved (disk quota exceeded): session transcript, plans, global config"},
-		{"不认得的错误码", sessionWritesLostNotice(bridgeproto.NoticeBody{ErrorCode: " EIO ", Lost: []string{"plans"}}), "noticeWritesLostTargets",
-			"本地持久化写入丢失（EIO）：plans", "Local data was not saved (EIO): plans"},
-		{"没有错误码与清单", sessionWritesLostNotice(bridgeproto.NoticeBody{}), "noticeWritesLost", "本地持久化写入丢失（写入失败）", "Local data was not saved (write failed)"},
-	})
-}
-
 func TestAPIErrorNotice(t *testing.T) {
 	all := bridgeproto.NoticeBody{
 		Message:       " upstream 503 ",
@@ -85,27 +73,6 @@ func TestAPIErrorNotice(t *testing.T) {
 	if m, raw := apiErrorFromNotice(bridgeproto.NoticeBody{Message: "overloaded_error"}); m.Key != "" || raw != "overloaded_error" {
 		t.Fatalf("只有原文时应原样显示：种类码 %q、原文 %q", m.Key, raw)
 	}
-}
-
-func TestPermissionDeniedMsg(t *testing.T) {
-	checkNotices(t, []noticeCase{
-		{"工具与原因", permissionDeniedNotice(bridgeproto.NoticeBody{ToolName: "Bash", DenialReason: "规则禁止"}), "noticeToolDeniedReason", "工具 Bash 已被拒绝：规则禁止", "Tool Bash was denied: 规则禁止"},
-		{"原因取 reason_code", permissionDeniedNotice(bridgeproto.NoticeBody{ToolName: "Bash", ReasonCode: "rule"}), "noticeToolDeniedReason", "工具 Bash 已被拒绝：rule", "Tool Bash was denied: rule"},
-		{"只有工具", permissionDeniedNotice(bridgeproto.NoticeBody{ToolName: "Bash"}), "noticeToolDenied", "工具 Bash 已被权限规则拒绝", "Tool Bash was denied by a permission rule"},
-		{"只有原因", permissionDeniedNotice(bridgeproto.NoticeBody{ReasonCode: "hook"}), "noticeToolCallDeniedReason", "工具调用已被拒绝：hook", "Tool call was denied: hook"},
-		{"什么都没有", permissionDeniedNotice(bridgeproto.NoticeBody{}), "noticeToolCallDenied", "工具调用已被权限规则拒绝", "Tool call was denied by a permission rule"},
-	})
-}
-
-func TestInstructionSizeMsg(t *testing.T) {
-	checkNotices(t, []noticeCase{
-		{"路径与字符数", instructionSizeNotice(bridgeproto.NoticeBody{FilePath: "AGENTS.md", Size: 50000, Limit: 40000}), "noticeInstructionTooLargeSize",
-			"指令文件 AGENTS.md 过大（50000 / 40000 字符），部分内容可能被截断",
-			"Instruction file AGENTS.md is too large (50000 / 40000 characters); some content may be cut off"},
-		{"只有路径", instructionSizeNotice(bridgeproto.NoticeBody{FilePath: "AGENTS.md", Size: 50000}), "noticeInstructionTooLargeFile",
-			"指令文件 AGENTS.md 过大，部分内容可能被截断", "Instruction file AGENTS.md is too large; some content may be cut off"},
-		{"什么都没有", instructionSizeNotice(bridgeproto.NoticeBody{}), "noticeInstructionTooLarge", "指令文件过大，部分内容可能被截断", "Instruction file is too large; some content may be cut off"},
-	})
 }
 
 func TestAddActionError(t *testing.T) {

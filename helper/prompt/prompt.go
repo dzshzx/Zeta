@@ -41,13 +41,6 @@ type Prompt struct {
 	Input json.RawMessage `json:"input,omitempty"`
 	// Questions 是 AskUserQuestion 要问的，别的工具没有。
 	Questions []Question `json:"questions,omitempty"`
-	// Suggestions 是引擎建议的「以后不再问」要做的改动（permission_suggestions），每项原样保留，
-	// 选了就原样交回去；空的时候界面不给这个选项。
-	Suggestions []json.RawMessage `json:"suggestions,omitempty"`
-	// SuggestionLines 是 Suggestions 逐条写成的大白话（源语言）。
-	SuggestionLines []string `json:"suggestion_lines,omitempty"`
-	// SuggestionMsgs 是同样的几句：核心文字表的种类码和参数（{code, args}），客户端按自己的语言出字（SuggestionLinesIn）。
-	SuggestionMsgs []locales.Msg `json:"suggestion_msgs,omitempty"`
 	// Reason 说明为什么要问（decision_reason）。
 	Reason string `json:"reason,omitempty"`
 	// AgentID 是发起它的后台子代理，主对话发起的为空。
@@ -183,21 +176,6 @@ func (p *Prompt) Clone() *Prompt {
 			cp.Questions[i] = qc
 		}
 	}
-	if p.Suggestions != nil {
-		cp.Suggestions = make([]json.RawMessage, len(p.Suggestions))
-		for i, s := range p.Suggestions {
-			cp.Suggestions[i] = bytes.Clone(s)
-		}
-	}
-	cp.SuggestionLines = slices.Clone(p.SuggestionLines)
-	if p.SuggestionMsgs != nil {
-		cp.SuggestionMsgs = make([]locales.Msg, len(p.SuggestionMsgs))
-		for i, m := range p.SuggestionMsgs {
-			mc := m
-			mc.Args = maps.Clone(m.Args)
-			cp.SuggestionMsgs[i] = mc
-		}
-	}
 	cp.Options = slices.Clone(p.Options)
 	if p.Locations != nil {
 		cp.Locations = make([]bridgeproto.ToolLocation, len(p.Locations))
@@ -307,28 +285,12 @@ type Choice struct {
 	Label string `json:"label"`
 }
 
-// Parse 读一行中性总线帧（bus_protocol: 3）或历史控制请求帧，不是要用户回应的返回 nil。
+// Parse 读一行中性总线帧（bus_protocol: 3），不是要用户回应的返回 nil。
 func Parse(line []byte) *Prompt {
 	if f, body, err := bridgeproto.DecodeLenientNoPayload(line); err == nil {
 		return ParseBusFrame(f, body)
 	}
-	var event controlRequest
-	if !decode(line, &event) || event.Type != "control_request" || event.RequestID == nil || event.Request == nil {
-		return nil
-	}
-	var p *Prompt
-	switch r := event.Request; r.Subtype {
-	case "can_use_tool":
-		p = permission(r)
-	case "elicitation":
-		p = elicitation(r)
-	default:
-		return nil
-	}
-	p.RequestID = *event.RequestID
-	notice := p.notice()
-	p.Notice, p.NoticeCode, p.NoticeArgs = notice.String(), notice.Key, notice.Args
-	return p
+	return nil
 }
 
 // ParseBusFrame 将 bridgeproto v2 的权限或征询帧无损转为 Prompt（完整保留动态多选项与结构化 JSON-Schema）。
@@ -399,39 +361,6 @@ func ParseBusFrame(f bridgeproto.Frame, body bridgeproto.Body) *Prompt {
 	return p
 }
 
-func permission(r *requestBody) *Prompt {
-	p := &Prompt{
-		Kind:       KindPermission,
-		ToolName:   r.ToolName,
-		Input:      json.RawMessage("{}"),
-		Reason:     string(r.DecisionReason),
-		AgentID:    r.AgentID,
-		AgentLabel: strings.TrimSpace(r.AgentLabel),
-		ToolUseID:  r.ToolUseID,
-		IsPlan:     isExitPlanTool(r.ToolName),
-		NoClarify:  r.NoClarify,
-		AsksInput:  isAskQuestionTool(r.ToolName),
-	}
-	if isObject(r.Input) {
-		p.Input = r.Input
-	}
-	p.Look = transcript.PresentLook(p.ToolName, p.Input, "")
-	p.Look.Act, p.Look.Hint = "", "" // 只给时间轴用
-	if p.AsksInput {
-		p.Questions = parseQuestions(p.Input)
-		p.AsyncQuestion = r.AsyncQuestion && len(p.Questions) > 0
-	}
-	// 这类请求 TUI 不给「不再问」那一行（规则会比这次要做的宽）
-	if !r.SuppressAlwaysAllowRule {
-		p.Suggestions = r.PermissionSuggestions
-		p.SuggestionMsgs = describeSuggestions(p.Suggestions)
-		for _, m := range p.SuggestionMsgs {
-			p.SuggestionLines = append(p.SuggestionLines, m.String())
-		}
-	}
-	return p
-}
-
 func parseQuestions(input json.RawMessage) []Question {
 	var in struct {
 		Questions objects[wireQuestion] `json:"questions"`
@@ -457,22 +386,6 @@ func parseQuestions(input json.RawMessage) []Question {
 		questions = append(questions, q)
 	}
 	return questions
-}
-
-func elicitation(r *requestBody) *Prompt {
-	p := &Prompt{Kind: KindElicitation, Message: r.Message, AsksInput: true}
-	if r.DisplayName != nil {
-		p.Server = *r.DisplayName
-	} else {
-		p.Server = r.MCPServerName
-	}
-	if r.Mode == "url" {
-		p.URL = r.URL
-	}
-	if r.RequestedSchema != nil {
-		p.Fields = r.RequestedSchema.fields(texts(r.PropertyOrder))
-	}
-	return p
 }
 
 func (p *Prompt) notice() locales.Msg {
@@ -542,22 +455,6 @@ func normalizePeerCause(raw string) string {
 // NoticeIn 是 Notice 在语言 lang 里怎么说，取字规则见 `locales.Msg.InOr`。
 func (p *Prompt) NoticeIn(lang string) string {
 	return locales.Msg{Key: p.NoticeCode, Args: p.NoticeArgs}.InOr(lang, p.Notice)
-}
-
-// SuggestionLinesIn 是 SuggestionLines 在语言 lang 里怎么说：没有 SuggestionMsgs 时是 SuggestionLines，否则逐条取字规则见 `locales.Msg.InOr`。
-func (p *Prompt) SuggestionLinesIn(lang string) []string {
-	if len(p.SuggestionMsgs) == 0 {
-		return p.SuggestionLines
-	}
-	lines := make([]string, len(p.SuggestionMsgs))
-	for i, m := range p.SuggestionMsgs {
-		var said string
-		if i < len(p.SuggestionLines) {
-			said = p.SuggestionLines[i]
-		}
-		lines[i] = m.InOr(lang, said)
-	}
-	return lines
 }
 
 // AgentLabelIn 是 AgentLabel 在语言 lang 里怎么说：用了兜底叫法时有种类码，说明原文没有，取字规则见 `locales.Msg.InOr`。

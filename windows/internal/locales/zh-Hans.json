@@ -4332,10 +4332,6 @@
   "@promptToolTitle": {
     "description": "工具确认卡的标题。"
   },
-  "promptDontAskAgain": "以后不再询问",
-  "@promptDontAskAgain": {
-    "description": "工具确认卡的勾选项：允许时按 编程助手 给的建议记下规则。"
-  },
   "promptDenyPlaceholder": "拒绝时可说明替代方案（选填）",
   "@promptDenyPlaceholder": {
     "description": "工具确认卡里拒绝理由输入框的占位。"

@@ -39,7 +39,6 @@ type harnessMCP struct {
 	scan        func(s *Store, cwd string) ([]mcpEntry, error)
 	status      func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
 	addJSON     func(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error
-	upsertUser  func(s *Store, ctx context.Context, name string, cfg *object) error
 	remove      func(s *Store, ctx context.Context, scope, name, cwd string) error
 	setToken    func(s *Store, ctx context.Context, scope, name, cwd, token string) error
 	hostEnvVars []string
@@ -53,7 +52,6 @@ type harnessMemorySkills struct {
 	skillEnabled     func(s *Store, name string) bool
 	setSkillEnabled  func(s *Store, sk Skill, enabled bool) error
 	cleanSkillConfig func(s *Store, name string) error
-	reservedSkills   []string
 }
 
 type harnessHooks struct {
@@ -118,9 +116,6 @@ var (
 			addJSON: func(s *Store, _ context.Context, _, scope, name string, cfg *object) error {
 				return s.addAgyJSON(scope, name, cfg)
 			},
-			upsertUser: func(s *Store, _ context.Context, name string, cfg *object) error {
-				return s.addAgyJSON("user", name, cfg)
-			},
 			remove: func(s *Store, _ context.Context, scope, name, _ string) error { return s.removeAgyMcp(scope, name) },
 			setToken: func(s *Store, _ context.Context, scope, name, cwd, token string) error {
 				return s.setAgyMcpToken(scope, name, cwd, token)
@@ -181,9 +176,6 @@ var (
 			status: (*Store).codexMcpStatus,
 			addJSON: func(s *Store, _ context.Context, _, scope, name string, cfg *object) error {
 				return s.addCodexMcpJSON(scope, name, cfg)
-			},
-			upsertUser: func(s *Store, _ context.Context, name string, cfg *object) error {
-				return s.addCodexMcpJSON("user", name, cfg)
 			},
 			remove: func(s *Store, _ context.Context, scope, name, _ string) error {
 				return s.removeCodexMcp(scope, name)

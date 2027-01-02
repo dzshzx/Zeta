@@ -144,7 +144,7 @@ func (s *Store) installHostMcpForHarness(ctx context.Context, h harnessdef.Harne
 	if len(sub.spec.mcp.hostEnvVars) > 0 {
 		cfg.set("env_vars", toAnySlice(sub.spec.mcp.hostEnvVars))
 	}
-	return sub.spec.mcp.upsertUser(sub, ctx, serverName, cfg)
+	return sub.spec.mcp.addJSON(sub, ctx, "", "user", serverName, cfg)
 }
 
 func (s *Store) installHostMcpTargets(

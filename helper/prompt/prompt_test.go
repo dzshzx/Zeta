@@ -9,37 +9,61 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 )
 
-// 请求和应答的结构对应 control_request / control_response 协议格式。
+func busLine(body bridgeproto.Body) string {
+	raw, err := bridgeproto.EncodeFrame(bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-test"}, body)
+	if err != nil {
+		panic(err)
+	}
+	return string(raw)
+}
 
-const bashLine = `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch a"},
-	"decision_reason":"需要写文件","agent_id":"a7","tool_use_id":"t1",
-	"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch a"}],"behavior":"allow","destination":"localSettings"},
-	{"type":"addDirectories","directories":["/w/proj"],"destination":"session"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]}}`
+var (
+	bashLine = busLine(bridgeproto.PermissionRequestBody{
+		RequestID:      "r1",
+		ToolName:       "Bash",
+		Input:          json.RawMessage(`{"command":"touch a"}`),
+		DecisionReason: "需要写文件",
+		AgentID:        "a7",
+		ToolCallID:     "t1",
+	})
 
-const bashSuggestions = `[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch a"}],"behavior":"allow","destination":"localSettings"},
-	{"type":"addDirectories","directories":["/w/proj"],"destination":"session"},{"type":"setMode","mode":"acceptEdits","destination":"session"}]`
+	planLine = busLine(bridgeproto.PermissionRequestBody{
+		RequestID: "p",
+		ToolName:  "ExitPlanMode",
+		Input:     json.RawMessage(`{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"}`),
+	})
 
-const planLine = `{"type":"control_request","request_id":"p","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode",
-	"input":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"}}}`
+	askQuestions = `[
+		{"question":"用哪个库？","header":"库","multiSelect":false,"options":[{"label":"A","description":"a","preview":"import a"},{"label":"B","description":"b"}]},
+		{"question":"要哪些？","header":"功能","multiSelect":true,"options":[{"label":"X","description":""},{"label":"Y","description":""}]}]`
 
-const askLine = `{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[
-	{"question":"用哪个库？","header":"库","multiSelect":false,"options":[{"label":"A","description":"a","preview":"import a"},{"label":"B","description":"b"}]},
-	{"question":"要哪些？","header":"功能","multiSelect":true,"options":[{"label":"X","description":""},{"label":"Y","description":""}]}]}}}`
+	askLine = busLine(bridgeproto.PermissionRequestBody{
+		RequestID: "q",
+		ToolName:  "AskUserQuestion",
+		Input:     json.RawMessage(`{"questions":` + askQuestions + `}`),
+	})
 
-const askQuestions = `[
-	{"question":"用哪个库？","header":"库","multiSelect":false,"options":[{"label":"A","description":"a","preview":"import a"},{"label":"B","description":"b"}]},
-	{"question":"要哪些？","header":"功能","multiSelect":true,"options":[{"label":"X","description":""},{"label":"Y","description":""}]}]`
+	formLine = busLine(bridgeproto.ElicitationRequestBody{
+		RequestID:  "e",
+		ServerName: "eli",
+		Message:    "请填写",
+		Mode:       "form",
+		RequestedSchema: json.RawMessage(`{"type":"object","required":["name"],"properties":{
+			"count":{"type":"integer","title":"实例数","minimum":1,"maximum":5,"default":2},
+			"name":{"type":"string","title":"名字","minLength":2},
+			"prod":{"type":"boolean","title":"生产环境","default":false},
+			"region":{"type":"string","title":"地区","enum":["cn","us"],"enumNames":["中国","美国"]},
+			"tags":{"type":"array","title":"标签","items":{"anyOf":[{"const":"a","title":"甲"},{"const":"b","title":"乙"}]}}}}`),
+	})
 
-const formLine = `{"type":"control_request","request_id":"e","request":{"subtype":"elicitation","mcp_server_name":"eli","message":"请填写","mode":"form",
-	"property_order":["count","name","prod","region","tags"],"requested_schema":{"type":"object","required":["name"],"properties":{
-	"count":{"type":"integer","title":"实例数","minimum":1,"maximum":5,"default":2},
-	"name":{"type":"string","title":"名字","minLength":2},
-	"prod":{"type":"boolean","title":"生产环境","default":false},
-	"region":{"type":"string","title":"地区","enum":["cn","us"],"enumNames":["中国","美国"]},
-	"tags":{"type":"array","title":"标签","items":{"anyOf":[{"const":"a","title":"甲"},{"const":"b","title":"乙"}]}}}}}}`
-
-const urlLine = `{"type":"control_request","request_id":"u","request":{"subtype":"elicitation","mcp_server_name":"eli","message":"去登录",
-	"mode":"url","url":"https://example.com/a","elicitation_id":"x"}}`
+	urlLine = busLine(bridgeproto.ElicitationRequestBody{
+		RequestID:  "u",
+		ServerName: "eli",
+		Message:    "去登录",
+		Mode:       "url",
+		URL:        "https://example.com/a",
+	})
+)
 
 func sameJSON(t *testing.T, what string, got []byte, want string) {
 	t.Helper()
@@ -80,14 +104,9 @@ func TestParse(t *testing.T) {
 		want string // 推给客户端的 JSON；null 是不用回应
 	}{
 		{"工具确认", bashLine, `{"kind":"permission","request_id":"r1","tool_name":"Bash","input":{"command":"touch a"},
-			"suggestions":` + bashSuggestions + `,
-			"suggestion_lines":["允许 Bash(touch a)","允许访问 /w/proj（仅当前对话）","当前对话自动接受编辑"],
 			"reason":"需要写文件","agent_id":"a7","tool_use_id":"t1","notice":"请求使用 Bash"}`},
-		{"TUI 不给不再问时这里也不给", `{"type":"control_request","request_id":"r2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{},
-			"suppress_always_allow_rule":true,"permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash"}],"behavior":"allow"}]}}`,
-			`{"kind":"permission","request_id":"r2","tool_name":"Bash","input":{},"notice":"请求使用 Bash"}`},
-		{"手机工具的 MCP 消息不是要用户回应的", `{"type":"control_request","request_id":"m","request":{"subtype":"mcp_message"}}`, `null`},
-		{"不是 control_request", `{"type":"assistant","request_id":"m","request":{"subtype":"can_use_tool"}}`, `null`},
+		{"非权限总线帧不是要用户回应的", busLine(bridgeproto.NoticeBody{Subtype: "notice", Message: "hi"}), `null`},
+		{"历史 control_request 不再解析", `{"type":"control_request","request_id":"m","request":{"subtype":"can_use_tool","tool_name":"Bash"}}`, `null`},
 		{"不是 JSON", `{"type":`, `null`},
 		{"计划审批", planLine, `{"kind":"permission","request_id":"p","tool_name":"ExitPlanMode",
 			"input":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},"is_plan":true,"notice":"计划已提交，等待审批"}`},
@@ -96,29 +115,27 @@ func TestParse(t *testing.T) {
 				{"question":"用哪个库？","header":"库","options":[{"label":"A","description":"a","preview":"import a"},{"label":"B","description":"b"}],"takes_notes":true},
 				{"question":"要哪些？","header":"功能","options":[{"label":"X","description":""},{"label":"Y","description":""}],"multi_select":true}],
 			"notice":"有问题需要你回答","asks_input":true}`},
-		{"多选题有预览也不收备注", `{"type":"control_request","request_id":"q2","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion",
-			"input":{"questions":[{"question":"哪些","header":"h","multiSelect":true,"options":[{"label":"X","description":"","preview":"x"}]},"不是对象"]}}}`,
+		{"多选题有预览也不收备注", busLine(bridgeproto.PermissionRequestBody{
+			RequestID: "q2",
+			ToolName:  "AskUserQuestion",
+			Input:     json.RawMessage(`{"questions":[{"question":"哪些","header":"h","multiSelect":true,"options":[{"label":"X","description":"","preview":"x"}]},"不是对象"]}`),
+		}),
 			`{"kind":"permission","request_id":"q2","tool_name":"AskUserQuestion","input":{"questions":[{"question":"哪些","header":"h","multiSelect":true,"options":[{"label":"X","description":"","preview":"x"}]},"不是对象"]},
 			"questions":[{"question":"哪些","header":"h","options":[{"label":"X","description":"","preview":"x"}],"multi_select":true}],
 			"notice":"有问题需要你回答","asks_input":true}`},
-		{"没有参数时是空对象，没有建议时不给不再问", `{"type":"control_request","request_id":"x","request":{"subtype":"can_use_tool","tool_name":"Read"}}`,
+		{"没有参数时是空对象", busLine(bridgeproto.PermissionRequestBody{
+			RequestID: "x",
+			ToolName:  "Read",
+		}),
 			`{"kind":"permission","request_id":"x","tool_name":"Read","input":{},"notice":"请求使用 Read"}`},
-		{"decision_reason 写成对象", `{"type":"control_request","request_id":"o","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{},
-			"decision_reason":{"type":"rule","reason":"规则要求确认"}}}`,
-			`{"kind":"permission","request_id":"o","tool_name":"Edit","input":{},"reason":"规则要求确认","notice":"请求使用 Edit"}`},
-		{"decision_reason 只有空白时当作没有", `{"type":"control_request","request_id":"b","request":{"subtype":"can_use_tool","tool_name":"Edit","input":{},
-			"decision_reason":"  "}}`,
-			`{"kind":"permission","request_id":"b","tool_name":"Edit","input":{},"notice":"请求使用 Edit"}`},
-		{"decision_reason 清理 ANSI 转义符", `{"type":"control_request","request_id":"a1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{},
-			"decision_reason":"\u001b[31m拒绝原因\u001b[0m \u001b]8;;https://example.com\u0007链接\u001b]8;;\u0007"}}`,
-			`{"kind":"permission","request_id":"a1","tool_name":"Bash","input":{},"reason":"拒绝原因 链接","notice":"请求使用 Bash"}`},
-		{"decision_reason 对象清理 ANSI 后全空当作没有", `{"type":"control_request","request_id":"a2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{},
-			"decision_reason":{"reason":"\u001b[31m  \u001b[0m"}}}`,
-			`{"kind":"permission","request_id":"a2","tool_name":"Bash","input":{},"notice":"请求使用 Bash"}`},
-		{"字段类型不对只丢那一项", `{"type":"control_request","request_id":"w","request":{"subtype":"can_use_tool","tool_name":"Bash","input":[1],
-			"agent_id":5,"tool_use_id":"t9"}}`,
-			`{"kind":"permission","request_id":"w","tool_name":"Bash","input":{},"tool_use_id":"t9","notice":"请求使用 Bash"}`},
-		{"MCP 表单", formLine, `{"kind":"elicitation","request_id":"e","server":"eli","message":"请填写","fields":[
+		{"MCP 表单", formLine, `{"kind":"elicitation","request_id":"e","server":"eli","message":"请填写",
+			"requested_schema":{"type":"object","required":["name"],"properties":{
+			"count":{"type":"integer","title":"实例数","minimum":1,"maximum":5,"default":2},
+			"name":{"type":"string","title":"名字","minLength":2},
+			"prod":{"type":"boolean","title":"生产环境","default":false},
+			"region":{"type":"string","title":"地区","enum":["cn","us"],"enumNames":["中国","美国"]},
+			"tags":{"type":"array","title":"标签","items":{"anyOf":[{"const":"a","title":"甲"},{"const":"b","title":"乙"}]}}}},
+			"fields":[
 			{"key":"count","title":"实例数","kind":"integer","default":["2"],"min":1,"max":5},
 			{"key":"name","title":"名字","required":true,"kind":"text","min_length":2},
 			{"key":"prod","title":"生产环境","kind":"toggle","default":["false"]},
@@ -127,10 +144,16 @@ func TestParse(t *testing.T) {
 			"notice":"MCP 服务器 eli 需要你填写信息","asks_input":true}`},
 		{"MCP 网址", urlLine, `{"kind":"elicitation","request_id":"u","server":"eli","message":"去登录","url":"https://example.com/a",
 			"notice":"MCP 服务器 eli 需要你在网页中完成操作","asks_input":true}`},
-		{"没有 property_order 时按 properties 里的先后，display_name 优先", `{"type":"control_request","request_id":"o2","request":{"subtype":"elicitation",
-			"mcp_server_name":"eli","display_name":"表单","requested_schema":{"properties":{
-			"z":{"type":"number","description":"说明","minItems":0,"format":"email"},"a":{"oneOf":[{"const":1},{"const":"y","title":""}]},"skip":3}}}}`,
-			`{"kind":"elicitation","request_id":"o2","server":"表单","fields":[
+		{"没有 property_order 时按 properties 里的先后", busLine(bridgeproto.ElicitationRequestBody{
+			RequestID:  "o2",
+			ServerName: "表单",
+			RequestedSchema: json.RawMessage(`{"properties":{
+			"z":{"type":"number","description":"说明","minItems":0,"format":"email"},"a":{"oneOf":[{"const":1},{"const":"y","title":""}]},"skip":3}}`),
+		}),
+			`{"kind":"elicitation","request_id":"o2","server":"表单",
+			"requested_schema":{"properties":{
+			"z":{"type":"number","description":"说明","minItems":0,"format":"email"},"a":{"oneOf":[{"const":1},{"const":"y","title":""}]},"skip":3}},
+			"fields":[
 			{"key":"z","title":"z","description":"说明","kind":"number","min":0,"format":"email"},
 			{"key":"a","title":"a","kind":"single","choices":[{"value":"1","label":"1"},{"value":"y","label":""}]}],
 			"notice":"MCP 服务器 表单 需要你填写信息","asks_input":true}`},
@@ -138,116 +161,6 @@ func TestParse(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			sameJSON(t, c.name, withoutCodes(t, marshal(t, Parse([]byte(c.line)))), c.want)
-		})
-	}
-}
-
-func TestDescribeSuggestions(t *testing.T) {
-	cases := []struct {
-		name string
-		list string
-		want []string
-		en   []string
-	}{
-		{"三种都认", bashSuggestions, []string{"允许 Bash(touch a)", "允许访问 /w/proj（仅当前对话）", "当前对话自动接受编辑"},
-			[]string{"Allow Bash(touch a)", "Allow access to /w/proj (this conversation only)", "Auto-accept edits in this conversation"}},
-		{"规则的去向和行为", `[{"type":"addRules","rules":[{"toolName":"Read"},{"ruleContent":"没有工具名的跳过"},{"toolName":"Bash","ruleContent":"ls"}],
-			"behavior":"deny","destination":"userSettings"},{"type":"addRules","rules":[{"toolName":"Edit"}],"behavior":"ask","destination":"projectSettings"}]`,
-			[]string{"一律拒绝 Read（所有项目）", "一律拒绝 Bash(ls)（所有项目）", "每次询问 Edit（当前项目，纳入 Git）"},
-			[]string{"Always deny Read (all projects)", "Always deny Bash(ls) (all projects)", "Always ask for Edit (this project, checked into Git)"}},
-		{"模式与认不出的类型", `[{"type":"setMode","mode":"plan"},{"type":"setMode","mode":"dontAsk"},{"type":"unknownSuggestion"},"不是对象"]`,
-			[]string{"当前对话切换到计划模式", "当前对话切换到 dontAsk 模式", "unknownSuggestion"},
-			[]string{"Switch this conversation to plan mode", "Switch this conversation to dontAsk mode", "unknownSuggestion"}},
-		{"替换/移除规则与移除目录", `[{"type":"replaceRules","rules":[{"toolName":"Bash","ruleContent":"git status"}],"behavior":"allow","destination":"session"},
-			{"type":"removeRules","rules":[{"toolName":"Edit"}],"destination":"userSettings"},
-			{"type":"removeDirectories","directories":["/w/tmp"],"destination":"projectSettings"}]`,
-			[]string{"替换规则为允许 Bash(git status)（仅当前对话）", "移除规则 Edit（所有项目）", "移除目录访问 /w/tmp（当前项目，纳入 Git）"},
-			[]string{"Replace rules with: Allow Bash(git status) (this conversation only)", "Remove rule Edit (all projects)",
-				"Remove access to /w/tmp (this project, checked into Git)"}},
-		{"替换与移除没给具体规则、其他行为", `[{"type":"replaceRules","rules":[{"toolName":"Read"}],"behavior":"deny","destination":"localSettings"},
-			{"type":"replaceRules","rules":[],"behavior":"ask","destination":"userSettings"},{"type":"removeRules","destination":"session"}]`,
-			[]string{"替换规则为一律拒绝 Read", "替换权限规则（所有项目）", "移除权限规则（仅当前对话）"},
-			[]string{"Replace rules with: Always deny Read", "Replace permission rules (all projects)", "Remove permission rules (this conversation only)"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var list []json.RawMessage
-			if err := json.Unmarshal([]byte(c.list), &list); err != nil {
-				t.Fatal(err)
-			}
-			p := Prompt{SuggestionMsgs: describeSuggestions(list)}
-			if got := p.SuggestionLinesIn(""); !reflect.DeepEqual(got, c.want) {
-				t.Errorf("得到 %q，期望 %q", got, c.want)
-			}
-			if got := p.SuggestionLinesIn("en"); !reflect.DeepEqual(got, c.en) {
-				t.Errorf("英文得到 %q，期望 %q", got, c.en)
-			}
-		})
-	}
-}
-
-func TestRespond(t *testing.T) {
-	clarify := RejectWithFeedback + "The user wants to clarify these questions.\n" +
-		"    This means they may have additional information, context or questions for you.\n" +
-		"    Take their response into account and then reformulate the questions if appropriate.\n" +
-		"    Start by asking them what they would like to clarify.\n" +
-		"    Questions asked:\n" +
-		"- \"用哪个库？\"\n  Answer: B\n  User notes: 拿不准\n- \"要哪些？\"\n  (No answer provided)"
-	cases := []struct {
-		name  string
-		line  string
-		reply string
-		want  string
-		stops bool
-	}{
-		{"允许这一次", bashLine, `{"kind":"allow"}`, `{"behavior":"allow","updatedInput":{"command":"touch a"},"decisionClassification":"user_temporary"}`, false},
-		{"不再问：原样交回建议", bashLine, `{"kind":"allow_always"}`,
-			`{"behavior":"allow","updatedInput":{"command":"touch a"},"updatedPermissions":` + bashSuggestions + `,"decisionClassification":"user_permanent"}`, false},
-		{"没有建议时不再问也不带", planLine, `{"kind":"allow_always"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},"decisionClassification":"user_permanent"}`, false},
-		{"不写理由：带 interrupt，这一轮停下", bashLine, `{"kind":"deny","feedback":"  "}`,
-			`{"behavior":"deny","message":"User rejected tool use","interrupt":true,"decisionClassification":"user_reject"}`, true},
-		{"不带 feedback 也是停下", bashLine, `{"kind":"deny"}`,
-			`{"behavior":"deny","message":"User rejected tool use","interrupt":true,"decisionClassification":"user_reject"}`, true},
-		{"写了理由：TUI 的那句开头加上用户的话，不打断", bashLine, `{"kind":"deny","feedback":" 用 ls "}`,
-			`{"behavior":"deny","message":` + string(marshalString(RejectWithFeedback+"用 ls")) + `,"decisionClassification":"user_reject"}`, false},
-		{"批准计划并设好这个对话的模式", planLine, `{"kind":"approve_plan","mode":"default"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},
-			"updatedPermissions":[{"type":"setMode","mode":"default","destination":"session"}],"decisionClassification":"user_permanent"}`, false},
-		{"批准计划透传 auto 模式", planLine, `{"kind":"approve_plan","mode":"auto"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},
-			"updatedPermissions":[{"type":"setMode","mode":"auto","destination":"session"}],"decisionClassification":"user_permanent"}`, false},
-		{"批准计划透传 bypassPermissions 模式", planLine, `{"kind":"approve_plan","mode":"bypassPermissions"}`,
-			`{"behavior":"allow","updatedInput":{"plan":"# 计划","planFilePath":"/h/.zeta/plans/x.md"},
-			"updatedPermissions":[{"type":"setMode","mode":"bypassPermissions","destination":"session"}],"decisionClassification":"user_permanent"}`, false},
-		{"回答带上预览和备注，多选题的备注不交", askLine,
-			`{"kind":"answer","answers":{"用哪个库？":"A","要哪些？":"X, 自己写的"},"notes":{"用哪个库？":" 要新版 ","要哪些？":"多选题的备注不交"}}`,
-			`{"behavior":"allow","updatedInput":{"questions":` + askQuestions + `,
-			"answers":{"用哪个库？":"A","要哪些？":"X, 自己写的"},
-			"annotations":{"用哪个库？":{"preview":"import a","notes":"要新版"}}},"decisionClassification":"user_temporary"}`, false},
-		{"选的那项没有预览时只带备注", askLine, `{"kind":"answer","answers":{"用哪个库？":"B"},"notes":{"用哪个库？":"先看看"}}`,
-			`{"behavior":"allow","updatedInput":{"questions":` + askQuestions + `,"answers":{"用哪个库？":"B"},
-			"annotations":{"用哪个库？":{"notes":"先看看"}}},"decisionClassification":"user_temporary"}`, false},
-		{"选的那项没有预览、没写备注时没有 annotations", askLine, `{"kind":"answer","answers":{"用哪个库？":"B"}}`,
-			`{"behavior":"allow","updatedInput":{"questions":` + askQuestions + `,"answers":{"用哪个库？":"B"}},"decisionClassification":"user_temporary"}`, false},
-		{"想聊聊：拒绝并交给模型 TUI 的说明，不打断", askLine,
-			`{"kind":"clarify","answers":{"用哪个库？":"B"},"notes":{"用哪个库？":"拿不准"}}`,
-			`{"behavior":"deny","message":` + string(marshalString(clarify)) + `,"decisionClassification":"user_reject"}`, false},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			var reply Reply
-			if err := json.Unmarshal([]byte(c.reply), &reply); err != nil {
-				t.Fatal(err)
-			}
-			resp, err := mustParse(t, c.line).Respond(reply)
-			if err != nil {
-				t.Fatal(err)
-			}
-			sameJSON(t, c.name, marshal(t, resp), c.want)
-			if reply.StopsTurn() != c.stops {
-				t.Errorf("StopsTurn() = %v，期望 %v", reply.StopsTurn(), c.stops)
-			}
 		})
 	}
 }
@@ -284,34 +197,13 @@ func TestPromptStopsTurnDynamicOptions(t *testing.T) {
 	}
 }
 
-func marshalString(s string) []byte {
-	b, _ := json.Marshal(s)
-	return b
-}
-
-func TestRespondRejects(t *testing.T) {
-	cases := []struct {
-		name  string
-		line  string
-		reply Reply
-	}{
-		{"认不出的回应", bashLine, Reply{Kind: "maybe"}},
-		{"批准计划没带模式", planLine, Reply{Kind: ReplyApprovePlan}},
-		{"MCP 表单不能当工具确认回应", formLine, Reply{Kind: ReplyAllow}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if _, err := mustParse(t, c.line).Respond(c.reply); err == nil {
-				t.Error("应该出错")
-			}
-		})
-	}
-}
-
 func TestAnswerKeepsInputOrder(t *testing.T) {
-	p := mustParse(t, `{"type":"control_request","request_id":"q","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion",
-		"input":{"z":1,"answers":{"旧":"x"},"questions":[],"a":2}}}`)
-	resp, err := p.Respond(Reply{Kind: ReplyAnswer, Answers: map[string]string{"新": "y"}})
+	p := mustParse(t, busLine(bridgeproto.PermissionRequestBody{
+		RequestID: "q",
+		ToolName:  "AskUserQuestion",
+		Input:     json.RawMessage(`{"z":1,"answers":{"旧":"x"},"questions":[],"a":2}`),
+	}))
+	resp, err := p.RespondBus(Reply{Kind: ReplyAnswer, Answers: map[string]string{"新": "y"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,11 +215,14 @@ func TestAnswerKeepsInputOrder(t *testing.T) {
 
 // Antigravity 的 ask_question 用字符串数组 options 和 is_multi_select；解析与回填 answers 都须兼容。
 func TestParseAndAnswerAgyAskQuestion(t *testing.T) {
-	line := `{"type":"control_request","request_id":"aq-1","request":{"subtype":"can_use_tool","tool_name":"ask_question",
-		"input":{"questions":[
+	line := busLine(bridgeproto.PermissionRequestBody{
+		RequestID: "aq-1",
+		ToolName:  "ask_question",
+		Input: json.RawMessage(`{"questions":[
 			{"question":"选语言？","options":["Go","Rust",123,null],"is_multi_select":false},
 			{"question":"要开哪些功能？","options":["日志",{"label":"监控","description":"采集指标"}],"is_multi_select":true}
-		]}}}`
+		]}`),
+	})
 	p := mustParse(t, line)
 	if !p.AsksInput || p.ToolName != "ask_question" {
 		t.Fatalf("parsed prompt = %+v", p)
@@ -352,7 +247,7 @@ func TestParseAndAnswerAgyAskQuestion(t *testing.T) {
 		t.Fatalf("q1.Options = %+v, want %+v", q1.Options, wantOpts1)
 	}
 
-	resp, err := p.Respond(Reply{
+	resp, err := p.RespondBus(Reply{
 		Kind: ReplyAnswer,
 		Answers: map[string]string{
 			"选语言？":    "Go",
@@ -510,8 +405,8 @@ func TestRejectWithFeedbackText(t *testing.T) {
 	}
 }
 
-// withoutCodes 去掉 got 里的种类码字段（notice_code、notice_args、suggestion_msgs）和工具调用的样子（icon、title 等）：
-// TestParse 照 Kotlin 版按值对照，种类码由 TestNoticeCodes 和 TestDescribeSuggestions 核对，样子由 TestPermissionLook 核对。
+// withoutCodes 去掉 got 里的种类码字段（notice_code、notice_args）和工具调用的样子（icon、title 等）：
+// TestParse 按值对照，种类码由 TestNoticeCodes 核对，样子由 TestPermissionLook 核对。
 func withoutCodes(t *testing.T, got []byte) []byte {
 	t.Helper()
 	var m map[string]any
@@ -520,7 +415,6 @@ func withoutCodes(t *testing.T, got []byte) []byte {
 	}
 	delete(m, "notice_code")
 	delete(m, "notice_args")
-	delete(m, "suggestion_msgs")
 	for _, k := range []string{"icon", "title", "title_code", "title_args", "phone_tool", "phone_args", "path", "has_detail"} {
 		delete(m, k)
 	}

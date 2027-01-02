@@ -101,15 +101,6 @@ func TestSystemEvents21337(t *testing.T) {
 	}
 
 	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
-		Subtype:   "session_writes_lost",
-		ErrorCode: "ENOSPC",
-		Lost:      []string{"transcript", "global_config"},
-	}))
-	if !hasNoticeContaining(h.texts(1), "磁盘空间不足") || !hasNoticeContaining(h.texts(1), "会话记录") {
-		t.Fatalf("缺少写入丢失提示：%v", h.texts(1))
-	}
-
-	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
 		Subtype:       "model_fallback",
 		Trigger:       "overloaded",
 		OriginalModel: "gemini-4-neon",
@@ -144,15 +135,6 @@ func TestSystemEvents21337(t *testing.T) {
 		t.Fatalf("缺少 API 错误提示：%v", h.texts(1))
 	}
 
-	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
-		Subtype:      "permission_denied",
-		ToolName:     "Bash",
-		DenialReason: "规则禁止",
-	}))
-	if !hasNoticeContaining(h.texts(1), "工具 Bash 已被拒绝：规则禁止") {
-		t.Fatalf("缺少 permission_denied 提示：%v", h.texts(1))
-	}
-
 	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.ElicitationRequestBody{
 		RequestID:  "e1",
 		ServerName: "srv",
@@ -177,16 +159,6 @@ func TestSystemEvents21337(t *testing.T) {
 	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.StatusUpdateBody{Status: bridgeproto.StatusRequiresAction}))
 	if h.state(1, "status") != "" {
 		t.Fatalf("requires_action 应清除等待状态：%v", h.state(1, "status"))
-	}
-
-	h.feed(c, l, busOut(bridgeproto.HarnessAgy, bridgeproto.NoticeBody{
-		Subtype:  "instruction_size_warning",
-		FilePath: "AGENTS.md",
-		Size:     50000,
-		Limit:    40000,
-	}))
-	if !hasNoticeContaining(h.texts(1), "AGENTS.md") || !hasNoticeContaining(h.texts(1), "50000 / 40000") {
-		t.Fatalf("缺少 instruction_size_warning 提示：%v", h.texts(1))
 	}
 }
 

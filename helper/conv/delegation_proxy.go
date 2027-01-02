@@ -175,9 +175,6 @@ func clonePromptForTaskProxy(src *prompt.Prompt, proxyReqID string, task Delegat
 	cp.DelegatedWorktreeBranch = task.WorktreeBranch
 	// 委派子会话（只读或可写 worktree）绝不暴露「总是允许」或计划模式提权建议
 	cp.IsPlan = false
-	cp.Suggestions = nil
-	cp.SuggestionLines = nil
-	cp.SuggestionMsgs = nil
 	if len(cp.Options) > 0 {
 		filtered := make([]bridgeproto.PermissionOption, 0, len(cp.Options))
 		for _, o := range cp.Options {

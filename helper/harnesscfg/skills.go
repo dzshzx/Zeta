@@ -3,7 +3,6 @@ package harnesscfg
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -42,7 +41,7 @@ func (s *Store) SkillsIn(cwd string) Skills {
 }
 
 func (st *Store) checkSkillName(name string) error {
-	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || slices.Contains(st.spec.memorySkills.reservedSkills, name) || hasControl(name) {
+	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || hasControl(name) {
 		return locales.Err("cfgSkillBadName")
 	}
 	return nil

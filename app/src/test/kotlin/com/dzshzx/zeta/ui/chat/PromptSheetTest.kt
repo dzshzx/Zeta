@@ -687,7 +687,6 @@ class PromptSheetTest : ComposeUiTest() {
                     put("description", "跑一段很长的脚本")
                 },
                 reason = (1..20).joinToString("\n") { "第 $it 条理由" },
-                suggestionLines = (1..6).map { "允许 Bash(echo $it:*)" },
                 look = ToolLook("terminal", "跑一段很长的脚本"),
             )
 

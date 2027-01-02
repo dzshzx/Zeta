@@ -48,7 +48,6 @@ internal data class HarnessCapsWire(
     @SerialName("permission_rules") val permissionRules: Boolean = false,
     @SerialName("auto_title") val autoTitle: Boolean = false,
     val speed: Boolean = false,
-    @SerialName("in_process_quota") val inProcessQuota: Boolean = false,
     @SerialName("catalog_models") val catalogModels: Boolean = false,
     @SerialName("subagent_effort") val subagentEffort: Boolean = false,
     @SerialName("subagent_device_models") val subagentDeviceModels: Boolean = false,

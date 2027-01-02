@@ -757,7 +757,6 @@
   "promptDelegatedWrite": "Writable delegation",
   "promptDelegatedReadOnly": "Read-only delegation",
   "promptToolTitle": "Allow this action?",
-  "promptDontAskAgain": "Don't ask again",
   "promptDenyPlaceholder": "Tell the assistant what to do instead (optional)",
   "promptDenyReason": "Reason for denying",
   "promptDeny": "Deny",

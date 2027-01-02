@@ -172,7 +172,7 @@ func TestList(t *testing.T) {
 	if got := List("only"); got != "only" {
 		t.Errorf("一项时 %v，想要原样", got)
 	}
-	old := M("noticeWritesLostTargets", "reason", "EIO", "targets", map[string]any{"code": "listJoinFromNewerCore"})
+	old := M("noticeApiErrorHintsDetail", "detail", "EIO", "hints", map[string]any{"code": "listJoinFromNewerCore"})
 	if got := old.InOr("en", "原文"); got != "原文" {
 		t.Errorf("不认得拼接的码时应退回原文：%q", got)
 	}

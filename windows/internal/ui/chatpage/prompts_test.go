@@ -25,7 +25,7 @@ func TestPromptDetailSharesPanelScroll(t *testing.T) {
 		f.app.setWrapLines(wrap)
 		tt := f.tt
 		tt.Resize(1280, 720)
-		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"run_command","input":{"command":` + string(command) + `,"description":"检查目录"},"suggestion_lines":["仅对当前项目应用这个选择"]}]`)
+		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"run_command","input":{"command":` + string(command) + `,"description":"检查目录"}}]`)
 		tt.Frame()
 		block, ok := tt.Find(text)
 		if !ok {
@@ -160,27 +160,23 @@ func TestPromptFormSyncSwitchesMutuallyExclusiveKinds(t *testing.T) {
 	var f promptForm
 
 	// 1. 工具确认卡（即使 RequestID 为空也应正确初始化 tool 子状态）。
-	toolPr := prompt.Prompt{ToolName: "Bash", SuggestionLines: []string{"允许 Bash"}}
+	toolPr := prompt.Prompt{ToolName: "Bash"}
 	f.sync(toolPr)
 	if f.kind != promptKindTool || f.tool == nil || f.plan != nil || f.question != nil || f.elicit != nil {
 		t.Fatalf("工具卡初始化状态不对：%+v", f)
 	}
 	f.tool.feedback = "  换只读命令  "
-	f.tool.remember = true
 	f.sending = true
 	// 同请求再次 sync 不重置已填内容。
 	f.sync(toolPr)
-	if !f.sending || !f.tool.remember || f.tool.feedback != "  换只读命令  " {
+	if !f.sending || f.tool.feedback != "  换只读命令  " {
 		t.Fatalf("同请求 sync 误清空状态：%+v %+v", f, f.tool)
 	}
 	if r := f.tool.denyReply(); r.Kind != prompt.ReplyDeny || r.Feedback != "换只读命令" {
 		t.Fatalf("tool denyReply = %+v", r)
 	}
-	if r := f.tool.allowReply(true); r.Kind != prompt.ReplyAllowAlways {
-		t.Fatalf("tool allowReply(true) = %+v", r)
-	}
-	if r := f.tool.allowReply(false); r.Kind != prompt.ReplyAllow {
-		t.Fatalf("tool allowReply(false) = %+v", r)
+	if r := f.tool.allowReply(); r.Kind != prompt.ReplyAllow {
+		t.Fatalf("tool allowReply() = %+v", r)
 	}
 
 	// 2. 切到计划审批卡：清空 tool 状态并重置 sending。

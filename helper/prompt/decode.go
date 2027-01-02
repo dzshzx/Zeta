@@ -4,71 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"regexp"
 )
-
-// controlRequest 是引擎发来的一行 control_request。
-type controlRequest struct {
-	Type      string       `json:"type"`
-	RequestID *string      `json:"request_id"`
-	Request   *requestBody `json:"request"`
-}
-
-type requestBody struct {
-	Subtype string `json:"subtype"`
-
-	ToolName                string            `json:"tool_name"`
-	Input                   json.RawMessage   `json:"input"`
-	PermissionSuggestions   []json.RawMessage `json:"permission_suggestions"`
-	SuppressAlwaysAllowRule bool              `json:"suppress_always_allow_rule"`
-	AsyncQuestion           bool              `json:"async_question"`
-	NoClarify               bool              `json:"no_clarify"`
-	DecisionReason          decisionReason    `json:"decision_reason"`
-	AgentID                 string            `json:"agent_id"`
-	AgentLabel              string            `json:"agent_label"`
-	ToolUseID               string            `json:"tool_use_id"`
-
-	DisplayName     *string  `json:"display_name"`
-	MCPServerName   string   `json:"mcp_server_name"`
-	Message         string   `json:"message"`
-	Mode            string   `json:"mode"`
-	URL             string   `json:"url"`
-	RequestedSchema *schema  `json:"requested_schema"`
-	PropertyOrder   []scalar `json:"property_order"`
-}
-
-// ansiEscape 匹配终端 ANSI 转义序列（CSI、OSC 与常见单字符 ESC 序列）。
-var ansiEscape = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
-
-func stripANSI(s string) string {
-	return ansiEscape.ReplaceAllString(s, "")
-}
-
-// decisionReason 说明为什么要问。它有时写成一个字符串，有时写成带 reason 的对象；只有空白时当作没有。
-type decisionReason string
-
-// UnmarshalJSON 认字符串和带 reason 的对象，别的当作没有；清理其中可能夹带的 ANSI 转义符。
-func (r *decisionReason) UnmarshalJSON(data []byte) error {
-	*r = ""
-	var text string
-	if json.Unmarshal(data, &text) == nil {
-		text = stripANSI(text)
-		if notBlank(text) {
-			*r = decisionReason(text)
-		}
-		return nil
-	}
-	var obj struct {
-		Reason string `json:"reason"`
-	}
-	if decode(data, &obj) {
-		reason := stripANSI(obj.Reason)
-		if notBlank(reason) {
-			*r = decisionReason(reason)
-		}
-	}
-	return nil
-}
 
 type wireQuestion struct {
 	AnswerKey     string      `json:"answer_key"`

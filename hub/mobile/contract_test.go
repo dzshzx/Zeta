@@ -688,7 +688,7 @@ func contractSystemHarnesses() sessionproto.HarnessesReply {
 				Sandbox: true, AllowAll: true, AutoCompactLimit: true,
 				ContextWindow: true, RuleFiles: true, SkillToggle: true,
 				DollarSkillTrigger: true, ToolPermission: true, PermissionRules: true,
-				SubagentEffort: true, AutoTitle: true, InProcessQuota: true, CatalogModels: true,
+				SubagentEffort: true, AutoTitle: true, CatalogModels: true,
 				Effort:           sessionproto.EffortPerModel,
 				EffortStandalone: true, HookToggle: sessionproto.HookTogglePerEntry, Pages: []string{"agy_settings"},
 			},

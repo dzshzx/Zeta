@@ -37,7 +37,6 @@ import com.dzshzx.zeta.core.hub.wire.TaskOutputReplyWire
 import com.dzshzx.zeta.core.hub.wire.UserPromptWire
 import com.dzshzx.zeta.core.toFileActivityOrNull
 import com.dzshzx.zeta.core.toToolLocations
-import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
 
@@ -404,8 +403,8 @@ internal fun TaskOutputReplyWire.toTaskOutput(): TaskOutput =
     )
 
 /**
- * 等用户回应的请求（helper/prompt/prompt.go 的 Prompt）。notice、asks_input、is_plan、suggestion_lines、takes_notes
- * 照核心给的读。认不出的种类是 null。
+ * 等用户回应的请求（helper/prompt/prompt.go 的 Prompt）。notice、asks_input、is_plan、takes_notes 照核心给的读。认不出的种类是
+ * null。
  */
 internal fun userPromptOf(o: JsonObject): UserPrompt? =
     HubWireJson.decode(UserPromptWire.serializer(), o, "prompt").toUserPrompt()
@@ -419,11 +418,6 @@ internal fun UserPromptWire.toUserPrompt(): UserPrompt? {
                 toolName = toolName,
                 input = input ?: JsonObject(emptyMap()),
                 questions = questions.orEmpty().map(PromptQuestionWire::toQuestion),
-                suggestionLines = suggestionLines.orEmpty(),
-                suggestionMsgs =
-                    suggestionMsgs.orEmpty().map { msg ->
-                        if (msg.code.isEmpty()) CoreMsg("") else CoreMsg(msg.code, msg.args)
-                    },
                 options =
                     options.orEmpty().mapNotNull { opt ->
                         val optionId =

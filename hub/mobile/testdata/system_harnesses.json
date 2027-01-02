@@ -44,7 +44,6 @@
         "permission_rules": true,
         "subagent_effort": true,
         "auto_title": true,
-        "in_process_quota": true,
         "catalog_models": true,
         "effort": "per_model",
         "effort_standalone": true,

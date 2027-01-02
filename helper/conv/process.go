@@ -217,9 +217,6 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	for k, v := range o.Env {
 		env[k] = v
 	}
-	for k, v := range c.def().LaunchEnv() {
-		env[k] = v
-	}
 	if c.delegatedProfile != nil {
 		for k, v := range c.delegatedProfile.env {
 			env[k] = v

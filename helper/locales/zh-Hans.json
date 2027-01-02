@@ -96,34 +96,6 @@
   "@noticeMcpServerAuthDone": {
     "description": "对话里的灰色提示：MCP 服务器要的授权已完成，server 是服务器名原样。"
   },
-  "noticeWritesLost": "本地持久化写入丢失（{reason}）",
-  "@noticeWritesLost": {
-    "description": "对话里的出错提示：引擎没能把数据写到本机磁盘，reason 是原因（下面几句之一，或错误码原样）。"
-  },
-  "noticeWritesLostTargets": "本地持久化写入丢失（{reason}）：{targets}",
-  "@noticeWritesLostTargets": {
-    "description": "同上，targets 是丢了的几样东西（会话记录、全局配置，或引擎给的名称原样）。"
-  },
-  "noticeWritesLostFailed": "写入失败",
-  "@noticeWritesLostFailed": {
-    "description": "本地持久化写入丢失提示里的原因：引擎没给错误码。"
-  },
-  "noticeWritesLostNoSpace": "磁盘空间不足",
-  "@noticeWritesLostNoSpace": {
-    "description": "本地持久化写入丢失提示里的原因：错误码 ENOSPC。"
-  },
-  "noticeWritesLostQuota": "磁盘配额已满",
-  "@noticeWritesLostQuota": {
-    "description": "本地持久化写入丢失提示里的原因：错误码 EDQUOT。"
-  },
-  "noticeWritesLostTranscript": "会话记录",
-  "@noticeWritesLostTranscript": {
-    "description": "本地持久化写入丢失提示里丢了的东西：会话记录文件。"
-  },
-  "noticeWritesLostGlobalConfig": "全局配置",
-  "@noticeWritesLostGlobalConfig": {
-    "description": "本地持久化写入丢失提示里丢了的东西：引擎的全局配置。"
-  },
   "noticeApiError": "接口请求出错",
   "@noticeApiError": {
     "description": "对话里的出错提示：请求模型接口出错，引擎没给原因。"
@@ -147,34 +119,6 @@
   "noticeApiErrorRateLimited": "触发限流，恢复时间 {resetsAt}",
   "@noticeApiErrorRateLimited": {
     "description": "接口请求出错提示里的线索：被限流了，resetsAt 是引擎给的恢复时刻原样。"
-  },
-  "noticeToolDeniedReason": "工具 {tool} 已被拒绝：{reason}",
-  "@noticeToolDeniedReason": {
-    "description": "对话里的出错提示：工具调用被拒绝，tool 是工具名，reason 是引擎给的原因原样。"
-  },
-  "noticeToolDenied": "工具 {tool} 已被权限规则拒绝",
-  "@noticeToolDenied": {
-    "description": "对话里的出错提示：工具调用被权限规则拒绝，tool 是工具名，没给原因。"
-  },
-  "noticeToolCallDeniedReason": "工具调用已被拒绝：{reason}",
-  "@noticeToolCallDeniedReason": {
-    "description": "对话里的出错提示：工具调用被拒绝，没说是哪个工具，reason 是引擎给的原因原样。"
-  },
-  "noticeToolCallDenied": "工具调用已被权限规则拒绝",
-  "@noticeToolCallDenied": {
-    "description": "对话里的出错提示：工具调用被权限规则拒绝，没说工具和原因。"
-  },
-  "noticeInstructionTooLargeSize": "指令文件 {file} 过大（{size} / {limit} 字符），部分内容可能被截断",
-  "@noticeInstructionTooLargeSize": {
-    "description": "对话里的出错提示：AGENTS.md 这类指令文件超过大小上限，file 是路径，size 是字符数，limit 是上限。"
-  },
-  "noticeInstructionTooLargeFile": "指令文件 {file} 过大，部分内容可能被截断",
-  "@noticeInstructionTooLargeFile": {
-    "description": "同上，没给字符数。"
-  },
-  "noticeInstructionTooLarge": "指令文件过大，部分内容可能被截断",
-  "@noticeInstructionTooLarge": {
-    "description": "同上，没给路径和字符数。"
   },
   "noticeActionFailed": "{action}：{detail}",
   "@noticeActionFailed": {
@@ -323,42 +267,6 @@
   "promptBackgroundSubagent": "后台子代理",
   "@promptBackgroundSubagent": {
     "description": "确认卡上发起确认的后台子代理的叫法：找不到它的说明时用。"
-  },
-  "suggestRule": "{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestRule": {
-    "description": "确认卡「以后不再询问」列的一条：加一条权限规则。behavior 是 allow、ask、deny，target 是工具名和参数，where 是规则记在哪（userSettings、projectSettings、session，别的不说明）。"
-  },
-  "suggestDirectory": "允许访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestDirectory": {
-    "description": "确认卡「以后不再询问」列的一条：允许访问一个目录，where 同 suggestRule。"
-  },
-  "suggestMode": "{mode, select, acceptEdits {当前对话自动接受编辑} bypassPermissions {当前对话完全放行} default {当前对话逐项确认} plan {当前对话切换到计划模式} other {当前对话切换到 {mode} 模式}}",
-  "@suggestMode": {
-    "description": "确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode 是引擎的模式名。"
-  },
-  "suggestOther": "{type}",
-  "@suggestOther": {
-    "description": "确认卡「以后不再询问」列的一条：认不出的建议，type 是引擎给的类型名原样。"
-  },
-  "suggestReplaceRule": "替换规则为{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestReplaceRule": {
-    "description": "确认卡「以后不再询问」列的一条：用一条规则替换原有的权限规则，behavior、target、where 同 suggestRule。"
-  },
-  "suggestReplaceRules": "替换权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestReplaceRules": {
-    "description": "确认卡「以后不再询问」列的一条：替换权限规则，引擎没给具体规则，where 同 suggestRule。"
-  },
-  "suggestRemoveRule": "移除规则 {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestRemoveRule": {
-    "description": "确认卡「以后不再询问」列的一条：移除一条权限规则，target、where 同 suggestRule。"
-  },
-  "suggestRemoveRules": "移除权限规则{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestRemoveRules": {
-    "description": "确认卡「以后不再询问」列的一条：移除权限规则，引擎没给具体规则，where 同 suggestRule。"
-  },
-  "suggestRemoveDirectory": "移除目录访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestRemoveDirectory": {
-    "description": "确认卡「以后不再询问」列的一条：不再允许访问一个目录，where 同 suggestRule。"
   },
   "todoUntitled": "任务 #{id}",
   "@todoUntitled": {
@@ -1076,46 +984,6 @@
   "cfgNotEditable": "无法编辑该文件",
   "@cfgNotEditable": {
     "description": "记忆页出错：不能编辑这个文件。"
-  },
-  "toolRead": "读取文件；规则同样适用于按文件名查找和内容搜索",
-  "@toolRead": {
-    "description": "工具权限页 Read 一行的说明。"
-  },
-  "toolEdit": "修改文件；带路径的规则同样适用于 Write",
-  "@toolEdit": {
-    "description": "工具权限页 Edit 一行的说明。"
-  },
-  "toolWrite": "新建或覆盖文件",
-  "@toolWrite": {
-    "description": "工具权限页 Write 一行的说明。"
-  },
-  "toolWebFetch": "抓取网页",
-  "@toolWebFetch": {
-    "description": "工具权限页 WebFetch 一行的说明。"
-  },
-  "toolWebSearch": "网页搜索",
-  "@toolWebSearch": {
-    "description": "工具权限页 WebSearch 一行的说明。"
-  },
-  "toolSkill": "调用 Skill",
-  "@toolSkill": {
-    "description": "工具权限页 Skill 一行的说明。"
-  },
-  "toolGlob": "按文件名查找文件（仅在 Bash 被拒绝时生效）",
-  "@toolGlob": {
-    "description": "工具权限页 Glob 一行的说明。"
-  },
-  "toolGrep": "在文件中搜索内容（仅在 Bash 被拒绝时生效）",
-  "@toolGrep": {
-    "description": "工具权限页 Grep 一行的说明。"
-  },
-  "toolWorkflow": "运行编排多个子代理的工作流脚本",
-  "@toolWorkflow": {
-    "description": "工具权限页 Workflow 一行的说明。"
-  },
-  "toolSendMessage": "向子代理或其他对话发送消息",
-  "@toolSendMessage": {
-    "description": "工具权限页 SendMessage 一行的说明。"
   },
   "cfgMcpExists": "已存在名为 {name} 的服务器",
   "@cfgMcpExists": {

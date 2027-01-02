@@ -155,7 +155,6 @@
   "composerDelete": "Delete",
   "composerAllowTitle": "Allow this action?",
   "composerFromSubagent": "From subagent: {agent}",
-  "composerDontAskAgain": "Don't ask again",
   "composerDenyHint": "Tell {tool} what to do instead (optional)",
   "composerDeny": "Deny",
   "composerDenyAndTell": "Deny and tell {tool}",

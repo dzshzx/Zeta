@@ -1522,8 +1522,8 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		t.Fatalf("命中额度错误应产生 quota 告警，实际=%+v", snap2.Alerts)
 	}
 
-	// 3. 拒绝审批后仅收到被拒绝工具自身的 tool_result、含 429 的 permission_denied 与嵌套子代理插话，随后以空正文 result 失败：
-	//    属于真正的拒绝导致失败，仍应保留本地化拒绝原因（且反馈/permission_denied 里的 429 不得误判为 quota）。
+	// 3. 拒绝审批后仅收到被拒绝工具自身的 tool_result 与嵌套子代理插话，随后以空正文 result 失败：
+	//    属于真正的拒绝导致失败，仍应保留本地化拒绝原因（且反馈里的 429 不得误判为 quota）。
 	taskDeniedOnly, link3 := startTask("验证仅被拒后失败保留拒绝原因")
 	link3.emit(host.Line{N: 1, Data: []byte(initLineFor("codex", "child-deny-only"))})
 	link3.emit(host.Line{N: 2, Data: []byte(busOut("codex", bridgeproto.AssistantMessageBody{
@@ -1541,8 +1541,7 @@ func TestDelegationFailurePrecedenceAfterDenialProgressAndQuota(t *testing.T) {
 		MessageID: "sub-m1",
 		Blocks:    []bridgeproto.ContentBlock{{Type: "text", Text: "subagent noise"}},
 	}))})
-	link3.emit(host.Line{N: 6, Data: []byte(busOut("codex", bridgeproto.NoticeBody{Subtype: "permission_denied", ToolName: "Bash", DenialReason: "禁止删除 429 目录"}))})
-	link3.emit(host.Line{N: 7, Data: []byte(busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true}))})
+	link3.emit(host.Line{N: 6, Data: []byte(busOut("codex", bridgeproto.TurnResultBody{Outcome: bridgeproto.OutcomeFailed, IsError: true}))})
 
 	waitForDelegation(t, m, taskDeniedOnly.TaskID, func(d DelegationTask) bool {
 		return d.ExecStatus == DelegationExecFailed && d.DeliveryStatus != DelegationDeliveryPending

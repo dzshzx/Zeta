@@ -188,10 +188,6 @@ func TestSystemHarnesses(t *testing.T) {
 		if !reflect.DeepEqual(info, h.Info()) {
 			t.Errorf("%s 下发的和描述不一样", info.Name)
 		}
-		parts := h.Conversation(e, func() {})
-		if (parts.QueryQuota != nil) != info.Caps.InProcessQuota {
-			t.Errorf("%s 的进程内查额度：描述 %v，部件 %v", info.Name, info.Caps.InProcessQuota, parts.QueryQuota != nil)
-		}
 	}
 }
 

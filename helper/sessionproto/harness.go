@@ -137,8 +137,6 @@ type HarnessCaps struct {
 	AutoTitle bool `json:"auto_title,omitempty"`
 	// Speed：模型清单里给了速度档（RelayModel.SpeedTiers）的模型，对话里能选快慢（conv.speed），新对话默认值里也能设
 	Speed bool `json:"speed,omitempty"`
-	// InProcessQuota：额度由核心在对话进程里问（conv.quota），客户端不自己读账号状态
-	InProcessQuota bool `json:"in_process_quota,omitempty"`
 	// CatalogModels：模型目录（config.models.read）就是工具自己的模型清单：设备设置与还没报清单的对话都用它，对话报的清单只用在该对话自己的输入栏
 	CatalogModels bool `json:"catalog_models,omitempty"`
 	// Effort 是思考强度怎么分档：EffortPerModel 是每个模型各有几档（模型清单里给），为空是不能设

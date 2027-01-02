@@ -549,26 +549,18 @@ type CompactBoundaryBody struct {
 func (CompactBoundaryBody) FrameKind() FrameKind        { return KindCompactBoundary }
 func (CompactBoundaryBody) DefaultDirection() Direction { return DirOut }
 
-// NoticeBody 承载非致命告警、重试、模型回退、API 错误、权限拒绝、写盘丢失等系统提示。
+// NoticeBody 承载非致命告警、重试、模型回退与 API 错误等系统提示。
 type NoticeBody struct {
-	Level         string   `json:"level,omitempty"` // "info" | "warning" | "error"
-	Subtype       string   `json:"subtype"`         // "notice" | "api_retry" | "model_fallback" | "api_error" | "permission_denied" | "instruction_size_warning" | "session_writes_lost"
-	Message       string   `json:"message,omitempty"`
-	Attempt       int      `json:"attempt,omitempty"`
-	OriginalModel string   `json:"original_model,omitempty"`
-	FallbackModel string   `json:"fallback_model,omitempty"`
-	Trigger       string   `json:"trigger,omitempty"`
-	ToolName      string   `json:"tool_name,omitempty"`
-	DenialReason  string   `json:"denial_reason,omitempty"`
-	ReasonCode    string   `json:"reason_code,omitempty"`
-	FilePath      string   `json:"file_path,omitempty"`
-	Size          int      `json:"size,omitempty"`
-	Limit         int      `json:"limit,omitempty"`
-	ErrorCode     string   `json:"error_code,omitempty"`
-	Lost          []string `json:"lost,omitempty"`
-	IsNetworkDown bool     `json:"is_network_down,omitempty"`
-	IsSSLError    bool     `json:"is_ssl_error,omitempty"`
-	ResetsAt      string   `json:"resets_at,omitempty"`
+	Level         string `json:"level,omitempty"` // "info" | "warning" | "error"
+	Subtype       string `json:"subtype"`         // "notice" | "api_retry" | "model_fallback" | "api_error"
+	Message       string `json:"message,omitempty"`
+	Attempt       int    `json:"attempt,omitempty"`
+	OriginalModel string `json:"original_model,omitempty"`
+	FallbackModel string `json:"fallback_model,omitempty"`
+	Trigger       string `json:"trigger,omitempty"`
+	IsNetworkDown bool   `json:"is_network_down,omitempty"`
+	IsSSLError    bool   `json:"is_ssl_error,omitempty"`
+	ResetsAt      string `json:"resets_at,omitempty"`
 }
 
 func (NoticeBody) FrameKind() FrameKind        { return KindNotice }

@@ -54,9 +54,7 @@ type peerHoldPromptState struct {
 }
 
 type toolPromptState struct {
-	feedback string
-	// remember：勾了「以后不再询问」，允许时按工具给的建议记下来。
-	remember     bool
+	feedback     string
 	detailLocale string
 	detailTool   string
 	detailInput  json.RawMessage
@@ -84,12 +82,8 @@ func (s *toolPromptState) denyReply() prompt.Reply {
 	return prompt.Reply{Kind: prompt.ReplyDeny, Feedback: strings.TrimSpace(s.feedback)}
 }
 
-func (s *toolPromptState) allowReply(hasSuggestions bool) prompt.Reply {
-	kind := prompt.ReplyAllow
-	if s.remember && hasSuggestions {
-		kind = prompt.ReplyAllowAlways
-	}
-	return prompt.Reply{Kind: kind}
+func (s *toolPromptState) allowReply() prompt.Reply {
+	return prompt.Reply{Kind: prompt.ReplyAllow}
 }
 
 type planPromptState struct {
@@ -518,8 +512,7 @@ func delegatedScopeRow(pr prompt.Prompt, pad [4]float32) {
 	})
 }
 
-// toolCard 是工具确认（ToolSheet）：命令或参数、涉及文件位置；支持 ACP 动态多选项权限审批（OptionID），
-// 静态模式下工具给了「以后不再问」建议时可勾「以后不再询问」；拒绝时可写理由让模型调整做法。
+// toolCard 是工具确认（ToolSheet）：命令或参数、涉及文件位置；支持 ACP 动态多选项权限审批（OptionID）；拒绝时可写理由让模型调整做法。
 func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 	c := ui.Current()
 	detail := func() string {
@@ -548,12 +541,6 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 				locs[i] = locationEntry{path: loc.Path, line: loc.Line}
 			}
 			a.locationList(p, "prompt-locations", "loc/", locs, [4]float32{4, widget.DialogPadding, 0, widget.DialogPadding}, 6, nil)
-		}
-		if len(pr.Options) == 0 && len(pr.SuggestionLines) > 0 {
-			chatBranch(func() bool { return ts.remember }, func() {
-				widget.Choice(locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, ts.remember).
-					OnClick(viewstate.Action(func() { ts.remember = !ts.remember }))
-			})
 		}
 		ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Padding(0, widget.DialogPadding)).Children(func() {
 			widget.LineInput(&ts.feedback, 4, locales.PromptDenyPlaceholder()).Label(locales.PromptDenyReason())
@@ -620,7 +607,7 @@ func (a *Page) toolCard(p *chatPane, pr prompt.Prompt, ts *toolPromptState) {
 			})
 		})
 		cardButton(locales.PromptAllow(), true, f.sending, func() {
-			a.answer(p, pr, ts.allowReply(len(pr.SuggestionLines) > 0))
+			a.answer(p, pr, ts.allowReply())
 		})
 	})
 }

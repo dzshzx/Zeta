@@ -12287,24 +12287,6 @@ func (msgs Messages) PromptToolTitle() string {
 	return Catalog.Format(msgs.locale, "promptToolTitle", nil)
 }
 
-// PromptDontAskAgain says "以后不再询问"
-// in the language the app shows.
-//
-// 工具确认卡的勾选项：允许时按 编程助手
-// 给的建议记下规则。
-func PromptDontAskAgain() string {
-	return Catalog.Say("promptDontAskAgain", nil)
-}
-
-// PromptDontAskAgain says "以后不再询问"
-// in the language of msgs.
-//
-// 工具确认卡的勾选项：允许时按 编程助手
-// 给的建议记下规则。
-func (msgs Messages) PromptDontAskAgain() string {
-	return Catalog.Format(msgs.locale, "promptDontAskAgain", nil)
-}
-
 // PromptDenyPlaceholder says "拒绝时可说明替代方案（选填）"
 // in the language the app shows.
 //

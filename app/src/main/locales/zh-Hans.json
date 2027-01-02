@@ -835,10 +835,6 @@
       }
     }
   },
-  "composerDontAskAgain": "以后不再询问",
-  "@composerDontAskAgain": {
-    "description": "权限对话框的勾选项：把下面列的规则加进允许清单。"
-  },
   "composerDenyHint": "拒绝时告诉 {tool} 换个做法（可不填）",
   "@composerDenyHint": {
     "description": "权限对话框的输入框占位：拒绝时附给工具的话。{tool} 为命令行工具简称。"

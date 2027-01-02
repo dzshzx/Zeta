@@ -25,8 +25,6 @@ type Harness interface {
 	Info() sessionproto.HarnessInfo
 	// NormalizeMode 把权限模式名换成这种工具现用的写法（CLI 的别名、旧版本的名字）；空串和不认识的原样返回。
 	NormalizeMode(mode string) string
-	// LaunchEnv 是起对话进程时另加的环境变量，没有时为 nil。调用方不改它。
-	LaunchEnv() map[string]string
 	// Tools 是这种工具的工具调用名和参数怎么认（ToolNamed 合起来查）。结果只读。
 	Tools() []Tool
 }
@@ -53,8 +51,6 @@ type Caps struct {
 	StepInjectNonCancellable bool
 	// RenameViaProcess：活跃会话改名优先经子进程控制请求落盘（避免与进程双写索引，并把失败回传调用方）
 	RenameViaProcess bool
-	// ExternalTiming：步级首字延迟与解码耗时由桥接进程显式上报
-	ExternalTiming bool
 	// NextSuggestion：「下一句建议」的生成模式
 	NextSuggestion NextSuggestionMode
 }
@@ -155,8 +151,8 @@ type agy struct{}
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
-	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, ExternalTiming: true, NextSuggestion: NextSuggestionInlinePrompt, HarnessCaps: sessionproto.HarnessCaps{
-		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
+	return Caps{Fork: true, ForkAtTurn: true, StepInjectNonCancellable: true, NextSuggestion: NextSuggestionInlinePrompt, HarnessCaps: sessionproto.HarnessCaps{
+		Sandbox: true, AllowAll: true, ToolPermission: true, PermissionRules: true, RuleFiles: true, CatalogModels: true,
 		SubagentTools: true, SubagentRawModel: true,
 		Effort:     sessionproto.EffortPerModel,
 		HookToggle: sessionproto.HookTogglePerEntry,
@@ -197,8 +193,6 @@ func (agy) LaunchArgs(l Launch) []string {
 	return args
 }
 
-func (agy) LaunchEnv() map[string]string { return nil }
-
 func (agy) NormalizeMode(mode string) string { return unaliasManual(mode) }
 
 type codex struct{}
@@ -207,9 +201,9 @@ func (codex) Name() string        { return sessionproto.HarnessCodex }
 func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
-	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, ExternalTiming: true, NextSuggestion: NextSuggestionBridgeSample, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, StepInjectNonCancellable: true, RenameViaProcess: true, NextSuggestion: NextSuggestionBridgeSample, HarnessCaps: sessionproto.HarnessCaps{
 		AutoTitle: true, ContextWindow: true, AutoCompactLimit: true, RuleFiles: true, SkillToggle: true, DollarSkillTrigger: true, SubagentEffort: true,
-		InProcessQuota: true, CatalogModels: true, Speed: true, SubagentDeviceModels: true,
+		CatalogModels: true, Speed: true, SubagentDeviceModels: true,
 		Effort:           sessionproto.EffortPerModel,
 		EffortStandalone: true,
 		HookToggle:       sessionproto.HookToggleGlobal,
@@ -235,8 +229,6 @@ func (codex) LaunchArgs(l Launch) []string {
 	}
 	return choices(args, l)
 }
-
-func (codex) LaunchEnv() map[string]string { return nil }
 
 func (codex) NormalizeMode(mode string) string {
 	if norm, ok := NormalizeCodexMode(mode); ok && mode != "" {

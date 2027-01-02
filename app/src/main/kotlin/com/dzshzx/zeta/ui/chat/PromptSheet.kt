@@ -555,7 +555,6 @@ private fun ToolSheet(
         dynamicOptions.isNotEmpty() &&
             dynamicOptions.size <= 2 &&
             dynamicOptions.all { it.description.isBlank() }
-    var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
     val bottomBar: (@Composable () -> Unit)? =
         when {
@@ -597,13 +596,7 @@ private fun ToolSheet(
                             role =
                                 if (highRisk != null) ButtonRole.Destructive
                                 else ButtonRole.Primary,
-                            onClick = {
-                                onReply(
-                                    request,
-                                    if (remember) PermissionReply.AllowAlways
-                                    else PermissionReply.Allow,
-                                )
-                            },
+                            onClick = { onReply(request, PermissionReply.Allow) },
                         ),
                     )
                 })
@@ -638,7 +631,6 @@ private fun ToolSheet(
                 targetOptions.size <= 2 &&
                 targetOptions.all { it.description.isBlank() }
         val targetHasReject = targetOptions.any { it.isReject }
-        val targetAlways = target.suggestionLinesSaid()
         if (targetHighRisk != null) {
             NoticeBlock(
                 text = Strings.promptHighRiskWarning(targetHighRisk),
@@ -673,21 +665,8 @@ private fun ToolSheet(
             if (targetHasReject && interactive) {
                 SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
             }
-        } else {
-            if (targetAlways.isNotEmpty()) {
-                SheetSectionCard {
-                    DialogOptionRow(
-                        title = Strings.composerDontAskAgain(),
-                        summary = targetAlways.joinToString("\n"),
-                        checked = interactive && remember,
-                        onCheckedChange = { if (interactive) remember = it },
-                        kind = DialogOptionKind.Checkbox,
-                    )
-                }
-            }
-            if (interactive) {
-                SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
-            }
+        } else if (interactive) {
+            SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
         }
     }
 }

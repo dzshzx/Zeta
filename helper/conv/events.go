@@ -3,7 +3,6 @@ package conv
 import (
 	"cmp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
@@ -433,9 +432,6 @@ func (c *Conversation) handleNotice(b bridgeproto.NoticeBody) bool {
 		c.lastActivity = c.deps.now()
 		c.changed()
 		return false
-	case "session_writes_lost":
-		c.r.AddNoticeMsg(sessionWritesLostNotice(b), true)
-		return true
 	case "model_fallback":
 		if b.FallbackModel != "" {
 			c.reportedModel = b.FallbackModel
@@ -451,12 +447,6 @@ func (c *Conversation) handleNotice(b bridgeproto.NoticeBody) bool {
 		}
 		c.addErrorNotice(msg, rawText)
 		return true
-	case "permission_denied":
-		c.r.AddNoticeMsg(permissionDeniedNotice(b), true)
-		return true
-	case "instruction_size_warning":
-		c.addErrorNotice(instructionSizeNotice(b), strings.TrimSpace(b.Message))
-		return true
 	default:
 		if text := strings.TrimSpace(b.Message); text != "" {
 			c.r.AddNotice(text, b.Level != "info")
@@ -464,37 +454,6 @@ func (c *Conversation) handleNotice(b bridgeproto.NoticeBody) bool {
 		}
 		return false
 	}
-}
-
-func sessionWritesLostNotice(b bridgeproto.NoticeBody) locales.Msg {
-	var reason any = locales.M("noticeWritesLostFailed")
-	switch b.ErrorCode {
-	case "ENOSPC":
-		reason = locales.M("noticeWritesLostNoSpace")
-	case "EDQUOT":
-		reason = locales.M("noticeWritesLostQuota")
-	default:
-		if code := strings.TrimSpace(b.ErrorCode); code != "" {
-			reason = code
-		}
-	}
-	var targets []any
-	for _, item := range b.Lost {
-		switch item {
-		case "transcript":
-			targets = append(targets, locales.M("noticeWritesLostTranscript"))
-		case "global_config":
-			targets = append(targets, locales.M("noticeWritesLostGlobalConfig"))
-		default:
-			if item != "" {
-				targets = append(targets, item)
-			}
-		}
-	}
-	if len(targets) > 0 {
-		return locales.M("noticeWritesLostTargets", "reason", reason, "targets", locales.List(targets...))
-	}
-	return locales.M("noticeWritesLost", "reason", reason)
 }
 
 // addErrorNotice 加一条出错提示：raw 非空时原样显示，否则按 m 出字。
@@ -543,33 +502,6 @@ func apiErrorFromNotice(b bridgeproto.NoticeBody) (locales.Msg, string) {
 		return locales.M("noticeApiErrorHints", "hints", locales.List(hints...)), ""
 	default:
 		return locales.M("noticeApiError"), ""
-	}
-}
-
-func permissionDeniedNotice(b bridgeproto.NoticeBody) locales.Msg {
-	reason := strings.TrimSpace(cmp.Or(b.DenialReason, b.ReasonCode))
-	tool := strings.TrimSpace(b.ToolName)
-	switch {
-	case tool != "" && reason != "":
-		return locales.M("noticeToolDeniedReason", "tool", tool, "reason", reason)
-	case tool != "":
-		return locales.M("noticeToolDenied", "tool", tool)
-	case reason != "":
-		return locales.M("noticeToolCallDeniedReason", "reason", reason)
-	default:
-		return locales.M("noticeToolCallDenied")
-	}
-}
-
-func instructionSizeNotice(b bridgeproto.NoticeBody) locales.Msg {
-	file := strings.TrimSpace(b.FilePath)
-	switch {
-	case file != "" && b.Size > 0 && b.Limit > 0:
-		return locales.M("noticeInstructionTooLargeSize", "file", file, "size", strconv.Itoa(b.Size), "limit", strconv.Itoa(b.Limit))
-	case file != "":
-		return locales.M("noticeInstructionTooLargeFile", "file", file)
-	default:
-		return locales.M("noticeInstructionTooLarge")
 	}
 }
 

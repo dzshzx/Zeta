@@ -313,7 +313,6 @@ func promptsSaid(list []prompt.Prompt, locale string) []prompt.Prompt {
 	out := slices.Clone(list)
 	for i := range out {
 		p := &out[i]
-		p.SuggestionLines = p.SuggestionLinesIn(locale)
 		p.AgentLabel = p.AgentLabelIn(locale)
 		p.Notice = p.NoticeIn(locale)
 		p.Title = p.TitleIn(locale)

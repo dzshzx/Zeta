@@ -260,7 +260,7 @@ func TestToolPermissionCard(t *testing.T) {
 	f.newChat(t)
 	f.replay("turn")
 	f.replay("permission")
-	f.see(t, "允许这次操作？", "列出文件", "以后不再询问", "允许 Bash", "允许", "拒绝")
+	f.see(t, "允许这次操作？", "列出文件", "允许", "拒绝")
 	f.click(t, "拒绝的理由")
 	f.tt.Type("别列了")
 	f.click(t, "拒绝并说明")

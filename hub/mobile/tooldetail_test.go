@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -52,8 +53,18 @@ func TestSaidFillsToolTitleInUILanguage(t *testing.T) {
 }
 
 func TestPromptsSaidFillsToolTitle(t *testing.T) {
-	p := prompt.Parse([]byte(`{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"read_file",
-		"input":{"Path":"/w/a.go"}}}`))
+	raw, err := bridgeproto.EncodeFrame(
+		bridgeproto.Header{Harness: bridgeproto.HarnessAgy, SessionID: "s-title"},
+		bridgeproto.PermissionRequestBody{
+			RequestID: "r",
+			ToolName:  "read_file",
+			Input:     json.RawMessage(`{"Path":"/w/a.go"}`),
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := prompt.Parse(raw)
 	out := promptsSaid([]prompt.Prompt{*p}, "en")
 	if out[0].Title != "Read a.go" || out[0].Notice != "Zeta wants to use read_file" || out[0].Icon != "code" {
 		t.Errorf("确认 = %+v", out[0])

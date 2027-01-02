@@ -39,9 +39,7 @@ func TestPromptsSaidKeepsCoreTextForUnknownCodes(t *testing.T) {
 	newer := prompt.Prompt{
 		Notice: "新核心的通知", NoticeCode: "promptFromNewerCore",
 		AgentLabel: "新核心的叫法", AgentLabelCode: "agentFromNewerCore",
-		Look:            transcript.Look{Title: "新核心的标题", TitleCode: "chatToolFromNewerCore"},
-		SuggestionLines: []string{"新核心的建议", "这个对话里每次都问"},
-		SuggestionMsgs:  []locales.Msg{locales.M("suggestFromNewerCore"), locales.M("suggestMode", "mode", "default")},
+		Look: transcript.Look{Title: "新核心的标题", TitleCode: "chatToolFromNewerCore"},
 	}
 	known := prompt.Prompt{
 		Notice: "计划", NoticeCode: "promptPlan",
@@ -52,10 +50,6 @@ func TestPromptsSaidKeepsCoreTextForUnknownCodes(t *testing.T) {
 	got := out[0]
 	if got.Notice != "新核心的通知" || got.AgentLabel != "新核心的叫法" || got.Title != "新核心的标题" {
 		t.Errorf("不认识的种类码：%q %q %q", got.Notice, got.AgentLabel, got.Title)
-	}
-	if len(got.SuggestionLines) != 2 || got.SuggestionLines[0] != "新核心的建议" ||
-		got.SuggestionLines[1] != "Ask for each action in this conversation" {
-		t.Errorf("以后不再询问：%q", got.SuggestionLines)
 	}
 	got = out[1]
 	if got.Notice != locales.M("promptPlan").In("en") || got.AgentLabel != "Background subagent" || got.Title != "Read a.go" {

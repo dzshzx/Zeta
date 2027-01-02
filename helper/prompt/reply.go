@@ -78,52 +78,11 @@ func (p *Prompt) StopsTurn(r Reply) bool {
 	return ok && bridgeproto.IsRejectOptionKind(kind)
 }
 
-// Response 是 can_use_tool 应答里的 response（behavior 那一层）。
-type Response struct {
-	Behavior               string            `json:"behavior"` // allow 或 deny
-	UpdatedInput           json.RawMessage   `json:"updatedInput,omitempty"`
-	UpdatedPermissions     []json.RawMessage `json:"updatedPermissions,omitempty"`
-	Message                string            `json:"message,omitempty"`
-	Interrupt              bool              `json:"interrupt,omitempty"`
-	DecisionClassification string            `json:"decisionClassification,omitempty"`
-}
-
 // RejectNoFeedback 是未填写理由直接拒绝工具调用时的默认说明。
 const RejectNoFeedback = "User rejected tool use"
 
 // RejectWithFeedback 是 TUI 拒绝并写了理由时交给模型的话，后面接用户写的。
 const RejectWithFeedback = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to proceed, the user said:\n"
-
-// Respond 把用户的回应拼成和 TUI 一样的 response。p 不是 can_use_tool、回应的种类认不出时返回错误。
-func (p *Prompt) Respond(r Reply) (Response, error) {
-	if p.Kind != KindPermission {
-		return Response{}, errors.New("这个请求不是工具确认，不能这样回应")
-	}
-	switch r.Kind {
-	case ReplyAllow:
-		return allow(p.Input, "user_temporary"), nil
-	case ReplyAllowAlways:
-		resp := allow(p.Input, "user_permanent")
-		resp.UpdatedPermissions = p.Suggestions
-		return resp, nil
-	case ReplyApprovePlan:
-		return approvePlan(p.Input, r.Mode)
-	case ReplyAnswer:
-		input, err := p.answered(r.Answers, r.Notes)
-		return allow(input, "user_temporary"), err
-	case ReplyDeny:
-		feedback := strings.TrimSpace(r.Feedback)
-		if feedback == "" {
-			// 带 interrupt 时引擎使用内置中止文案，message 不交给模型
-			return Response{Behavior: "deny", Message: RejectNoFeedback, Interrupt: true, DecisionClassification: "user_reject"}, nil
-		}
-		return Response{Behavior: "deny", Message: RejectWithFeedback + feedback, DecisionClassification: "user_reject"}, nil
-	case ReplyClarify:
-		return Response{Behavior: "deny", Message: RejectWithFeedback + clarifyText(p.Questions, r.Answers, r.Notes), DecisionClassification: "user_reject"}, nil
-	default:
-		return Response{}, fmt.Errorf("认不出的回应 %q", r.Kind)
-	}
-}
 
 // RespondBus 将用户回应编码为中性总线 bridgeproto.PermissionResponseBody（完整支持动态多选项 option_id 与 Codex 权限授予）。
 func (p *Prompt) RespondBus(r Reply) (bridgeproto.PermissionResponseBody, error) {
@@ -310,24 +269,6 @@ func pickBusPermOption(opts []bridgeproto.PermissionOption, kinds ...bridgeproto
 		}
 	}
 	return ""
-}
-
-func allow(input json.RawMessage, classification string) Response {
-	return Response{Behavior: "allow", UpdatedInput: input, DecisionClassification: classification}
-}
-
-func approvePlan(input json.RawMessage, mode string) (Response, error) {
-	if mode == "" {
-		return Response{}, errors.New("批准计划要带 mode")
-	}
-	setMode, err := json.Marshal(struct {
-		Type        string `json:"type"`
-		Mode        string `json:"mode"`
-		Destination string `json:"destination"`
-	}{"setMode", mode, "session"})
-	resp := allow(input, "user_permanent")
-	resp.UpdatedPermissions = []json.RawMessage{setMode}
-	return resp, err
 }
 
 // annotation 是 AskUserQuestion 应答里一个问题的附注：选中那项的预览、用户写的备注。
