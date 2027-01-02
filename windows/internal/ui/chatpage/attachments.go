@@ -164,15 +164,6 @@ func (a *Page) viewPicture(p *chatPane, f *comp.QueuedFile) {
 	})
 }
 
-func (a *Page) viewDraftImage(p *chatPane, im *comp.InlineImage) {
-	a.viewInline(p, "draft:"+im.ContentHash(), im.Image.Data)
-}
-
-// viewInline 用看大图打开手里的一张图 data，key 是它的缓存键。
-func (a *Page) viewInline(p *chatPane, key string, data []byte) {
-	a.openImages(p.list, []items.Image{inlineImageItem(key, "", data)}, 0)
-}
-
 // System 是窗口碰这台电脑的系统的几样：选文件和保存的系统对话框、用默认应用打开、在资源管理器里选中。New 给的是真的
 // （OSSystem），测试里换成假的（uitest.System），窗口、聊天页和聊天页给聊天列表的 imageFiles 都经同一个，换一处就都换了。
 type System interface {
@@ -305,7 +296,9 @@ func (a *Page) composerAttachments(p *chatPane) {
 					}
 				})
 				ui.For(viewstate.Bind(func() []*comp.InlineImage { return at.Images }), func(im *comp.InlineImage) int { return im.ID }, func(im *comp.InlineImage) {
-					attachedImage(im, viewstate.Action(func() { a.viewDraftImage(p, im) }), viewstate.Action(func() { at.RemoveImage(im.ID) }))
+					attachedImage(im, viewstate.Action(func() {
+						a.openImages(p.list, []items.Image{inlineImageItem("draft:"+im.ContentHash(), "", im.Image.Data)}, 0)
+					}), viewstate.Action(func() { at.RemoveImage(im.ID) }))
 				})
 				chatBranch(func() int { return at.Loading }, func() {
 					for i := range at.Loading {

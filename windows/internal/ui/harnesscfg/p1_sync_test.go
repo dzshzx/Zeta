@@ -168,8 +168,7 @@ func TestMcpPageCodexToolBudgetWarningCardAndRefresh(t *testing.T) {
 		},
 	}
 	f := newMemFixture(t, Options{Core: coreapi.New(stub), Harness: sessionproto.HarnessCodex, Cwd: "/work"})
-	f.page.push(viewMcp)
-	f.page.openMcp()
+	f.page.OpenMcp("/work")
 	f.refresh()
 
 	f.see(
@@ -199,8 +198,7 @@ func TestMcpPageCodexToolBudgetWarningCardAndRefresh(t *testing.T) {
 		},
 	}
 	fAgy := newMemFixture(t, Options{Core: coreapi.New(agyStub), Harness: sessionproto.HarnessAgy, Cwd: "/work"})
-	fAgy.page.push(viewMcp)
-	fAgy.page.openMcp()
+	fAgy.page.OpenMcp("/work")
 	fAgy.refresh()
 	if fAgy.tt.HasText(locales.HarnesscfgMcpBudgetTitle()) {
 		t.Fatal("agy MCP page should not show Codex tool budget card when Limit=0")

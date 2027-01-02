@@ -49,15 +49,3 @@ func ScrollHeightLimit(maximum, fraction float32) s.Attr {
 		return s.Px(maximum)
 	})
 }
-
-// ScrollOutput 让输出的折行、滚动方向和视口键一起切换，避免沿用另一种排版的滚动位置。
-func ScrollOutput(box ui.Element, text string, wrap bool, wrapKey, noWrapKey string, attrs ...s.Attr) {
-	if wrap {
-		box.Key(wrapKey)
-	} else {
-		box.Key(noWrapKey).Style(s.Overflow(s.ScrollBoth))
-	}
-	box.Selectable().Children(func() {
-		OutputText(text).Style(s.NoWrap(!wrap)).Style(attrs...)
-	})
-}

@@ -36,7 +36,7 @@ func TestAnsweringMarkRepaintsInSteps(t *testing.T) {
 	})
 
 	tt := tester.New(t, func() {
-		statusLabel(hub.Status{Activity: hub.Answering})
+		statusMark(hub.Status{Activity: hub.Answering}, widget.SpinnerSM)
 	}, 40, 40)
 	tt.Frame()
 	const wantFPS = int(time.Second / widget.StepTick)
@@ -55,7 +55,7 @@ func TestCombinedIndicatorsShareSingleTickAndPause(t *testing.T) {
 
 	tt := tester.New(t, func() {
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			statusLabel(hub.Status{Activity: hub.Answering})
+			statusMark(hub.Status{Activity: hub.Answering}, widget.SpinnerSM)
 			widget.Spinner().Style(s.Width(14), s.Height(14))
 		})
 	}, 80, 40)

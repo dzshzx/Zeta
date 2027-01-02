@@ -414,10 +414,6 @@ func (m agentPanel) shortcuts(s chat.State) (rows []agentPanelRow, count int) {
 	return rows, max(len(rows), len(m.active))
 }
 
-func (a *Page) agentTooltip(p *chatPane, r agentPanelRow) string {
-	return a.agentTooltipWith(p, r, a.agentTooltipContext(p))
-}
-
 func (a *Page) agentTooltipWith(p *chatPane, r agentPanelRow, ctx agentTooltipCtx) string {
 	tooltip := r.role
 	if tooltip == r.name {

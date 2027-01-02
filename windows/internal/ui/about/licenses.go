@@ -27,9 +27,6 @@ func (l License) Text() string {
 	return readLicense(l.file)
 }
 
-// zetaLicense 是 Zeta 自己的许可证（Apache-2.0）全文。
-func zetaLicense() string { return readLicense("Zeta") }
-
 func readLicense(file string) string {
 	data, err := assets.Read("licenses/" + file)
 	if err != nil {

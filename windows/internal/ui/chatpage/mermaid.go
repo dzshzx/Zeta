@@ -77,9 +77,6 @@ func (r *mermaidRenderer) close() {
 }
 
 func (a *Page) renderMermaidDiagram(code string, dark bool) ([]byte, error) {
-	if a.renderMermaidFn != nil {
-		return a.renderMermaidFn(code, dark)
-	}
 	if a.mermaid == nil {
 		return nil, errors.ErrUnsupported
 	}

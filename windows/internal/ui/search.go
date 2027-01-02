@@ -225,10 +225,6 @@ func statusColor(k *widget.Colors, a hub.Activity) style.Color {
 	return widget.StatusColor(k, widget.StatusNeutral)
 }
 
-func statusLabel(st hub.Status) {
-	statusMark(st, widget.SpinnerSM)
-}
-
 func statusMark(st hub.Status, size float32) {
 	k := widget.Of()
 	color := statusColor(k, st.Activity)

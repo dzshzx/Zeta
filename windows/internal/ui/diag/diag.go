@@ -301,7 +301,7 @@ type debugGroup struct {
 	files   []coreapi.DiagFile
 }
 
-// debugGroups 按工具把调试日志分组：带工具名时按 Antigravity、Codex 等顺序分拆，没有工具名或为空时保留单个通用分组。
+// debugGroups 按工具把调试日志分组：带工具名时按 Antigravity、Codex 等顺序分拆，无带工具名条目时保留单个通用分组。
 func debugGroups(files []coreapi.DiagFile) []debugGroup {
 	byHarness := map[string][]coreapi.DiagFile{}
 	var order []string
@@ -334,9 +334,6 @@ func debugGroups(files []coreapi.DiagFile) []debugGroup {
 		}
 		out = append(out, debugGroup{harness: name, title: locales.DiagHarnessDebugGroup(name), files: byHarness[name]})
 	}
-	if fs := byHarness[""]; len(fs) > 0 {
-		out = append(out, debugGroup{title: locales.DiagDebugGroup(), files: fs})
-	}
 	return out
 }
 
@@ -349,7 +346,7 @@ const (
 func (p *Page) fileRows(l *widget.List, d Device, files []coreapi.DiagFile, empty string, kinds ...string) {
 	n := 0
 	for _, f := range files {
-		if !contains(kinds, f.Kind) {
+		if !slices.Contains(kinds, f.Kind) {
 			continue
 		}
 		n++
@@ -371,15 +368,6 @@ func (p *Page) fileRows(l *widget.List, d Device, files []coreapi.DiagFile, empt
 	if n == 0 {
 		widget.EmptyRow(l, empty)
 	}
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
 }
 
 func fileTitle(f coreapi.DiagFile) string {

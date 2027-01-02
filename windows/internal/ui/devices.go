@@ -340,7 +340,7 @@ func (a *App) confirmAddHost() {
 				return
 			}
 			a.add.draft = ""
-			a.add.config = without(a.add.config, target)
+			a.add.config = slices.DeleteFunc(a.add.config, func(x string) bool { return x == target })
 			a.say(locales.DevicesAdded(x.Name()), addedSummary(f, key))
 		}
 	})
@@ -362,7 +362,7 @@ func addedSummary(f host.Found, key string) string {
 func keyChoice(keys []string, chosen string, disabled bool, onChange func(string)) {
 	options := []string{""}
 	options = append(options, keys...)
-	if chosen != "" && !contains(keys, chosen) {
+	if chosen != "" && !slices.Contains(keys, chosen) {
 		options = append(options, chosen)
 	}
 	labels := make([]string, len(options))
@@ -383,23 +383,4 @@ func keyLabel(key string) string {
 		return locales.DevicesAutoKey()
 	}
 	return sshlink.KeyName(key)
-}
-
-func contains(list []string, s string) bool {
-	for _, x := range list {
-		if x == s {
-			return true
-		}
-	}
-	return false
-}
-
-func without(list []string, s string) []string {
-	var out []string
-	for _, x := range list {
-		if x != s {
-			out = append(out, x)
-		}
-	}
-	return out
 }

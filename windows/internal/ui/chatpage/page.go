@@ -106,8 +106,7 @@ type Page struct {
 	pendingOpenURLs []string
 	toasts          []ui.Toast
 
-	newWebView      func(mygo.WebViewOptions) (previewWebView, error)
-	renderMermaidFn func(code string, dark bool) ([]byte, error)
+	newWebView func(mygo.WebViewOptions) (previewWebView, error)
 }
 
 // New 建聊天页。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update），now 是时钟，shell 是窗口外壳；

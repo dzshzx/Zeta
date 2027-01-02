@@ -525,10 +525,11 @@ func TestAgySubagentShowsFullModelAndEffortWithoutDuplicate(t *testing.T) {
 
 	// 执行树看板节点行展示完整模型名；模型名已带 -high 时不重复拼思考强度，不含思考强度时补拼。
 	f.agentList(t)
-	if tip := f.app.agentTooltip(f.app.pane, agentPanelRow{id: "ag-tiered", role: "worker", model: "gemini-4-hydrogen-tiered-high", effort: "high"}); tip != "worker\ngemini-4-hydrogen-tiered-high" {
+	tipCtx := f.app.agentTooltipContext(f.app.pane)
+	if tip := f.app.agentTooltipWith(f.app.pane, agentPanelRow{id: "ag-tiered", role: "worker", model: "gemini-4-hydrogen-tiered-high", effort: "high"}, tipCtx); tip != "worker\ngemini-4-hydrogen-tiered-high" {
 		t.Fatalf("子代理面板悬浮提示应保留完整模型名且不重复拼强度，got %q", tip)
 	}
-	if tip := f.app.agentTooltip(f.app.pane, agentPanelRow{id: "ag-plain", role: "worker", model: "gemini-4-neon", effort: "high"}); tip != "worker\ngemini-4-neon · 高" {
+	if tip := f.app.agentTooltipWith(f.app.pane, agentPanelRow{id: "ag-plain", role: "worker", model: "gemini-4-neon", effort: "high"}, tipCtx); tip != "worker\ngemini-4-neon · 高" {
 		t.Fatalf("子代理面板悬浮提示应在模型名不含强度时补拼强度，got %q", tip)
 	}
 	f.click(t, "查看多代理执行树")

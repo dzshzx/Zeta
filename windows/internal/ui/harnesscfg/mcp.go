@@ -149,10 +149,6 @@ func (p *Page) OpenMcp(cwd string) {
 	p.initMcp(cwd)
 }
 
-func (p *Page) openMcp() {
-	p.initMcp(p.opts.Cwd)
-}
-
 func (p *Page) initMcp(cwd string) {
 	sc := p.topScope()
 	p.mcp = mcpState{cwd: cmp.Or(cwd, p.opts.Cwd), checkSlot: sc.Slot(), budgetSlot: sc.Slot()}

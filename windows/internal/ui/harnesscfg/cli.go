@@ -79,7 +79,7 @@ func (p *Page) runCLI(action cliAction) {
 		exec = p.opts.Core.InstallCLI
 		failNote = locales.HarnesscfgCliInstallFailed
 	}
-	p.asyncTimeout(cliActionTimeout, func(ctx context.Context) func() {
+	p.scope.GoTimeout(cliActionTimeout, func(ctx context.Context) func() {
 		u, err := exec(ctx)
 		return func() {
 			p.cli.action = cliIdle

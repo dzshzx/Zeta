@@ -1180,18 +1180,6 @@ func (ch *Chat) trackThinkingProgress(step *items.Step, nowMs int64) (stalledMs 
 	return max(nowMs-st.lastAdvanceMs, 0), curLen == 0
 }
 
-func (ch *Chat) thinkingStalledMs(stepID string, nowMs int64) int64 {
-	st, ok := ch.thinkingProgress[stepID]
-	if !ok || ch.WaitingPrompt {
-		return 0
-	}
-	if nowMs < st.lastAdvanceMs {
-		st.lastAdvanceMs = nowMs
-		ch.thinkingProgress[stepID] = st
-	}
-	return max(nowMs-st.lastAdvanceMs, 0)
-}
-
 func (ch *Chat) runningStepElapsedText(locale string, isThinking bool, elapsedMs, stalledMs int64, empty bool) string {
 	if isThinking && !ch.WaitingPrompt && stalledMs >= thinkingStallMs {
 		sec := clampStalledSeconds(stalledMs)

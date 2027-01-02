@@ -182,7 +182,6 @@ func TestDisabledMenuItemsCursorAndFocusHighlight(t *testing.T) {
 				m.Item("Item链式禁用").Disabled(true).OnClick(hit)
 				m.Choice("Choice链式禁用", true).Disabled(true).OnClick(hit)
 				m.Pick(IconFolder, "Pick链式禁用", false).Disabled(true).OnClick(hit)
-				m.Toggle(IconBolt, "Toggle链式禁用", true).Disabled(true).OnClick(hit)
 				m.Check(CheckEntry{Label: "Check禁用", Hint: "副说明", On: true, Disabled: true}).OnClick(hit)
 				m.Item("动态禁用项").Disabled(dynDisabled.Get).OnClick(hit)
 			})
@@ -196,7 +195,7 @@ func TestDisabledMenuItemsCursorAndFocusHighlight(t *testing.T) {
 	tt.Frame()
 
 	for _, name := range []string{
-		"Entry禁用", "Item链式禁用", "Choice链式禁用", "Pick链式禁用", "Toggle链式禁用", "Check禁用",
+		"Entry禁用", "Item链式禁用", "Choice链式禁用", "Pick链式禁用", "Check禁用",
 	} {
 		box, ok := tt.Find(name)
 		if !ok {

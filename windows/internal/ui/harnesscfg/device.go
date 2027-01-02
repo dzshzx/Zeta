@@ -104,7 +104,7 @@ func (p *Page) configGroup(h sessionproto.HarnessInfo) {
 		}{
 			{"rules", locales.HarnesscfgRules(), viewRules, p.openRules},
 			{"skills", "Skills", viewSkills, p.openSkills},
-			{"mcp", locales.HarnesscfgMcpServers(), viewMcp, p.openMcp},
+			{"mcp", locales.HarnesscfgMcpServers(), viewMcp, func() { p.initMcp(p.opts.Cwd) }},
 			{"agents", locales.HarnesscfgSubagents(), viewAgents, p.openAgents},
 		} {
 			entry(l, e.key, e.label, "", "", true, func() {

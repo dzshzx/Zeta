@@ -88,7 +88,7 @@ func TestBarIconsMatchAndroid(t *testing.T) {
 		"model-codex-astra": {"ModelCodexAstra"}, "model-codex-sol": {"ModelCodexSol"}, "model-codex-terra": {"ModelCodexTerra"},
 		"model-codex-luna": {"ModelCodexLuna"}, "model-orchestrator-halo": {"ModelOrchestratorHalo"},
 		"model-default": {"ModelDefault"}, "model-generic": {"ModelGeneric"},
-		"bolt-on": {"SpeedOn", "SpeedFastOn", "BoltOn", "UltracodeOn"}, "bolt-off": {"SpeedOff", "SpeedFastOff", "BoltOff", "UltracodeOff"}, "bolt-double": {"BoltDouble"},
+		"bolt-on": {"SpeedOn", "SpeedFastOn", "BoltOn"}, "bolt-off": {"SpeedOff", "SpeedFastOff", "BoltOff"}, "bolt-double": {"BoltDouble"},
 	}
 	for file, names := range files {
 		svg, err := os.ReadFile("icons/" + file + ".svg")
@@ -292,7 +292,7 @@ func TestGaugeSpeedFastBoltMatchesAndroid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile(`(?:SPEED_FAST|SPEED|BOLT|ULTRACODE)_UNDER_GAUGE\s*=\s*"([^"]*)"`).FindSubmatch(kt)
+	m := regexp.MustCompile(`(?:SPEED_FAST|SPEED|BOLT)_UNDER_GAUGE\s*=\s*"([^"]*)"`).FindSubmatch(kt)
 	if m == nil {
 		t.Fatal("ZetaIcons.kt 里没有单闪电表盘路径常量")
 	}

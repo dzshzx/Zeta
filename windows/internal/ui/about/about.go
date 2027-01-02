@@ -209,7 +209,9 @@ func (p *Page) licenseSection() {
 		p.open, p.loaded = map[string]bool{}, true
 	}
 	widget.Group(locales.AboutLicenses(), locales.AboutLicensesFooter(),
-		func(l *widget.List) { p.license(l, "Zeta", "Zeta（Apache-2.0）", zetaLicense) })
+		func(l *widget.List) {
+			p.license(l, "Zeta", "Zeta（Apache-2.0）", func() string { return readLicense("Zeta") })
+		})
 	if p.loadErr != nil {
 		ui.Column().Style(style.Padding(0, 16, 16, 16)).Children(func() {
 			widget.Notice(locales.AboutLicensesLoadFailed(p.loadErr.Error()), widget.Failure)

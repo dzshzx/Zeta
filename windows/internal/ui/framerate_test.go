@@ -152,7 +152,7 @@ func TestUnfocusedSlowsIndicators(t *testing.T) {
 	})
 
 	tt := tester.New(t, func() {
-		statusLabel(hub.Status{Activity: hub.Answering})
+		statusMark(hub.Status{Activity: hub.Answering}, widget.SpinnerSM)
 	}, 40, 40)
 	tt.Frame()
 	// 2 秒按 400ms 步进约 5 次（允许首尾边界误差 ±1），远低于聚焦时的 20 次

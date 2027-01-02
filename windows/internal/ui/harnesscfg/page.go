@@ -9,7 +9,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -185,7 +184,6 @@ type Page struct {
 	defaults        *coreapi.Defaults
 	defaultsErr     error
 	defaultsSlot    *async.Slot
-	coreSettings    *sessionproto.CoreSettings
 	models          []Model                 // 默认模型下拉的选项（SetModelChoices）
 	modelsGen       uint64                  // models 每次更新递增，用于默认思考强度投影缓存命中判定
 	orchModels      []cfg.OrchestratorModel // 双模型编排可选基础模型（SetModelChoices 同步派生）
@@ -292,12 +290,11 @@ func (p *Page) RefreshDefaults() {
 				p.defaultsErr = err
 				return
 			}
-			cs, valid := finishRead(settings)
+			_, valid := finishRead(settings)
 			if !valid {
 				return
 			}
 			p.defaults = &defaults
-			p.coreSettings = &cs
 		}
 	})
 }
@@ -346,10 +343,6 @@ const (
 
 func (p *Page) async(work func(ctx context.Context) func()) {
 	p.scope.GoTimeout(timeout, work)
-}
-
-func (p *Page) asyncTimeout(d time.Duration, work func(ctx context.Context) func()) {
-	p.scope.GoTimeout(d, work)
 }
 
 func (p *Page) say(title, message func() string) {

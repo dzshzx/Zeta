@@ -27,23 +27,21 @@ func TestDebugGroups(t *testing.T) {
 		t.Fatalf("旧核心兼容：%#v", gs)
 	}
 
-	// 同时有 agy 和 codex 时按工具顺序（Antigravity 在前，Codex 在后）分组，未知工具和无工具名跟在后面
+	// 同时有 agy 和 codex 时按工具顺序（Antigravity 在前，Codex 在后）分组，未知工具跟在后面
 	mixed := []coreapi.DiagFile{
 		{Kind: coreapi.DiagFinished, Path: "/tmp/f.log"},
 		{Kind: coreapi.DiagDebug, Harness: "codex", Path: "/tmp/codex.log"},
 		{Kind: coreapi.DiagDebug, Harness: "agy", Path: "/tmp/agy.log"},
 		{Kind: coreapi.DiagDebug, Harness: "other", Path: "/tmp/other.log"},
-		{Kind: coreapi.DiagDebug, Path: "/tmp/legacy.log"},
 	}
 	gs := debugGroups(mixed)
-	if len(gs) != 4 {
-		t.Fatalf("分组数 = %d，要 4：%#v", len(gs), gs)
+	if len(gs) != 3 {
+		t.Fatalf("分组数 = %d，要 3：%#v", len(gs), gs)
 	}
 	wantTitles := []string{
 		locales.DiagHarnessDebugGroup("Antigravity"),
 		locales.DiagHarnessDebugGroup("Codex"),
 		locales.DiagHarnessDebugGroup("other"),
-		locales.DiagDebugGroup(),
 	}
 	for i, want := range wantTitles {
 		if gs[i].title != want || len(gs[i].files) != 1 {

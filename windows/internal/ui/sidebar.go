@@ -546,7 +546,7 @@ func sessionMark(v sessionLook) {
 				widget.SpinnerColored(widget.StatusColor(widget.Of(), widget.StatusRunning)).Style(style.Width(12), style.Height(12)).Label(statusText(v.status))
 				return
 			}
-			statusLabel(v.status)
+			statusMark(v.status, widget.SpinnerSM)
 		})
 	case v.inProject && v.session.External:
 		ui.Icon(widget.IconTerminal).Style(style.Width(14), style.Height(14), style.TextColor(widget.Of().Tertiary)).Label(locales.SidebarRunningElsewhere())

@@ -218,7 +218,7 @@ func TestThinkingProgressSpliceRollbackDynamicEmptyAndParity(t *testing.T) {
 
 	// 2. 时钟回拨时夹住 lastAdvanceMs，不产生负停顿也不阻塞后续正常计时。
 	ch.trackThinkingProgress(&running2, 90_000)
-	if got := ch.thinkingStalledMs("t2", 110_000); got != 20_000 {
+	if got, _ := ch.trackThinkingProgress(&running2, 110_000); got != 20_000 {
 		t.Fatalf("时钟回拨后应从 90s 重新计时，20s 后 stalledMs=%d want=20000", got)
 	}
 

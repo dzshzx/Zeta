@@ -42,8 +42,6 @@ func imageRef(im items.Image) string {
 		return im.Path
 	}
 	switch im.Kind {
-	case items.File:
-		return im.Path
 	case items.Remote, items.Linked:
 		return im.URL
 	}

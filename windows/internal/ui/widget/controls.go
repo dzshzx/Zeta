@@ -120,12 +120,6 @@ func button(label string, kind buttonKind, large bool, opts ...ButtonOption) ui.
 	return b
 }
 
-// TextColor 换按钮上字的颜色（比如危险操作用 Error）：对 button 返回的元素调。
-// mygo 的文字颜色会传给子元素，这里只是写明用法。
-func TextColor(b ui.Element, color s.Color) ui.Element {
-	return b.Style(s.TextColor(color))
-}
-
 // Control* 是常用交互控件的三档标准高度（DIP）：小号按钮、常规按钮/图标键、单行输入框/导航行。
 const (
 	ControlSM float32 = 28
