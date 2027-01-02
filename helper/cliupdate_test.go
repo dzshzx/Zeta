@@ -81,7 +81,7 @@ echo "Installed codex 0.173.0"
 	})
 
 	agyCLI.InstallURL = srv.URL + "/agy-fail.sh"
-	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil || !strings.Contains(asString(r["output"]), "network unreachable") {
+	if r := result(c, "system.cli_install", `"harness":"agy"`); r["ok"] != false || r["version"] != nil || !strings.Contains(asString(r["output"]), "network unreachable") {
 		t.Fatalf("agy 安装失败应返回 ok=false 及原因：%v", r)
 	}
 	agySettings := filepath.Join(e.Home, ".gemini", "antigravity-cli", "settings.json")
@@ -90,7 +90,7 @@ echo "Installed codex 0.173.0"
 	}
 
 	agyCLI.InstallURL = srv.URL + "/agy-nobin.sh"
-	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil {
+	if r := result(c, "system.cli_install", `"harness":"agy"`); r["ok"] != false || r["version"] != nil {
 		t.Fatalf("agy 装完不可运行不应报成功：%v", r)
 	}
 	if enRep, err := agyCLI.Install(context.Background(), e.Tilde(), "en"); err != nil {
@@ -103,11 +103,11 @@ echo "Installed codex 0.173.0"
 	}
 
 	agyCLI.InstallURL = srv.URL + "/agy-ok.sh"
-	if r := result(c, "system.agy_install", ""); r["ok"] != true || r["before"] != nil || r["version"] != "1.5.20" {
-		t.Fatalf("system.agy_install = %v", r)
+	if r := result(c, "system.cli_install", `"harness":"agy"`); r["ok"] != true || r["before"] != nil || r["version"] != "1.5.20" {
+		t.Fatalf("system.cli_install(agy) = %v", r)
 	}
-	if v := result(c, "system.agy", ""); v["version"] != "1.5.20" {
-		t.Fatalf("安装后 system.agy = %v", v)
+	if v := result(c, "system.cli", `"harness":"agy"`); v["version"] != "1.5.20" {
+		t.Fatalf("安装后 system.cli(agy) = %v", v)
 	}
 	if raw, err := os.ReadFile(agySettings); err != nil {
 		t.Fatalf("安装后应合并 SessionStart hook 到 settings.json：%v", err)
@@ -119,13 +119,13 @@ echo "Installed codex 0.173.0"
 	if err := os.WriteFile(agySettings, []byte(`{"model":"Gemini 4 Neon"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if r := result(c, "system.agy_update", ""); r["ok"] != true {
-		t.Fatalf("system.agy_update = %v", r)
+	if r := result(c, "system.cli_update", `"harness":"agy"`); r["ok"] != true {
+		t.Fatalf("system.cli_update(agy) = %v", r)
 	}
 	if raw, err := os.ReadFile(agySettings); err != nil {
 		t.Fatal(err)
 	} else if strings.Contains(string(raw), "SessionStart") {
-		t.Fatalf("system.agy_update 不应重新注入 SessionStart hook：%s", raw)
+		t.Fatalf("system.cli_update(agy) 不应重新注入 SessionStart hook：%s", raw)
 	}
 
 	// Codex 走官方独立版安装脚本（非交互模式）和 codex update 自更新。

@@ -15,11 +15,6 @@ func (cl *Client) WatchSessions(ctx context.Context) error {
 	return call(ctx, cl.c, "sessions.watch", nil)
 }
 
-// UnwatchSessions 退订会话列表（sessions.unwatch），同一条连接上可以接着做别的。
-func (cl *Client) UnwatchSessions(ctx context.Context) error {
-	return call(ctx, cl.c, "sessions.unwatch", nil)
-}
-
 // SessionSummary 是会话列表里的一项：sessions.lookup 的每一项，和 zeta_sessions 推送里 upsert 的一项相同。
 type SessionSummary struct {
 	ID      string `json:"id"`
@@ -170,13 +165,9 @@ type ToolDetail struct {
 	TotalBytes       int             `json:"total_bytes,omitempty"`
 }
 
-// ConvToolDetail 取核心里标识为 convKey 的对话中指定工具步骤或待确认请求的展开详情（conv.tool_detail）。
+// ConvToolDetailFull 取核心里标识为 convKey 的对话中指定工具步骤或待确认请求的展开详情（conv.tool_detail）。
 // subagentID 为空时查主对话工作组步骤；promptID 非空时查待确认请求；lang 为空时沿用当前连接语言。
-func (cl *Client) ConvToolDetail(ctx context.Context, convKey, stepID, subagentID, promptID, lang string) (ToolDetail, error) {
-	return cl.ConvToolDetailFull(ctx, convKey, stepID, subagentID, promptID, lang, false)
-}
-
-// ConvToolDetailFull 同 ConvToolDetail，full=true 时按需回读远端原始会话记录并施加 256 KiB / 2000 行硬护栏。
+// full=true 时按需回读远端原始会话记录并施加 256 KiB / 2000 行硬护栏。
 func (cl *Client) ConvToolDetailFull(ctx context.Context, convKey, stepID, subagentID, promptID, lang string, full bool) (ToolDetail, error) {
 	p := params{"key": convKey}
 	if stepID != "" {

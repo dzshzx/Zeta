@@ -97,10 +97,9 @@ type Chat struct {
 	LoadMarkdownImage func(url string) ([]byte, error)
 	// LoadFileImage 按需带 maxEdge/minEdge 缩略图尺寸拉取主机图片文件（images.file）；未设置或未限制尺寸时回退 LoadMarkdownImage。
 	LoadFileImage func(path string, maxEdge, minEdge int) ([]byte, error)
-	// LoadToolDetail 按步骤编号与界面语言从核心按需拉取工具展开详情及（可选的）完整 Diff（在后台 goroutine 调，同一会话缓存）。
+	// LoadToolDetailFull 按步骤编号与界面语言从核心按需拉取工具展开详情及（可选的）完整 Diff（在后台 goroutine 调，同一会话缓存）。
+	// full=true 时触发 256 KiB / 2000 行全量回读并返回结构化详情（头段、截断标记、总行数字节数）。
 	// 没给时回退到本地参数 s.Input 同步计算（历史预览或离线测试）。
-	LoadToolDetail func(stepID, locale string) (string, *items.Diff, error)
-	// LoadToolDetailFull 支持显式传入 full=true 触发 256 KiB / 2000 行全量回读并返回结构化详情（头段、截断标记、总行数字节数）。
 	LoadToolDetailFull func(stepID, locale string, full bool) (ToolDetailValue, error)
 	// OpenFileActivity 在文件活动 L2 预览卡底栏点击「在工作区查看完整内容」时调，用于在右侧工作区标签（或子页）打开完整内容。
 	OpenFileActivity func(step items.Step)

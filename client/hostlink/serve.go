@@ -23,7 +23,7 @@ import (
 )
 
 // Protocol 和 helper/core.Protocol 一致。
-const Protocol = 12
+const Protocol = 13
 
 // CodeProtocolMismatch 是协议版本不一致时服务端在 zeta_hello 或 zeta_reply 中返回的机器错误码。
 const CodeProtocolMismatch = "protocol_mismatch"
@@ -714,7 +714,7 @@ func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 	}
 }
 
-// ensureProgram 确认 shell 那台上装好了 program（没装就装上，见 Program.EnsureContext），ctx 取消时中止。装不上时的错误是给人看的原因。
+// ensureProgram 确保 shell 所在主机已安装 program，ctx 取消时中止。
 func ensureProgram(ctx context.Context, shell Shell, program *Program) error {
 	r, err := program.EnsureContext(ctx, shell)
 	if err != nil {

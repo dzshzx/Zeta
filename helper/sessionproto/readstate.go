@@ -1,7 +1,5 @@
 package sessionproto
 
-import "encoding/json"
-
 // ReadStateEntry 记录单个会话由主机权威维护的单调回复/已读水位。
 // 未读状态完全由水位派生：TurnEnd > 0 && TurnEnd > SeenAt。
 type ReadStateEntry struct {
@@ -27,16 +25,4 @@ type ReadStateUpdate struct {
 	Full    bool                      `json:"full,omitempty"`
 	Entries map[string]ReadStateEntry `json:"entries,omitempty"`
 	Remove  []string                  `json:"remove,omitempty"`
-}
-
-// ParseReadStateUpdate 解析核心推送的一条 readstate.update 消息。
-func ParseReadStateUpdate(line []byte) (ReadStateUpdate, error) {
-	var msg ReadStateUpdate
-	if err := json.Unmarshal(line, &msg); err != nil {
-		return ReadStateUpdate{}, err
-	}
-	if msg.Entries == nil {
-		msg.Entries = map[string]ReadStateEntry{}
-	}
-	return msg, nil
 }

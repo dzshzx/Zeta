@@ -331,7 +331,7 @@ func TestE2EBridgeProtoV2All7CapabilitiesAndHandover(t *testing.T) {
 
 		st, items, turns := rec.snapshot()
 
-		// Capability 1: dynamic configOptions[] + native mode preserved + conv.set_config_option RPC works.
+		// Capability 1: dynamic configOptions[] + native mode preserved.
 		cfgOpts, _ := st["config_options"].([]any)
 		if len(cfgOpts) < 3 {
 			t.Fatalf("capability 1: expected >=3 config_options, got %#v", st["config_options"])
@@ -350,23 +350,6 @@ func TestE2EBridgeProtoV2All7CapabilitiesAndHandover(t *testing.T) {
 		if modeMap["native"] == "" || modeMap["native"] == nil {
 			t.Fatalf("capability 1: mode.native missing in %#v", modeMap)
 		}
-		if _, err := m.Request(1, "conv.set_config_option", raw(map[string]any{
-			"conv":      "a",
-			"config_id": "review_policy",
-			"value":     "relaxed",
-		})); err != nil {
-			t.Fatalf("capability 1: conv.set_config_option failed: %v", err)
-		}
-		waitFor(t, "config option updated to relaxed", func() bool {
-			st2, _, _ := rec.snapshot()
-			for _, co := range st2["config_options"].([]any) {
-				cm, _ := co.(map[string]any)
-				if cm["id"] == "review_policy" && cm["current_value"] == "relaxed" {
-					return true
-				}
-			}
-			return false
-		})
 
 		// Capability 2: independent ThoughtTokens & stop_reason preserved.
 		usageMap, _ := st["usage"].(map[string]any)

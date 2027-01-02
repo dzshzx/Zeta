@@ -315,10 +315,9 @@ func TestWatchUnwatchAndMultiClientFanout(t *testing.T) {
 		t.Fatalf("remove 增量不符：%v", remB)
 	}
 
-	// unwatch 后不再收到推送，但再次发送 mark_read 后新订阅的 A 仍能看到最新全量。
-	sendB(map[string]any{"id": 3, "method": "readstate.unwatch"})
-	readB("B unwatch reply", func(m map[string]any) bool { return m["type"] == "zeta_reply" && m["id"] == float64(3) })
-	store.RecordTurnFinish(testSession2, 2500, sessionproto.TurnOutcomeDone, "after unwatch")
+	// 断开 B 后触发 Gone，再次记录终态后新订阅的 A 仍能看到最新全量。
+	closeB()
+	store.RecordTurnFinish(testSession2, 2500, sessionproto.TurnOutcomeDone, "after disconnect")
 
 	sendA(map[string]any{"id": 4, "method": "readstate.watch"})
 	fullA := readA("A 初始全量", func(m map[string]any) bool { return m["type"] == "readstate.update" })

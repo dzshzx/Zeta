@@ -60,7 +60,6 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 		}
 		return nil, errMarkdownImageUnbound
 	}
-	v.list.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.list.LoadToolDetailFull = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, toolUseID)
 	v.list.OpenFileActivity = func(step items.Step) { a.openFileActivity(p, step, toolUseID) }
 	v.list.OpenLink = p.list.OpenLink
@@ -82,12 +81,8 @@ func (a *Page) newSubagentView(p *chatPane, toolUseID string) *subagentView {
 	return v
 }
 
-func (a *Page) usesPageStack(p *chatPane) bool {
-	return a.showSubpage(p)
-}
-
 func (a *Page) openSubagent(p *chatPane, toolUseID string) {
-	if !a.usesPageStack(p) {
+	if !a.showSubpage(p) {
 		a.workspaceAgent(p, toolUseID, true)
 		return
 	}
@@ -199,7 +194,6 @@ func (a *Page) subagentPage(p *chatPane, v *subagentView, inRail bool) {
 			v.mdLoader.Store(&fn)
 			fileFn := a.hub.FileImageLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 			v.fileLoader.Store(&fileFn)
-			l.LoadToolDetail = a.toolDetailLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 			l.LoadToolDetailFull = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, v.toolUseID)
 		}
 		a.syncThinkingTranslate(l, p.src.Backend, &v.translateRemote, convChanged)

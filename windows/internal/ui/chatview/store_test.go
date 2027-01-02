@@ -387,15 +387,18 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 		ch := New()
 		ch.ToolDetails = store
 		ch.ToolDetailScope = func() string { return scope }
-		ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+		ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
 			mu.Lock()
 			calls = append(calls, scope+":"+stepID)
 			mu.Unlock()
-			return "详情正文-" + scope + "-" + stepID, &items.Diff{
-				Path: "/w/main.go",
-				Hunks: []items.Hunk{{
-					Lines: []items.Line{{Kind: items.Added, Text: "line-" + stepID}},
-				}},
+			return ToolDetailValue{
+				Text: "详情正文-" + scope + "-" + stepID,
+				Diff: &items.Diff{
+					Path: "/w/main.go",
+					Hunks: []items.Hunk{{
+						Lines: []items.Line{{Kind: items.Added, Text: "line-" + stepID}},
+					}},
+				},
 			}, nil
 		}
 		ch.SetItems(decodeItems(t, `[{"kind":"work","id":"wk1","steps":[
@@ -446,7 +449,7 @@ func TestToolDetailStoreLRUAndCrossSessionReuse(t *testing.T) {
 		t.Fatalf("期望 3 次拉取（s1、s2、unnamed），实际 %v", beforeSwitchBack)
 	}
 
-	// 4. 新建 Chat 切回 box|s1|：展开时 0 次 LoadToolDetail 且首帧直接立即可见！
+	// 4. 新建 Chat 切回 box|s1|：展开时 0 次 LoadToolDetailFull 且首帧直接立即可见！
 	ch1Back := newStepChat("box|s1|")
 	tt1Back := renderOneFrame(t, ch1Back, 800, 900)
 	ch1Back.editOpen("step-1").Set(true)
@@ -473,12 +476,12 @@ func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
 		ch := New()
 		ch.ToolDetails = store
 		ch.ToolDetailScope = func() string { return "srv/s-mcp" }
-		ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+		ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
 			mu.Lock()
 			calls++
 			txt := curDetail
 			mu.Unlock()
-			return txt, nil, nil
+			return ToolDetailValue{Text: txt}, nil
 		}
 		return ch
 	}
@@ -510,7 +513,7 @@ func TestBackgroundMCPNoticeDetailVerInvalidatesToolDetailCache(t *testing.T) {
 	c1 := calls
 	mu.Unlock()
 	if c1 != 1 {
-		t.Fatalf("expected 1 LoadToolDetail call, got %d", c1)
+		t.Fatalf("expected 1 LoadToolDetailFull call, got %d", c1)
 	}
 
 	// Switching sessions with identical DetailVer="v1" serves from ToolDetailStore (cache hit).
@@ -579,12 +582,12 @@ func TestDeferredDiffRunningPreviewReFetchesAfterCompletion(t *testing.T) {
 			ch := New()
 			ch.ToolDetails = store
 			ch.ToolDetailScope = func() string { return "srv/s-diff" }
-			ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+			ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
 				mu.Lock()
 				calls++
 				d := curDiff
 				mu.Unlock()
-				return "", d, nil
+				return ToolDetailValue{Diff: d}, nil
 			}
 
 			mu.Lock()

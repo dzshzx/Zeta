@@ -508,22 +508,6 @@ func (cl *Client) SubmitQuotaUsage(ctx context.Context, response json.RawMessage
 	return get[QuotaUsage](ctx, cl.c, "quota.usage", params{"response": response})
 }
 
-// QuotaEvent 是 quota.event 的结果。
-type QuotaEvent struct {
-	Snapshot *QuotaSnapshot `json:"snapshot"`
-	// Changed：存着的额度因这次事件变了。
-	Changed bool `json:"changed"`
-	// Relay 不空时在用中转：没并没存，Snapshot 为 nil。
-	Relay string `json:"relay"`
-	// LoginEnded：在用的登录已经结束，没并没存，Snapshot 为 nil。
-	LoginEnded bool `json:"loginEnded"`
-}
-
-// SubmitQuotaEvent 把对话里 rate_limit_event 的 rate_limit_info 并进存着的额度（quota.event）。核心接着的对话里的事件核心已经存了，不用再交。
-func (cl *Client) SubmitQuotaEvent(ctx context.Context, info json.RawMessage) (QuotaEvent, error) {
-	return get[QuotaEvent](ctx, cl.c, "quota.event", params{"info": info})
-}
-
 // Logout 退出这台主机上在用的登录（accounts.logout）：Antigravity 删掉在用的令牌、撤下在用的中转。
 func (cl *Client) Logout(ctx context.Context) error {
 	return call(ctx, cl.c, "accounts.logout", nil)

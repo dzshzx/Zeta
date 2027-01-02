@@ -135,11 +135,6 @@ func ColorHex(index int) string {
 	return bundled.Colors[index]
 }
 
-// ShapeCount 返回头像图案总数。
-func ShapeCount() int {
-	return len(bundled.Shapes)
-}
-
 // Shapes 返回全部头像图案定义的深拷贝。
 func Shapes() []Shape {
 	out := make([]Shape, len(bundled.Shapes))
@@ -170,9 +165,4 @@ func Index(id string) int {
 		hash = (hash*31 + uint64(unit)) % 2147483647
 	}
 	return int(hash % uint64(len(bundled.Shapes)))
-}
-
-// For 返回子代理 ID 对应的头像图案定义。
-func For(id string) Shape {
-	return ShapeAt(Index(id))
 }

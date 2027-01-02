@@ -49,7 +49,7 @@ func (t *workspaceTab) transient() bool {
 }
 
 func (a *Page) openTransientPage(p *chatPane, page subpage, tabID, kind, title, path string) {
-	if a.usesPageStack(p) {
+	if a.showSubpage(p) {
 		p.pages.stack = append(p.pages.stack, page)
 		return
 	}

@@ -25,12 +25,11 @@ func isTaskTool(name string) bool {
 // 列出的是进过 background_tasks_changed 清单的任务：前台跑着的（比如没放后台的子代理）只记下它的 task_started，
 // 等它转到后台进了清单再列出来。结束了的留最近 keepFinished 个，好让用户看结局和输出。
 type Board struct {
-	keepFinished   int
-	order          []string
-	entries        map[string]*Task
-	started        *recent[startedTask]
-	calls          *recent[call]
-	workflowAgents *recent[string]
+	keepFinished int
+	order        []string
+	entries      map[string]*Task
+	started      *recent[startedTask]
+	calls        *recent[call]
 }
 
 // StartMeta 携带接回托管进程时 task_started 关联的原始工具调用与记录时间。
@@ -73,8 +72,7 @@ func New() *Board { return NewKeeping(DefaultKeepFinished) }
 // NewKeeping 建一个看板，已结束的留 keepFinished 个。
 func NewKeeping(keepFinished int) *Board {
 	return &Board{keepFinished: keepFinished, entries: map[string]*Task{},
-		started: newRecent[startedTask](maxRemembered), calls: newRecent[call](maxRemembered),
-		workflowAgents: newRecent[string](maxWorkflowAgents)}
+		started: newRecent[startedTask](maxRemembered), calls: newRecent[call](maxRemembered)}
 }
 
 // Tasks 是现在的清单：在跑的排前面，各自按开始时间新的在前（一样时按列出的先后）。返回的是副本。

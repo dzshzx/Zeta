@@ -24,9 +24,9 @@ func shellFileExpr(path string) string {
 		return `"$HOME"`
 	}
 	if rest, ok := strings.CutPrefix(path, "~/"); ok {
-		return `"$HOME/"` + Quote(rest)
+		return `"$HOME/"` + sshlink.Quote(rest)
 	}
-	return Quote(path)
+	return sshlink.Quote(path)
 }
 
 // Download 把主机上的普通文件 path 流式读入 dst，返回实际写入的字节数。

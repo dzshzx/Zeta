@@ -853,18 +853,21 @@ func TestDeferredDiffCountsCollapsedAndLoadsFullOnExpand(t *testing.T) {
 	ch := New()
 	var mu sync.Mutex
 	var calls int
-	ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
 		mu.Lock()
 		calls++
 		mu.Unlock()
-		return "/w/big.go\n\nnew code", &items.Diff{
-			Path:     "/w/big.go",
-			Numbered: true,
-			Hunks: []items.Hunk{{Lines: []items.Line{
-				{Kind: items.Removed, Text: "old line", Old: 1},
-				{Kind: items.Added, Text: "new line 1", New: 1},
-				{Kind: items.Added, Text: "new line 2", New: 2},
-			}}},
+		return ToolDetailValue{
+			Text: "/w/big.go\n\nnew code",
+			Diff: &items.Diff{
+				Path:     "/w/big.go",
+				Numbered: true,
+				Hunks: []items.Hunk{{Lines: []items.Line{
+					{Kind: items.Removed, Text: "old line", Old: 1},
+					{Kind: items.Added, Text: "new line 1", New: 1},
+					{Kind: items.Added, Text: "new line 2", New: 2},
+				}}},
+			},
 		}, nil
 	}
 	ch.SetItems([]items.Item{{
@@ -897,7 +900,7 @@ func TestDeferredDiffCountsCollapsedAndLoadsFullOnExpand(t *testing.T) {
 	mu.Lock()
 	if calls != 0 {
 		mu.Unlock()
-		t.Fatalf("折叠态不应触发 LoadToolDetail，calls=%d", calls)
+		t.Fatalf("折叠态不应触发 LoadToolDetailFull，calls=%d", calls)
 	}
 	mu.Unlock()
 
@@ -908,7 +911,7 @@ func TestDeferredDiffCountsCollapsedAndLoadsFullOnExpand(t *testing.T) {
 	mu.Lock()
 	if calls != 1 {
 		mu.Unlock()
-		t.Fatalf("展开后应只调用一次 LoadToolDetail，calls=%d", calls)
+		t.Fatalf("展开后应只调用一次 LoadToolDetailFull，calls=%d", calls)
 	}
 	mu.Unlock()
 	if added, ok := tt.AccessNamed("new line 1"); !ok || added.Role != ui.RoleInsertion {
@@ -927,19 +930,19 @@ func TestPatchStepsAndAsyncToolDetailCache(t *testing.T) {
 	var nextErr error
 	now := time.Unix(100, 0)
 	ch.Now = func() time.Time { return now }
-	ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		calls++
 		if nextErr != nil {
 			err := nextErr
 			nextErr = nil
-			return "", nil, err
+			return ToolDetailValue{}, err
 		}
 		if nextText == "" {
-			return "", nil, nil
+			return ToolDetailValue{}, nil
 		}
-		return nextText + " (" + stepID + "," + locale + ")", nil, nil
+		return ToolDetailValue{Text: nextText + " (" + stepID + "," + locale + ")"}, nil
 	}
 	getCalls := func() int {
 		mu.Lock()

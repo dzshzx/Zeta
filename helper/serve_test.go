@@ -82,7 +82,7 @@ func startServeWith(t *testing.T, serve func(io.ReadCloser, io.WriteCloser) erro
 		_ = outR.Close()
 	})
 	hostname, _ := os.Hostname()
-	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number(strconv.Itoa(serveProtocol)) || hello["build"] == nil || hello["version"] == nil ||
+	if hello := c.next("zeta_hello"); hello["protocol"] != json.Number(strconv.Itoa(serveProtocol)) ||
 		hello["hostname"] != hostname {
 		t.Fatalf("hello %v", hello)
 	}
@@ -319,13 +319,10 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("again %v", got)
 	}
 
-	// 退订完成前会等最后一份推送，见 TestWatchCoalescesBurstsAndJoinsOnUnwatch。
 	c.seq = 2
-	c.ok("sessions.unwatch", "")
-	writeSession(t, e, sessionA, "退订以后")
 	c.ok("sessions.watch", "")
 	if m := c.next("zeta_sessions"); m["full"] != true {
-		t.Fatalf("退订后还收到增量：%v", m)
+		t.Fatalf("重复订阅未收到全量：%v", m)
 	}
 }
 

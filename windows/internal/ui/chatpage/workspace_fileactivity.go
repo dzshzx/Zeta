@@ -87,18 +87,10 @@ func (a *Page) loadFileActivityFull(p *chatPane, v *fileActivityView) {
 	}
 
 	var load func(stepID, loc string, full bool) (chatview.ToolDetailValue, error)
-	isFull := true
 	if v.subagentID == "" && p.list != nil && p.list.LoadToolDetailFull != nil {
 		load = p.list.LoadToolDetailFull
 	} else if p.src != nil && p.src.Conv != nil {
 		load = a.toolDetailFullLoader(p.src.Backend, p.src.Conv, v.subagentID)
-	} else if v.subagentID == "" && p.list != nil && p.list.LoadToolDetail != nil {
-		isFull = false
-		base := p.list.LoadToolDetail
-		load = func(stepID, loc string, _ bool) (chatview.ToolDetailValue, error) {
-			text, diff, err := base(stepID, loc)
-			return chatview.ToolDetailValue{Text: text, Diff: diff, Degraded: true}, err
-		}
 	}
 
 	if load == nil || step.ID == "" || !step.HasDetail || (running && !step.ResultInDetail) {
@@ -114,8 +106,8 @@ func (a *Page) loadFileActivityFull(p *chatPane, v *fileActivityView) {
 	v.rev++
 	store := a.toolDetailStore
 	a.async(func() func() {
-		res, err := load(step.ID, locale, isFull)
-		if err == nil && scope != "" && !running && store != nil && isFull && !res.Degraded {
+		res, err := load(step.ID, locale, true)
+		if err == nil && scope != "" && !running && store != nil && !res.Degraded {
 			store.PutDetail(key, res)
 		}
 		return func() {
@@ -176,7 +168,7 @@ func (a *Page) fileActivityPageContent(p *chatPane, t *workspaceTab, v *fileActi
 			// 点击搜索/目录命中前先把当前结果标签钉住，打开的文件落到旁边的预览标签里，避免覆盖结果列表。
 			a.workspaceKeep(p, t.id)
 		}
-		if a.usesPageStack(p) {
+		if a.showSubpage(p) {
 			a.openFileAt(p, filePath, startLine, endLine)
 			return
 		}

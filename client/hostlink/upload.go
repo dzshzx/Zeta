@@ -46,12 +46,14 @@ func CleanName(name string) string {
 	return name
 }
 
-func uploadDir(id string) string { return `"$HOME/.cache/${ZETA_NAME:-zeta}/files/"` + Quote(id) }
+func uploadDir(id string) string {
+	return `"$HOME/.cache/${ZETA_NAME:-zeta}/files/"` + sshlink.Quote(id)
+}
 
 // UploadCommand 是收这次内容的那一行：文件时 cat 进 <目录>/<name>，文件夹时 tar 解进 <目录>/<name>/；成了输出一行
 // zeta_upload <主机上的路径>。
 func UploadCommand(id, name string, folder bool) string {
-	target := uploadDir(id) + "/" + Quote(name)
+	target := uploadDir(id) + "/" + sshlink.Quote(name)
 	if folder {
 		return "mkdir -p " + target + " && tar -xf - -C " + target + " && printf 'zeta_upload %s\\n' " + target
 	}

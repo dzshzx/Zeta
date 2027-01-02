@@ -190,7 +190,7 @@ func (p *Program) Command(linuxName, sub string, args ...string) string {
 	var b strings.Builder
 	b.WriteString(p.check(linuxName) + `; exec "$f" ` + sub)
 	for _, a := range args {
-		b.WriteString(" " + Quote(a))
+		b.WriteString(" " + sshlink.Quote(a))
 	}
 	return b.String()
 }
@@ -204,7 +204,7 @@ func (p *Program) InstallCommand(linuxName string, binary []byte) string {
 // DownloadCommand 让那边自己从 url 下载程序 binary（gzip 压过的）装上，做法见 installScript。有 curl 用 curl：连不上十秒放弃，
 // 连着十秒不到 slowestDownload 也放弃（那样多半不如这一头传）；没有就用 wget。要在登录 shell 里跑：那边的代理设置在登录配置里。
 func (p *Program) DownloadCommand(linuxName string, binary []byte, url string) string {
-	u := Quote(url)
+	u := sshlink.Quote(url)
 	return p.installScript(linuxName, binary, "if command -v curl >/dev/null 2>&1; then "+
 		"curl -fsSL --connect-timeout 10 --speed-time 10 --speed-limit "+fmt.Sprint(slowestDownload)+" "+u+"; else wget -qO- -T 10 "+u+"; fi | ")
 }

@@ -423,7 +423,7 @@ func (a *Page) selectReviewFile(p *chatPane, t *workspaceTab, f coreapi.ReviewFi
 			r.diff = turnReviewDiff(chosen.Diff)
 			return
 		}
-		load := p.list.LoadToolDetail
+		load := p.list.LoadToolDetailFull
 		if load == nil || chosen.ID == "" {
 			r.diff.problem = locales.WsReviewMissing()
 			return
@@ -432,7 +432,7 @@ func (a *Page) selectReviewFile(p *chatPane, t *workspaceTab, f coreapi.ReviewFi
 		lang := i18n.Locale()
 		r.diff.loading = true
 		a.async(func() func() {
-			_, d, err := load(chosen.ID, lang)
+			res, err := load(chosen.ID, lang, false)
 			return func() {
 				if a.pane != p || p.ws.byID(t.id) != t || r.generation != gen {
 					return
@@ -440,7 +440,7 @@ func (a *Page) selectReviewFile(p *chatPane, t *workspaceTab, f coreapi.ReviewFi
 				if err != nil {
 					r.diff = reviewDiff{problem: reviewError(err)}
 				} else {
-					r.diff = turnReviewDiff(d)
+					r.diff = turnReviewDiff(res.Diff)
 				}
 				r.revision++
 			}

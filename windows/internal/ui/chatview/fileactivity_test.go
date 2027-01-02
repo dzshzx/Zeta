@@ -674,10 +674,10 @@ func TestFileActivityThreeTierThresholds(t *testing.T) {
 }
 
 func TestFileActivityDegradedInlineExpandAndTruncatedNoInspectFallback(t *testing.T) {
-	// 1. 仅接旧版 LoadToolDetail（full=true 返回 Degraded=true 且无 Result/View）时，原位展开绝不能把已有预览清空。
+	// 1. full=true 返回 Degraded=true 且无 Result/View 时，原位展开绝不能把已有预览清空。
 	ch := New()
-	ch.LoadToolDetail = func(stepID, locale string) (string, *items.Diff, error) {
-		return `{"path":"/w/deg.go"}`, nil, nil
+	ch.LoadToolDetailFull = func(stepID, locale string, full bool) (ToolDetailValue, error) {
+		return ToolDetailValue{Text: `{"path":"/w/deg.go"}`, Degraded: full}, nil
 	}
 	ch.OpenFileActivity = func(items.Step) {}
 	ch.SetItems([]items.Item{{

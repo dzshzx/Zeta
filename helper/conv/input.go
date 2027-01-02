@@ -3,7 +3,6 @@ package conv
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -596,7 +595,6 @@ func (c *Conversation) chooseModel(value string) {
 		prevForkEffort = c.fork.effort
 	}
 	nextModel := c.modelFor(value)
-	c.modelGen++
 	c.model = nextModel
 	if c.fork != nil {
 		c.fork.model = ""
@@ -619,13 +617,11 @@ func (c *Conversation) chooseModel(value string) {
 				c.model = prevModel
 				c.reportedModel = prevReported
 				if effortCleared && c.effort == "" {
-					c.effortGen++
 					c.effort = prevEffort
 					c.saveSessionEffort()
 					p.request(effortSettingsControl(prevEffort), nil)
 					c.querySettings(p)
 				} else if forkEffortCleared && c.fork != nil && c.fork.effort == "" && c.effort == "" {
-					c.effortGen++
 					c.fork.effort = prevForkEffort
 					p.request(effortSettingsControl(prevForkEffort), nil)
 					c.querySettings(p)
@@ -660,9 +656,6 @@ func (c *Conversation) clearUnsupportedEfforts(target string, markTouched bool) 
 			c.effortTouched = true
 		}
 		c.saveSessionEffort()
-	}
-	if effortCleared || forkEffortCleared {
-		c.effortGen++
 	}
 	return effortCleared, forkEffortCleared, known, levels
 }
@@ -774,9 +767,6 @@ func (c *Conversation) chooseHarness(value string) error {
 	if fn := c.tool().CachedModels; fn != nil {
 		c.models = fn()
 	}
-	c.modelGen++
-	c.effortGen++
-	c.modeGen++
 	c.model = nil
 	c.reportedModel = ""
 	c.effort = ""
@@ -876,7 +866,6 @@ func (c *Conversation) chooseEffort(value string) {
 	}
 	prevEffort := c.effort
 	hadForkEffort := c.fork != nil && c.fork.effort != ""
-	c.effortGen++
 	c.effort = value
 	if c.fork != nil {
 		c.fork.effort = ""
@@ -923,147 +912,9 @@ func effortSettingsControl(level string) bridgeproto.ControlRequestBody {
 	}
 }
 
-// setConfigOption 动态修改 ACP configOptions[] 中指定配置项（能力 1）。
-func (c *Conversation) setConfigOption(configID, val string) <-chan answer {
-	out := make(chan answer, 1)
-	if strings.TrimSpace(configID) == "" {
-		out <- answer{err: errors.New("missing config_id")}
-		return out
-	}
-	p := c.proc
-	if p == nil {
-		out <- answer{err: errNoProcess}
-		return out
-	}
-	var reqGen uint64
-	switch configID {
-	case "model":
-		c.modelGen++
-		reqGen = c.modelGen
-	case "thought_level":
-		c.effortGen++
-		reqGen = c.effortGen
-	case "mode":
-		c.modeGen++
-		reqGen = c.modeGen
-	}
-	reqModelGen := c.modelGen
-	p.requestOr(bridgeproto.ControlRequestBody{
-		Action:   bridgeproto.ControlSetConfigOption,
-		ConfigID: configID,
-		Value:    val,
-	}, func(r bridgeproto.ControlResponseBody) {
-		if !r.OK {
-			out <- answer{err: errors.New(cmp.Or(strings.TrimSpace(r.Error), "set_config_option failed"))}
-			return
-		}
-		if p == c.proc {
-			var updated bridgeproto.ConfigOptionsUpdatedBody
-			var decodedOK bool
-			if len(r.Result) > 0 {
-				var decoded bridgeproto.ConfigOptionsUpdatedBody
-				if bridgeproto.DecodeControlResult(r, &decoded) == nil {
-					updated = decoded
-					decodedOK = true
-				}
-			}
-			stale := (configID == "model" && c.modelGen != reqGen) ||
-				(configID == "thought_level" && c.effortGen != reqGen) ||
-				(configID == "mode" && c.modeGen != reqGen)
-			if !stale {
-				modelChanged := configID == "thought_level" && c.modelGen != reqModelGen
-				if modelChanged {
-					if wanted := cmp.Or(updated.CurrentEffort, strings.TrimSpace(val)); strings.TrimSpace(val) != "" && wanted != "" {
-						target := c.reportedModel
-						if target == "" && c.model != nil {
-							target = *c.model
-						}
-						known, matched, levels := c.modelSupportedEfforts(target)
-						if effortUnsupported(wanted, known, matched, levels) {
-							p.request(effortSettingsControl(""), nil)
-							out <- answer{}
-							return
-						}
-					}
-				} else if decodedOK {
-					c.handleConfigOptionsUpdated(updated)
-				}
-				c.syncConfigOptionApplied(p, configID, val, updated)
-			}
-		}
-		out <- answer{}
-	}, func() { out <- answer{err: errNoProcess} })
-	return out
-}
-
-func (c *Conversation) syncConfigOptionApplied(p *process, configID, val string, updated bridgeproto.ConfigOptionsUpdatedBody) {
-	switch configID {
-	case "model":
-		c.model = c.modelFor(val)
-		if c.fork != nil {
-			c.fork.model = ""
-		}
-		target := cmp.Or(updated.CurrentModel, val)
-		if updated.CurrentModel == "" {
-			c.reportedModel = ""
-		}
-		effortCleared, forkEffortCleared, known, levels := c.clearUnsupportedEfforts(target, false)
-		if effortCleared || forkEffortCleared {
-			p.request(effortSettingsControl(""), nil)
-			if updated.CurrentEffort == "" {
-				c.usage.ClearAppliedEffort()
-			}
-		} else if updated.CurrentEffort == "" {
-			if !known {
-				known, _, levels = c.modelSupportedEfforts(target)
-			}
-			if known && len(levels) == 0 {
-				c.usage.ClearAppliedEffort()
-			}
-		}
-		c.queryUsage(p)
-		c.changed()
-	case "thought_level":
-		trimmed := strings.TrimSpace(val)
-		if trimmed == "" {
-			c.effort = ""
-		} else {
-			c.effort = cmp.Or(updated.CurrentEffort, trimmed)
-		}
-		if c.fork != nil {
-			c.fork.effort = ""
-		}
-		c.saveSessionEffort()
-		if c.effort == "" && updated.CurrentEffort == "" {
-			c.usage.ClearAppliedEffort()
-		}
-		c.querySettings(p)
-		c.changed()
-	case "mode":
-		canon := ""
-		if updated.Mode != nil {
-			canon = cmp.Or(updated.Mode.Canonical, bridgeproto.ACPModeToCanonical(updated.Mode.Native))
-		}
-		if canon == "" {
-			canon = bridgeproto.ACPModeToCanonical(val)
-		}
-		if norm := c.modes.normalize(canon); norm != "" {
-			if updated.Mode == nil {
-				c.modes.reportedBus(bridgeproto.ModeState{Canonical: norm, Native: strings.TrimSpace(val)})
-			}
-			c.modes.user = norm
-		}
-		if c.inPlanMode() {
-			c.clearNextSuggestion()
-		}
-		c.changed()
-	}
-}
-
 func (c *Conversation) chooseMode(value string) {
 	value = c.modes.normalize(value)
 	prevUser := c.modes.user
-	c.modeGen++
 	c.modes.user = value
 	if c.inPlanMode() {
 		c.clearNextSuggestion()

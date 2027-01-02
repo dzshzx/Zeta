@@ -9,6 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest/tester"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -100,11 +101,11 @@ func TestWorkspaceReviewTurnLazyAndLate(t *testing.T) {
 	f.pushItems(`[{"kind":"user","id":"u1","text":"编辑文件"},{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"e1","name":"Edit","status":"success","diff":{"path":"app.go","numbered":true,"deferred":true,"added":1,"line_count":1}},{"kind":"tool","id":"e2","name":"Edit","status":"success","diff":{"path":"src/app.go","numbered":true,"hunks":[{"lines":[{"kind":"added","text":"new","new":67}]}]}}]}]`)
 	a, p := f.app, f.app.pane
 	tester.Update(f.tt, func() {
-		p.list.LoadToolDetail = func(id, lang string) (string, *items.Diff, error) {
-			if id != "e1" {
-				t.Fatalf("越界读取了 %q", id)
+		p.list.LoadToolDetailFull = func(id, lang string, full bool) (chatview.ToolDetailValue, error) {
+			if id != "e1" || full {
+				t.Fatalf("越界读取或误传 full：%q full=%v", id, full)
 			}
-			return "", &items.Diff{Numbered: true, Hunks: []items.Hunk{{Lines: []items.Line{{Kind: items.Added, New: 8, Text: "ok"}}}}}, nil
+			return chatview.ToolDetailValue{Diff: &items.Diff{Numbered: true, Hunks: []items.Hunk{{Lines: []items.Line{{Kind: items.Added, New: 8, Text: "ok"}}}}}}, nil
 		}
 	})
 	var jobs []func()

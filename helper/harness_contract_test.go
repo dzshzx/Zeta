@@ -286,14 +286,8 @@ func TestSystemCLIParameterizedRPC(t *testing.T) {
 	if v := result(c, "system.cli", `"harness":"agy"`); v["version"] != "1.6.1" {
 		t.Fatalf("system.cli agy = %v", v)
 	}
-	if v := result(c, "system.agy", ""); v["version"] != "1.6.1" {
-		t.Fatalf("legacy system.agy alias = %v", v)
-	}
 	if v := result(c, "system.cli", `"harness":"codex"`); v["version"] != "0.174.0" {
 		t.Fatalf("system.cli codex = %v", v)
-	}
-	if v := result(c, "system.codex", ""); v["version"] != "0.174.0" {
-		t.Fatalf("legacy system.codex alias = %v", v)
 	}
 }
 

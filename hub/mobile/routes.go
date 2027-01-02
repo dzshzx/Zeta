@@ -339,13 +339,9 @@ var bulkMethodTimeouts = map[string]time.Duration{
 }
 
 var slowMethods = map[string]time.Duration{
-	"sessions.export":      2 * time.Minute,
-	"system.cli_update":    cfg.CLIActionTimeout,
-	"system.cli_install":   cfg.CLIActionTimeout,
-	"system.agy_update":    cfg.CLIActionTimeout,
-	"system.agy_install":   cfg.CLIActionTimeout,
-	"system.codex_update":  cfg.CLIActionTimeout,
-	"system.codex_install": cfg.CLIActionTimeout,
+	"sessions.export":    2 * time.Minute,
+	"system.cli_update":  cfg.CLIActionTimeout,
+	"system.cli_install": cfg.CLIActionTimeout,
 }
 
 func coreCallTimeout(method string) time.Duration {

@@ -11,11 +11,6 @@ type ReadStateEntry struct {
 	SeenAt      int64  `json:"seen_at,omitempty"`
 }
 
-// IsUnread 返回该会话是否存在尚未阅读的已完成回合。
-func (e ReadStateEntry) IsUnread() bool {
-	return e.TurnEnd > 0 && e.TurnEnd > e.SeenAt
-}
-
 // Empty 返回该条目是否不含任何有效状态字段。
 func (e ReadStateEntry) Empty() bool {
 	return e.TurnEnd == 0 && e.SeenAt == 0 && e.TurnOutcome == "" && e.TurnPreview == ""

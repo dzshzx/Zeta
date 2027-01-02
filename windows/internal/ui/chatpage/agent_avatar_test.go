@@ -13,8 +13,8 @@ func TestAgentAvatars(t *testing.T) {
 			t.Errorf("头像 %q 索引 %d，期望 %d", id, got, index)
 		}
 	}
-	if len(agentShapes) != agentavatar.ShapeCount() {
-		t.Fatalf("桌面端头像数量 %d 与共享定义 %d 不一致", len(agentShapes), agentavatar.ShapeCount())
+	if len(agentShapes) != len(agentavatar.Shapes()) {
+		t.Fatalf("桌面端头像数量 %d 与共享定义 %d 不一致", len(agentShapes), len(agentavatar.Shapes()))
 	}
 	for i, shape := range agentShapes {
 		light, dark := shape.light(), shape.dark()

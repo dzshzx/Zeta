@@ -414,11 +414,6 @@ func (v Conv) SetAllowAll(ctx context.Context, on bool) error {
 	return call(ctx, v.c, "conv.set_allow_all", v.p(params{"allow_all": on}))
 }
 
-// SetConfigOption 动态修改 ACP configOptions[] 中指定配置项的值（conv.set_config_option）。
-func (v Conv) SetConfigOption(ctx context.Context, configID, value string) error {
-	return call(ctx, v.c, "conv.set_config_option", v.p(params{"config_id": configID, "value": value}))
-}
-
 // DetachSlot 解除核心游标上绑定的可抢占前台槽位（conv.detach_slot），
 // 用于保留在后台的对话尚未完成历史载入或处于静默态时，避免后续前台切换将其误拦截。
 func (v Conv) DetachSlot(ctx context.Context) error {

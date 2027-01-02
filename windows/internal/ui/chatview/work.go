@@ -840,7 +840,7 @@ func startDetailValue(
 	return next
 }
 
-// stepBody 缓存单步展开文本：当存在 LoadToolDetail / LoadToolDetailFull 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
+// stepBody 缓存单步展开文本：当存在 LoadToolDetailFull 且步骤标明 has_detail 时按需异步拉取并在会话内缓存；
 // 离线时保留同步计算与 ch.details 缓存。
 func (ch *Chat) stepBody(s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
@@ -865,7 +865,7 @@ func (ch *Chat) stepBody(s items.Step, locale string) string {
 }
 
 func (ch *Chat) hasToolDetailLoader() bool {
-	return ch.LoadToolDetailFull != nil || ch.LoadToolDetail != nil
+	return ch.LoadToolDetailFull != nil
 }
 
 func (ch *Chat) toolDetailScope() string {
@@ -931,21 +931,12 @@ func (ch *Chat) asyncStepDetailValueWithFull(stepID, locale string, running, res
 			return cached, false
 		}
 	}
-	var load func(id, loc string) (ToolDetailValue, error)
-	if ch.LoadToolDetailFull != nil {
-		base := ch.LoadToolDetailFull
-		load = func(id, loc string) (ToolDetailValue, error) {
-			return base(id, loc, full)
-		}
-	} else if ch.LoadToolDetail != nil {
-		base := ch.LoadToolDetail
-		load = func(id, loc string) (ToolDetailValue, error) {
-			text, diff, err := base(id, loc)
-			return ToolDetailValue{Text: text, Diff: diff, Degraded: full}, err
-		}
-	}
-	if load == nil {
+	if ch.LoadToolDetailFull == nil {
 		return ToolDetailValue{}, false
+	}
+	base := ch.LoadToolDetailFull
+	load := func(id, loc string) (ToolDetailValue, error) {
+		return base(id, loc, full)
 	}
 	if useStore {
 		store := ch.ToolDetails

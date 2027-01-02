@@ -1,7 +1,6 @@
 package chat
 
 import (
-	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -44,7 +43,7 @@ func TestWorkflowRunWhileRunning(t *testing.T) {
 	if n := s.ActiveBackgroundCount(); n != 2 {
 		t.Errorf("在跑的后台数 %d，要 2", n)
 	}
-	if got := s.ExtraTasks(); len(got) != 0 || s.HasExtraTasks() {
+	if got := s.ExtraTasks(); len(got) != 0 {
 		t.Errorf("工作流不再作为普通后台任务列出：%+v", got)
 	}
 	bg := s.BackgroundStatus(false)
@@ -161,17 +160,14 @@ func TestWorkflowRunRecord(t *testing.T) {
 }
 
 func TestWorkflowPageSeparatesRepeatedPhaseNames(t *testing.T) {
-	var progress []tasks.WorkflowItem
-	if err := json.Unmarshal([]byte(`[
-		{"type":"workflow_phase","index":0,"title":"核对"},
-		{"type":"workflow_phase","index":2,"title":"核对"},
-		{"type":"workflow_agent","index":1,"phaseIndex":0,"phaseTitle":"核对","agentId":"first","state":"done"},
-		{"type":"workflow_agent","index":3,"phaseIndex":2,"phaseTitle":"核对","agentId":"second","state":"error"},
-		{"type":"workflow_agent","index":4,"agentId":"extra","state":"done"}
-	]`), &progress); err != nil {
-		t.Fatal(err)
+	w := &coreapi.Workflow{
+		Name: "check",
+		Phases: []coreapi.WorkflowPhase{
+			{Key: "0", Title: "核对", AgentIDs: []string{"first"}, Total: 1, Done: 1},
+			{Key: "2", Title: "核对", AgentIDs: []string{"second"}, Total: 1, Failed: 1},
+			{Key: "name:", AgentIDs: []string{"extra"}, Total: 1, Done: 1},
+		},
 	}
-	w := tasks.WorkflowOf("check", progress)
 	s := State{Tasks: []tasks.Task{{ID: "w", Type: "local_workflow", State: tasks.StateCompleted, Workflow: w}}}
 	board := WorkflowBoard{Loaded: true, agents: []coreapi.AgentTreeNode{
 		{ID: "second", Phase: "核对", Status: sessionproto.AgentNodeFailed, StartedAt: 10000, UpdatedAt: 14000},

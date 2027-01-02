@@ -567,18 +567,6 @@ func UnmarshalSnapshot(raw []byte) (Snapshot, error) {
 	return s, nil
 }
 
-// UnmarshalRateLimitUpdate 解析经核心 RPC（quota.event）提交的强类型 RateLimitUpdate JSON。
-func UnmarshalRateLimitUpdate(raw []byte) (RateLimitUpdate, error) {
-	if _, ok := parseJSONObject(raw); !ok {
-		return RateLimitUpdate{}, ErrNotUsage
-	}
-	var u RateLimitUpdate
-	if err := json.Unmarshal(raw, &u); err != nil {
-		return RateLimitUpdate{}, ErrNotUsage
-	}
-	return u, nil
-}
-
 func hasAnyKey(obj map[string]json.RawMessage, keys []string) bool {
 	for _, k := range keys {
 		if _, ok := obj[k]; ok {

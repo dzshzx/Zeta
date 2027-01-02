@@ -58,7 +58,7 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 		return
 	}
 	var tab *workspaceTab
-	if !a.usesPageStack(p) {
+	if !a.showSubpage(p) {
 		var fresh bool
 		tab, fresh = a.showWorkspaceFile(p, art.Path, art.Name, false, 0)
 		if !fresh {

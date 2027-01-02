@@ -540,7 +540,7 @@ func TestSessionsDecodeHarness(t *testing.T) {
 func TestShellRunLimitsTheRemoteCommand(t *testing.T) {
 	b := newBox(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	r, err := b.shell.Run(t.Context(), "echo $$ > "+Quote(pidFile)+"; exec sleep 30", nil, 200*time.Millisecond, true)
+	r, err := b.shell.Run(t.Context(), "echo $$ > "+sshlink.Quote(pidFile)+"; exec sleep 30", nil, 200*time.Millisecond, true)
 	if err != nil || !r.TimedOut {
 		t.Errorf("run %v %+v", err, r)
 	}

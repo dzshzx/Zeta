@@ -160,7 +160,7 @@ func TestAwayKeepsChatConnWhileCoreCallInFlight(t *testing.T) {
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
 		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-			if c.Method == "system.agy_update" {
+			if c.Method == "system.cli_update" {
 				close(callEntered)
 				<-release
 				return json.RawMessage(`{"ok":true,"before":"1.5.21","version":"1.5.22"}`), nil
@@ -184,7 +184,7 @@ func TestAwayKeepsChatConnWhileCoreCallInFlight(t *testing.T) {
 	})
 	callDone := make(chan error, 1)
 	go func() {
-		_, err := r.Core.Caller().Call(context.Background(), "system.agy_update", map[string]any{})
+		_, err := r.Core.Caller().Call(context.Background(), "system.cli_update", map[string]any{"harness": "agy"})
 		callDone <- err
 	}()
 	<-callEntered

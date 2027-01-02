@@ -106,7 +106,6 @@ type accountsParams struct {
 	Harness  string          `json:"harness"`
 	Name     string          `json:"name"`
 	Response json.RawMessage `json:"response"`
-	Info     json.RawMessage `json:"info"`
 	Code     string          `json:"code"`
 	BaseURL  string          `json:"baseUrl"`
 	Key      string          `json:"key"`
@@ -145,7 +144,7 @@ func Handle(ctx context.Context, r Resolver, method, lang string, params json.Ra
 		if b.Store == nil {
 			return nil, sessionproto.ErrUnsupportedHarness
 		}
-		return HandleQuota(ctx, b, method, p.Response, p.Info)
+		return HandleQuota(ctx, b, method, p.Response)
 	}
 	if !strings.HasPrefix(method, "accounts.") {
 		return nil, errors.New("unknown method: " + method)
@@ -282,8 +281,8 @@ func accountsError(err error) error {
 	return err
 }
 
-// HandleQuota 处理 quota.get、quota.usage、quota.event。
-func HandleQuota(ctx context.Context, b QuotaBackend, method string, response, info json.RawMessage) (any, error) {
+// HandleQuota 处理 quota.get、quota.usage。
+func HandleQuota(ctx context.Context, b QuotaBackend, method string, response json.RawMessage) (any, error) {
 	now := time.Now()
 	if relay := b.CurrentRelay(); relay != "" {
 		return noQuotaReply(b.Harness, method, relay, false)
@@ -337,16 +336,6 @@ func HandleQuota(ctx context.Context, b QuotaBackend, method string, response, i
 			return nil, err
 		}
 		return map[string]any{"harness": b.Harness, "snapshot": snap, "fresh": fresh}, nil
-	case "quota.event":
-		update, err := accounts.UnmarshalRateLimitUpdate(info)
-		if err != nil {
-			return nil, err
-		}
-		snap, changed, err := b.Store.Event(update, now)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"harness": b.Harness, "snapshot": snap, "changed": changed}, nil
 	}
 	return nil, errors.New("unknown method: " + method)
 }
@@ -357,8 +346,6 @@ func noQuotaReply(harness, method, relay string, loginEnded bool) (any, error) {
 	case "quota.get":
 	case "quota.usage":
 		out["fresh"] = false
-	case "quota.event":
-		out["changed"] = false
 	default:
 		return nil, errors.New("unknown method: " + method)
 	}
@@ -453,7 +440,7 @@ type Handler struct {
 }
 
 var changesQuota = map[string]bool{
-	"quota.usage": true, "quota.event": true,
+	"quota.usage":     true,
 	"accounts.switch": true, "accounts.prepare_login": true, "accounts.save": true, "accounts.remove": true,
 	"accounts.login_start": true, "accounts.login_cancel": true,
 	"accounts.logout": true, "accounts.relay_save": true,

@@ -162,7 +162,7 @@ func TestWatchCoalescesBurstsAndJoinsOnUnwatch(t *testing.T) {
 			t.Fatalf("首个事件到期后累计推送 %d 次", pushes.Load())
 		}
 		unsubscribed := false
-		go func() { _, _ = h.Request(nil, core.Request{Method: "sessions.unwatch"}); unsubscribed = true }()
+		go func() { h.Gone(nil); unsubscribed = true }()
 		synctest.Wait()
 		if unsubscribed {
 			t.Error("推送未完成，退订已返回")

@@ -62,8 +62,6 @@ func TestSessionsMethods(t *testing.T) {
 	runSessionsCases(t, []sessionsCase{
 		{"watch", func(cl *Client) (any, error) { return nil, cl.WatchSessions(ctx) },
 			"sessions.watch", `{}`, ``, nil},
-		{"unwatch", func(cl *Client) (any, error) { return nil, cl.UnwatchSessions(ctx) },
-			"sessions.unwatch", `{}`, ``, nil},
 		{"rename", func(cl *Client) (any, error) { return cl.RenameSession(ctx, "s1", " 新  名字 ") },
 			"sessions.rename", `{"session":"s1","title":" 新  名字 "}`, `{"title":"新 名字"}`, "新 名字"},
 		{"archive", func(cl *Client) (any, error) { return nil, cl.ArchiveSession(ctx, "s1", true) },

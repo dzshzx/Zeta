@@ -31,7 +31,6 @@ func TestAccountsMethods(t *testing.T) {
 		UpdatedAt: time.Date(2026, 11, 23, 3, 0, 0, 0, time.UTC),
 	}
 	usage := json.RawMessage(`{"rate_limits_available":true}`)
-	info := json.RawMessage(`{"status":"allowed"}`)
 	cases := []struct {
 		name       string
 		reply      string
@@ -242,16 +241,6 @@ func TestAccountsMethods(t *testing.T) {
 			method:     "quota.usage",
 			params:     map[string]any{"response": usage},
 			wantResult: QuotaUsage{Snapshot: wantSnap, Fresh: false},
-		},
-		{
-			name:  "交 rate_limit_event",
-			reply: `{"snapshot":` + snap + `,"changed":true}`,
-			run: func(cl *Client) (any, error) {
-				return cl.SubmitQuotaEvent(context.Background(), info)
-			},
-			method:     "quota.event",
-			params:     map[string]any{"info": info},
-			wantResult: QuotaEvent{Snapshot: wantSnap, Changed: true},
 		},
 	}
 	for _, c := range cases {

@@ -26,7 +26,7 @@ type WatchOptions struct {
 
 var DefaultWatchOptions = WatchOptions{Debounce: 2 * time.Second, Poll: 10 * time.Second}
 
-// SessionsHandler 管会话列表的订阅（sessions.watch、sessions.unwatch）。
+// SessionsHandler 管会话列表的订阅（sessions.watch）。
 type SessionsHandler struct {
 	e    *harness.Env
 	opts WatchOptions
@@ -41,9 +41,6 @@ func NewSessionsHandler(e *harness.Env, opts WatchOptions) *SessionsHandler {
 
 func (h *SessionsHandler) Request(c *core.Client, r core.Request) (any, error) {
 	switch r.Method {
-	case "sessions.unwatch":
-		h.Gone(c)
-		return nil, nil
 	case "sessions.watch":
 	default:
 		return nil, errors.New("unknown method: " + r.Method)

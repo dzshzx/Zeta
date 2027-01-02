@@ -43,26 +43,11 @@ type NoticeDetailResult struct {
 	CoveredTurns             int    `json:"covered_turns,omitempty"`
 }
 
-// ToolDetailCaller 是按需从设备核心拉取工具详情（conv.tool_detail）的调用函数。
-// 须在 Hub 主线程构造（绑定 bulkCall 连接与 conv），之后可在后台 goroutine 并发安全调用。
-type ToolDetailCaller func(ctx context.Context, stepID, subagentID, promptID, lang string) (ToolDetailResult, error)
-
 // ToolDetailFullCaller 支持显式传入 full=true 触发 256 KiB / 2000 行原始 JSONL 回读。
 type ToolDetailFullCaller func(ctx context.Context, stepID, subagentID, promptID, lang string, full bool) (ToolDetailResult, error)
 
 // NoticeDetailCaller 是按需从设备核心拉取压缩摘要详情（conv.notice_detail）的调用函数。
 type NoticeDetailCaller func(ctx context.Context, noticeID, lang string) (NoticeDetailResult, error)
-
-// ToolDetailCaller 返回对会话 conv 调用 conv.tool_detail(full=false) 的线程安全函数；conv 为空时返回 nil。
-func (h *Hub) ToolDetailCaller(backend string, conv *chat.Conversation) ToolDetailCaller {
-	fullCaller := h.ToolDetailFullCaller(backend, conv)
-	if fullCaller == nil {
-		return nil
-	}
-	return func(ctx context.Context, stepID, subagentID, promptID, lang string) (ToolDetailResult, error) {
-		return fullCaller(ctx, stepID, subagentID, promptID, lang, false)
-	}
-}
 
 // ToolDetailFullCaller 返回支持 full 参数的 conv.tool_detail 线程安全调用函数；conv 为空时返回 nil。
 // 尚未拿到核心标识时用已收到的完整参数计算详情。
@@ -101,19 +86,6 @@ func (h *Hub) ToolDetailFullCaller(backend string, conv *chat.Conversation) Tool
 			return res, nil
 		}
 		return ToolDetailResult{}, errors.New("conversation not open")
-	}
-}
-
-// ToolDetailLoader 返回在后台按步骤编号与界面语言拉取工具详情的函数（供桌面端 chatview.Chat.LoadToolDetail 使用）。
-func (h *Hub) ToolDetailLoader(backend string, conv *chat.Conversation, subagentID string) func(stepID, locale string) (ToolDetailResult, error) {
-	caller := h.ToolDetailCaller(backend, conv)
-	if caller == nil {
-		return nil
-	}
-	return func(stepID, locale string) (ToolDetailResult, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), toolDetailTimeout)
-		defer cancel()
-		return caller(ctx, stepID, subagentID, "", locale)
 	}
 }
 
@@ -173,14 +145,14 @@ func (h *Hub) NoticeDetailLoader(backend string, conv *chat.Conversation) func(n
 
 // PromptDetailLoader 返回在后台按请求编号与界面语言拉取确认/计划详情的函数（供桌面端确认卡片使用）。
 func (h *Hub) PromptDetailLoader(backend string, conv *chat.Conversation) func(promptID, locale string) (string, error) {
-	caller := h.ToolDetailCaller(backend, conv)
+	caller := h.ToolDetailFullCaller(backend, conv)
 	if caller == nil {
 		return nil
 	}
 	return func(promptID, locale string) (string, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), toolDetailTimeout)
 		defer cancel()
-		res, err := caller(ctx, "", "", promptID, locale)
+		res, err := caller(ctx, "", "", promptID, locale, false)
 		return res.Text, err
 	}
 }

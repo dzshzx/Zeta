@@ -349,7 +349,7 @@ func TestReadStateE2EDelayedMarkReadDoesNotSwallowT2(t *testing.T) {
 	e.until(t, "迟到 mark_read(T1) 落地后 SeenAt==T1 且 T2 仍未读", func() bool {
 		a := hubA.readState[hostID][sid]
 		b := hubB.readState[hostID][sid]
-		return a.SeenAt == t1 && b.SeenAt == t1 && a.IsUnread() && b.IsUnread()
+		return a.SeenAt == t1 && b.SeenAt == t1 && a.TurnEnd > a.SeenAt && b.TurnEnd > b.SeenAt
 	})
 	if hubA.Status(sess, Local{}).Activity != Unread || hubB.Status(sess, Local{}).Activity != Unread {
 		t.Fatalf("T2 was swallowed! hubA=%v hubB=%v", hubA.Status(sess, Local{}), hubB.Status(sess, Local{}))
@@ -432,7 +432,7 @@ func TestReadStateE2EArchiveAndDeleteCleanup(t *testing.T) {
 	if _, exists := payload.Entries[sidDel]; exists {
 		t.Fatalf("deleted session %s still in read_state.json: %s", sidDel, data)
 	}
-	if entry, exists := payload.Entries[sidArch]; !exists || entry.IsUnread() {
+	if entry, exists := payload.Entries[sidArch]; !exists || (entry.TurnEnd > 0 && entry.TurnEnd > entry.SeenAt) {
 		t.Fatalf("archived session %s should be marked read in read_state.json: %s", sidArch, data)
 	}
 }

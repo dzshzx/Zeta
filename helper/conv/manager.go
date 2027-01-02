@@ -152,7 +152,6 @@ type request struct {
 	Reply      prompt.Reply           `json:"reply"`
 	Action     prompt.ElicitAction    `json:"action"`
 	Values     map[string][]string    `json:"values"`
-	ConfigID   string                 `json:"config_id"` // conv.set_config_option
 	Value      *string                `json:"value"`
 	Task       string                 `json:"task"`
 	Model      string                 `json:"model"`
@@ -372,9 +371,6 @@ var asks = map[string]askSpec{
 	}},
 	"conv.task_output": {ask: func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) }},
 	"conv.quota":       {ask: func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() }},
-	"conv.set_config_option": {ask: func(c *Conversation, _ int, r request) <-chan answer {
-		return c.setConfigOption(r.ConfigID, value(r))
-	}},
 }
 
 var handlers = map[string]func(c *Conversation, client int, r request) (any, error){

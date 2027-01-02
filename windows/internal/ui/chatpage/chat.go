@@ -420,7 +420,6 @@ func (a *Page) Sync() {
 		p.mdLoader.Store(&fn)
 		fileFn := a.hub.FileImageLoader(c.Backend, c.Conv, "")
 		p.fileLoader.Store(&fileFn)
-		p.list.LoadToolDetail = a.toolDetailLoader(c.Backend, c.Conv, "")
 		p.list.LoadToolDetailFull = a.toolDetailFullLoader(c.Backend, c.Conv, "")
 		a.syncPaneThinkingTranslate(p, c.Backend, true)
 		a.rewatchStepOutputs(p)
@@ -980,17 +979,6 @@ func (a *Page) openConversationLink(p *chatPane, id string) {
 			}
 		}
 	})
-}
-
-func (a *Page) toolDetailLoader(backend string, conv *chat.Conversation, subagentID string) func(stepID, locale string) (string, *items.Diff, error) {
-	load := a.hub.ToolDetailLoader(backend, conv, subagentID)
-	if load == nil {
-		return nil
-	}
-	return func(stepID, locale string) (string, *items.Diff, error) {
-		res, err := load(stepID, locale)
-		return res.Text, res.Diff, err
-	}
 }
 
 func (a *Page) toolDetailFullLoader(backend string, conv *chat.Conversation, subagentID string) func(stepID, locale string, full bool) (chatview.ToolDetailValue, error) {

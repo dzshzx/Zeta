@@ -71,7 +71,7 @@ func (d *Devices) CheckDir(h sshlink.Host, path string) (error, error) {
 
 // DirCheckCommand 是查目录 path 的那一行：输出 zeta_dir 加 ok、denied（没有权限）、file（是文件）或 missing（没有）。
 func DirCheckCommand(path string) string {
-	return "p=" + hostlink.Quote(path) + `; if [ -d "$p" ]; then if [ -r "$p" ] && [ -x "$p" ]; then k=ok; else k=denied; fi; ` +
+	return "p=" + sshlink.Quote(path) + `; if [ -d "$p" ]; then if [ -r "$p" ] && [ -x "$p" ]; then k=ok; else k=denied; fi; ` +
 		`elif [ -e "$p" ]; then k=file; else k=missing; fi; echo "zeta_dir $k"`
 }
 

@@ -723,7 +723,7 @@ func TestInstallLockIntegerSleepCapsAt60(t *testing.T) {
 	// 模拟仅支持整数秒的 sleep：拒绝小数秒，对整数秒立即返回并计数。
 	countFile := filepath.Join(t.TempDir(), "sleep-count")
 	sleepShim := filepath.Join(binDir, "sleep")
-	shimBody := "#!/bin/sh\ncase \"$1\" in *.*) exit 1 ;; esac\nprintf 'x' >> " + Quote(countFile) + "\nexit 0\n"
+	shimBody := "#!/bin/sh\ncase \"$1\" in *.*) exit 1 ;; esac\nprintf 'x' >> " + sshlink.Quote(countFile) + "\nexit 0\n"
 	if err := os.WriteFile(sleepShim, []byte(shimBody), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1000,10 +1000,10 @@ func TestEnsureCheckReturnsMissingIfPrunedWhileWaitingForLock(t *testing.T) {
 	sleepShim := filepath.Join(binDir, "sleep")
 	// 首次探测 sleep 0.1 时写标记并立即进入下一次轮询，之后按真实 0.05s 退避，避免固定等待竞态。
 	shimBody := "#!/bin/sh\n" +
-		"if [ ! -e " + Quote(waitingFile) + " ]; then\n" +
-		"  : > " + Quote(waitingFile) + "\n" +
+		"if [ ! -e " + sshlink.Quote(waitingFile) + " ]; then\n" +
+		"  : > " + sshlink.Quote(waitingFile) + "\n" +
 		"fi\n" +
-		"exec " + Quote(realSleep) + " 0.05\n"
+		"exec " + sshlink.Quote(realSleep) + " 0.05\n"
 	if err := os.WriteFile(sleepShim, []byte(shimBody), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -1087,7 +1087,7 @@ func TestEnsureCheckIgnoresInheritedOkEnvAndReportsLockTimeout(t *testing.T) {
 	binDir := buildNoFlockPath(t, "sleep")
 	countFile := filepath.Join(t.TempDir(), "sleep-count")
 	sleepShim := filepath.Join(binDir, "sleep")
-	shimBody := "#!/bin/sh\ncase \"$1\" in *.*) exit 1 ;; esac\nprintf 'x' >> " + Quote(countFile) + "\nexit 0\n"
+	shimBody := "#!/bin/sh\ncase \"$1\" in *.*) exit 1 ;; esac\nprintf 'x' >> " + sshlink.Quote(countFile) + "\nexit 0\n"
 	if err := os.WriteFile(sleepShim, []byte(shimBody), 0o755); err != nil {
 		t.Fatal(err)
 	}

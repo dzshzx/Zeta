@@ -63,22 +63,6 @@ var oneShots = map[string]func(ctx context.Context, e *harness.Env, p OneShotPar
 	"diag.tail":          diagTailMethod,
 }
 
-func init() {
-	for _, h := range harness.All {
-		name := h.Name()
-		tool := h.CLI()
-		oneShots["system."+name] = func(ctx context.Context, e *harness.Env, _ OneShotParams) (any, error) {
-			return tool.Status(ctx, e.Tilde())
-		}
-		oneShots["system."+name+"_update"] = func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-			return tool.Update(ctx, e.Tilde(), p.lang)
-		}
-		oneShots["system."+name+"_install"] = func(ctx context.Context, e *harness.Env, p OneShotParams) (any, error) {
-			return tool.Install(ctx, e.Tilde(), p.lang)
-		}
-	}
-}
-
 // OneShotHandler 挂载 storage.、files.、images.、system.、diag. 方法，并实现 core.ContextHandler，
 // 经 core.Mux.HandleAsync 挂载后随客户端断开或核心排空取消在途子进程。
 type OneShotHandler struct{ Env *harness.Env }

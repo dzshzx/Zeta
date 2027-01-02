@@ -12,10 +12,9 @@ func TestIndexGoldenVectors(t *testing.T) {
 		if got := Index(id); got != want {
 			t.Errorf("Index(%q) = %d, want %d", id, got, want)
 		}
-		shape := For(id)
-		wantShape := ShapeAt(want)
-		if shape.Color != wantShape.Color || shape.Copies != wantShape.Copies || len(shape.Paths) != len(wantShape.Paths) {
-			t.Errorf("For(%q) = %+v, want %+v", id, shape, wantShape)
+		shape := ShapeAt(want)
+		if shape.Color != ShapeAt(Index(id)).Color {
+			t.Errorf("ShapeAt(%d) color = %d, want %d", want, shape.Color, ShapeAt(Index(id)).Color)
 		}
 	}
 	if got := Index(""); got != 0 {
@@ -50,8 +49,8 @@ func TestBundledCatalogIntegrity(t *testing.T) {
 	}
 
 	shapes := Shapes()
-	if len(shapes) != 28 || ShapeCount() != 28 {
-		t.Fatalf("shapes 数量 = %d / ShapeCount() = %d, want 28", len(shapes), ShapeCount())
+	if len(shapes) != 28 {
+		t.Fatalf("shapes 数量 = %d, want 28", len(shapes))
 	}
 	for i, s := range shapes {
 		if s.Color < 0 || s.Color >= len(colors) {

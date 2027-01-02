@@ -216,7 +216,7 @@ func (a *Page) openFileAt(p *chatPane, filePath string, startLine, endLine int) 
 		a.toast = clientlocales.HubOffline(a.hub.Name(p.src.Backend))
 		return
 	}
-	if a.usesPageStack(p) {
+	if a.showSubpage(p) {
 		if resolved := a.resolveWorkspacePath(p, filePath); resolved != "" {
 			a.probeFile(p, nil, resolved, startLine, endLine)
 		}
@@ -243,7 +243,7 @@ func (a *Page) openWebEmbed(p *chatPane, embed sessionproto.WebEmbed) {
 	}
 	title := cmp.Or(strings.TrimSpace(embed.Title), safeSaveFileName(resolved))
 	var tab *workspaceTab
-	if !a.usesPageStack(p) {
+	if !a.showSubpage(p) {
 		var fresh bool
 		tab, fresh = a.showWorkspaceFileRange(p, resolved, title, false, 0, 0)
 		if !fresh {

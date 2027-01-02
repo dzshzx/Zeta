@@ -38,21 +38,21 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 	}
 	f.link().Push(`{"type":"conv.state","conv":"` + ch.Conv.Name() + `","full":true,"key":"k1"}`)
 
-	stepLoad := f.hub.ToolDetailLoader(ch.Backend, ch.Conv, "")
-	got, err := stepLoad("step-1", "en")
+	stepLoad := f.hub.ToolDetailFullLoader(ch.Backend, ch.Conv, "")
+	got, err := stepLoad("step-1", "en", false)
 	if err != nil || got.Text != "/w/a.txt\n\nline1" || got.Diff != nil {
 		t.Fatalf("主对话步骤详情：%+v err=%v", got, err)
 	}
-	diffRes, err := stepLoad("diff-1", "en")
+	diffRes, err := stepLoad("diff-1", "en", false)
 	if err != nil || diffRes.Diff == nil || diffRes.Diff.Deferred || len(diffRes.Diff.Hunks) != 1 || diffRes.Diff.Path != "/w/big.go" {
 		t.Fatalf("带 Diff 的步骤详情：%+v err=%v", diffRes, err)
 	}
-	faRes, err := stepLoad("fa-1", "en")
+	faRes, err := stepLoad("fa-1", "en", false)
 	if err != nil || faRes.Result != "line1" || faRes.FileActivityView == nil || faRes.FileActivityView.Kind != "read" || len(faRes.FileActivityView.ReadLines) != 1 || faRes.FileActivityView.ReadLines[0].Text != "line1" {
 		t.Fatalf("带 FileActivityView 的步骤详情：%+v err=%v", faRes, err)
 	}
-	subLoad := f.hub.ToolDetailLoader(ch.Backend, ch.Conv, "agent-7")
-	if _, err := subLoad("step-2", "zh-Hans"); err != nil {
+	subLoad := f.hub.ToolDetailFullLoader(ch.Backend, ch.Conv, "agent-7")
+	if _, err := subLoad("step-2", "zh-Hans", false); err != nil {
 		t.Fatalf("子代理步骤详情：%v", err)
 	}
 	promptLoad := f.hub.PromptDetailLoader(ch.Backend, ch.Conv)
@@ -73,12 +73,12 @@ func TestToolDetailCallerAndFallback(t *testing.T) {
 	}
 
 	nextErr = errors.New("disconnected")
-	if _, err := stepLoad("step-1", "en"); err == nil || !strings.Contains(err.Error(), "disconnected") {
+	if _, err := stepLoad("step-1", "en", false); err == nil || !strings.Contains(err.Error(), "disconnected") {
 		t.Fatalf("瞬时断连错误应直接返回：%v", err)
 	}
 
 	nextErr = errors.New("unknown method: conv.tool_detail")
-	if _, err := stepLoad("step-1", "en"); err == nil {
+	if _, err := stepLoad("step-1", "en", false); err == nil {
 		t.Fatal("丢失核心错误")
 	}
 

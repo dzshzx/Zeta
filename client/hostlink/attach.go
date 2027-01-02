@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
 // 随消息附带的主机上的路径（conv.send 的 files），写法同 app/.../core/AttachedPaths.kt：
@@ -66,9 +68,9 @@ done`
 
 // PathCheckCommand 是查 paths 的那一行。
 func PathCheckCommand(paths ...string) string {
-	cmd := "sh -c " + Quote(pathScript) + " zeta-path"
+	cmd := "sh -c " + sshlink.Quote(pathScript) + " zeta-path"
 	for _, p := range paths {
-		cmd += " " + Quote(p)
+		cmd += " " + sshlink.Quote(p)
 	}
 	return cmd
 }

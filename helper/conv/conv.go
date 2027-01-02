@@ -132,9 +132,6 @@ type Conversation struct {
 	reportedModel     string  // CLI 报的、实际在用的模型
 	effort            string  // 这个对话显式覆盖的思考强度；空串为跟随默认
 	effortTouched     bool    // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
-	modelGen          uint64  // 模型/强度/模式变更代际，用于丢弃晚到的 set_config_option 过期回包
-	effortGen         uint64
-	modeGen           uint64
 	speed             speed
 	configOptions     []bridgeproto.ConfigOption // ACP 动态下发的会话配置项（能力 1）
 	lastStopReason    string                     // 本轮或上一轮的原生 stop_reason（能力 2）

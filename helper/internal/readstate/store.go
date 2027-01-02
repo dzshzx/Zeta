@@ -209,7 +209,7 @@ func (s *Store) Forget(session string) {
 	})
 }
 
-// Request 处理 readstate.watch、readstate.unwatch 与 readstate.mark_read。
+// Request 处理 readstate.watch 与 readstate.mark_read。
 func (s *Store) Request(c *core.Client, r core.Request) (any, error) {
 	switch r.Method {
 	case "readstate.watch":
@@ -230,9 +230,6 @@ func (s *Store) Request(c *core.Client, r core.Request) (any, error) {
 			})
 		}
 		s.sendMu.Unlock()
-		return nil, nil
-	case "readstate.unwatch":
-		s.Gone(c)
 		return nil, nil
 	case "readstate.mark_read":
 		var p struct {

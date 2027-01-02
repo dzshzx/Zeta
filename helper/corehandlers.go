@@ -98,7 +98,6 @@ func newCoreHandler(e *harness.Env, watch sessions.WatchOptions) core.Handler {
 
 	sessWatch := sessions.NewSessionsHandler(e, watch)
 	m.Handle("sessions.watch", sessWatch)
-	m.Handle("sessions.unwatch", sessWatch)
 	m.Handle("sessions.search", sessions.NewSessionSearches(e))
 	m.HandleAsync("sessions.", sessions.SessionOps{
 		Env:   e,

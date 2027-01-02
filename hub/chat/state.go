@@ -286,11 +286,6 @@ func (s State) EndNeedsConfirm() bool {
 	return s.Blocked || s.HasRunningWork()
 }
 
-// HasExtraTasks 报告 s.Tasks 中是否存在未被工作流、执行树根节点或协同工作板成员覆盖的普通任务，无额外堆分配。
-func (s State) HasExtraTasks() bool {
-	return slices.ContainsFunc(s.Tasks, func(t tasks.Task) bool { return !s.taskCovered(t) })
-}
-
 func (s State) taskCovered(t tasks.Task) bool {
 	if isWorkflowTask(t) {
 		return true

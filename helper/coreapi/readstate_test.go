@@ -31,13 +31,6 @@ func TestReadStateClientMethods(t *testing.T) {
 		t.Fatalf("method=%q", fake.lastMethod)
 	}
 
-	if err := cl.UnwatchReadState(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if fake.lastMethod != "readstate.unwatch" {
-		t.Fatalf("method=%q", fake.lastMethod)
-	}
-
 	fake.reply = json.RawMessage(`{"turn_end":200,"turn_outcome":"done","seen_at":200}`)
 	got, err := cl.MarkSessionRead(context.Background(), "11111111-1111-4111-8111-111111111111", 200)
 	if err != nil {

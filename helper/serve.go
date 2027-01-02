@@ -262,14 +262,11 @@ func cmdServe(e *harness.Env, idle time.Duration, in io.ReadCloser, out io.Write
 }
 
 func (s *serveSession) run(idle time.Duration, in io.ReadCloser, out io.WriteCloser) error {
-	info := buildInfo()
 	defer s.close(out)
 	hostname, _ := os.Hostname()
 	hello := fsutil.Obj{
 		"type":     "zeta_hello",
 		"protocol": serveProtocol,
-		"build":    info.Build,
-		"version":  info.Version,
 		"hostname": hostname,
 		"compress": []string{"zstd"},
 	}

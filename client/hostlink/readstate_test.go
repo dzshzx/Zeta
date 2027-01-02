@@ -10,8 +10,8 @@ func TestParseReadState(t *testing.T) {
 	if u.Type != "readstate.update" || !u.Full || len(u.Entries) != 2 {
 		t.Fatalf("unexpected update: %+v", u)
 	}
-	if !u.Entries["s1"].IsUnread() || u.Entries["s2"].IsUnread() {
-		t.Fatalf("IsUnread mismatch: s1=%+v s2=%+v", u.Entries["s1"], u.Entries["s2"])
+	if u.Entries["s1"].TurnEnd <= u.Entries["s1"].SeenAt || u.Entries["s2"].TurnEnd > u.Entries["s2"].SeenAt {
+		t.Fatalf("watermark mismatch: s1=%+v s2=%+v", u.Entries["s1"], u.Entries["s2"])
 	}
 	if !(ReadStateEntry{}).Empty() || u.Entries["s2"].Empty() {
 		t.Fatalf("Empty mismatch")

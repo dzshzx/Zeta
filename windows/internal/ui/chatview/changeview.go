@@ -231,7 +231,7 @@ func (ch *Chat) changeCard(s items.Step, v *changeView) {
 	label := diffLabel(v.change)
 	body := func() {
 		loading := false
-		if v.change.Deferred && ch.LoadToolDetail != nil && s.ID != "" {
+		if v.change.Deferred && ch.LoadToolDetailFull != nil && s.ID != "" {
 			_, diff, pending := ch.asyncStepDetailEntry(s.ID, c.Locale(), running, false, true, s.DetailVer)
 			if diff != nil && !diff.Deferred {
 				v.applyDiff(diff)

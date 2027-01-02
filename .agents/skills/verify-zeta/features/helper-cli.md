@@ -1,6 +1,6 @@
 # Host CLI (zeta-helper)
 
-Host CLI (`zeta-helper`) lets a user inspect local AI usage stats, list and configure tool accounts or relays (`agy` and `codex`), handle terminal `SessionStart` handoff hooks, and serve core protocol v11 connections over SSH — plus host/bridge utilities (`phone-wake`, `phone-use`/`zeta-phone-use`, `peers-mcp`/`zeta-peers`, `phone-mcp`, `file-asset`, `archive-entry`, `host-run`) — all testable on Linux inside an isolated temporary `HOME`.
+Host CLI (`zeta-helper`) lets a user inspect local AI usage stats, list and configure tool accounts or relays (`agy` and `codex`), handle terminal `SessionStart` handoff hooks, and serve core protocol v13 connections over SSH — plus host/bridge utilities (`phone-wake`, `phone-use`/`zeta-phone-use`, `peers-mcp`/`zeta-peers`, `phone-mcp`, `file-asset`, `archive-entry`, `host-run`) — all testable on Linux inside an isolated temporary `HOME`.
 
 ## Sub-features
 
@@ -8,7 +8,7 @@ Host CLI (`zeta-helper`) lets a user inspect local AI usage stats, list and conf
 - `helper-switch-list` prints valid JSON account/relay inventory for both `agy` and `codex` (`AllStatus`) in an empty isolated `HOME`.
 - `helper-switch-relay-crud` adds a named relay, verifies persistence via a second read-only `switch codex list --json` call, and removes it cleanly.
 - `helper-session-start` parses real harness hook payloads (`thread_id` for `codex`, `conversation_id` for `agy`), exits `0`, and keeps stdout clean for non-busy startup hooks.
-- `helper-serve-guard-and-hello` rejects `serve` outside `<realpath(HOME/.cache)>/<ZETA_NAME>/bin` (`exit 1`), and emits `zeta_hello` (`protocol: 11`) when launched from that install directory.
+- `helper-serve-guard-and-hello` rejects `serve` outside `<realpath(HOME/.cache)>/<ZETA_NAME>/bin` (`exit 1`), and emits `zeta_hello` (`protocol: 13`) when launched from that install directory.
 
 ## How to get to it (user POV)
 
@@ -37,7 +37,7 @@ Preconditions:
   - `.agents/skills/verify-zeta/scripts/verify-zeta.sh helper-cli --evidence session-start-agy --stdin '{"conversation_id":"verify-agy-1","source":"startup"}' -- session-start`
   - Both exit `0` and produce empty stdout (no hook output pollution on non-busy startup).
 - **Serve install-dir guard (negative proof).** Run `serve` from outside `<HOME>/.cache/zeta-dev/bin`: `.agents/skills/verify-zeta/scripts/verify-zeta.sh helper-cli --evidence serve-guard-reject -- serve` (expect non-zero exit). Exit code is `1` and stderr reports `拒绝启动，请从 ... 运行 zeta-helper`.
-- **Serve protocol v11 handshake (positive proof).** Run `serve` from `<HOME>/.cache/zeta-dev/bin` with empty 0-byte stdin (`--stdin ''`): `.agents/skills/verify-zeta/scripts/verify-zeta.sh helper-cli --from-install-dir --evidence serve-hello --stdin '' -- serve`. First (and only) line of stdout is JSON containing `"type":"zeta_hello"` and `"protocol":11`, and `helper-cli` reaps the spawned `core` daemon before exiting.
+- **Serve protocol v13 handshake (positive proof).** Run `serve` from `<HOME>/.cache/zeta-dev/bin` with empty 0-byte stdin (`--stdin ''`): `.agents/skills/verify-zeta/scripts/verify-zeta.sh helper-cli --from-install-dir --evidence serve-hello --stdin '' -- serve`. First (and only) line of stdout is JSON containing `"type":"zeta_hello"` and `"protocol":13`, and `helper-cli` reaps the spawned `core` daemon before exiting.
 
 ## Gotchas
 

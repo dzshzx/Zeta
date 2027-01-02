@@ -187,7 +187,7 @@ func TestDevicePageOpensAgyAndCodex(t *testing.T) {
 	f.see(t, "Codex 配置")
 }
 
-// 远程主机未安装 Antigravity CLI 时，设备页的工具列表写「未安装」，工具页显示「未安装」和「安装」按钮；点击后调 system.agy_install，安装完成后显示版本号、刷新模型目录并切回「更新」。
+// 远程主机未安装 Antigravity CLI 时，设备页的工具列表写「未安装」，工具页显示「未安装」和「安装」按钮；点击后调 system.cli_install，安装完成后显示版本号、刷新模型目录并切回「更新」。
 func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
 	var agyInstalled, agyUpdated bool
 	f, posts, _ := newAgyDeviceFixture(t, func(c hubtest.Call) (json.RawMessage, error) {
@@ -234,6 +234,6 @@ func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
 		return agyInstalled && f.shows("1.5.20") && f.shows("已安装 1.5.20") && f.shows("Neon") && hasButton("更新")
 	})
 	if agyUpdated {
-		t.Fatal("未安装时点击安装不应调用 system.agy_update")
+		t.Fatal("未安装时点击安装不应调用 system.cli_update")
 	}
 }
