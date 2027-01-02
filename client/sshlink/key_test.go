@@ -92,15 +92,16 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 	links := NewLinks(auth, time.Minute)
 	target := "zeta@127.0.0.1:" + strconv.Itoa(server.Port)
 
-	seen, matched, res, err := links.ProbeWithKey(target, "", "", "echo rsa-ok", 10*time.Second)
+	hostKey := EncodeHostKey(server.HostKey.PublicKey())
+	seen, matched, res, err := links.ProbePinnedKey(t.Context(), target, "", hostKey, "echo rsa-ok", 10*time.Second)
 	if err != nil || res.Stdout != "rsa-ok\n" {
-		t.Fatalf("ProbeWithKey rsa-sha2: err=%v res=%+v", err, res)
+		t.Fatalf("ProbePinnedKey rsa-sha2: err=%v res=%+v", err, res)
 	}
 	if matched != "k-rsa-sha2" {
 		t.Fatalf("matched = %q, want k-rsa-sha2", matched)
 	}
 
-	if _, _, _, err := links.ProbeWithKey(target, "k-wrong1", seen, "echo no", 10*time.Second); err == nil {
+	if _, _, _, err := links.ProbePinnedKey(t.Context(), target, "k-wrong1", seen, "echo no", 10*time.Second); err == nil {
 		t.Fatal("expected rejection when selecting wrong key")
 	}
 
@@ -117,7 +118,7 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 		}
 	})
 	h := Host{ID: "r-rsa", Target: target, Home: server.Home, DefaultCwd: server.Home, HostKey: seen}
-	p, err := links.Start(h, "echo first")
+	p, err := links.StartContext(t.Context(), h, "echo first")
 	if err != nil {
 		t.Fatalf("Start auto: %v", err)
 	}
@@ -137,7 +138,7 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 
 	dialedBefore := server.Dialed()
 	h.Key = "k-rsa-sha2"
-	p2, err := links.Start(h, "echo second")
+	p2, err := links.StartContext(t.Context(), h, "echo second")
 	if err != nil {
 		t.Fatalf("Start with matched key: %v", err)
 	}
@@ -159,13 +160,13 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 	}
 	links := NewLinks(auth, time.Minute)
 	target := "zeta@127.0.0.1:" + strconv.Itoa(server.Port)
-	seen, _, _, err := links.ProbeWithKey(target, "", "", "echo probe", 10*time.Second)
+	seen, _, _, err := links.ProbePinnedKey(t.Context(), target, "", EncodeHostKey(server.HostKey.PublicKey()), "echo probe", 10*time.Second)
 	if err != nil {
-		t.Fatalf("ProbeWithKey: %v", err)
+		t.Fatalf("ProbePinnedKey: %v", err)
 	}
 
 	hAuto := Host{ID: "r-auto", Target: target, Home: server.Home, DefaultCwd: server.Home, HostKey: seen}
-	p1, err := links.Start(hAuto, "echo first")
+	p1, err := links.StartContext(t.Context(), hAuto, "echo first")
 	if err != nil {
 		t.Fatalf("Start auto: %v", err)
 	}
@@ -176,13 +177,13 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 
 	hMatched := hAuto
 	hMatched.Key = "k-1"
-	pLong, err := links.Start(hMatched, "cat")
+	pLong, err := links.StartContext(t.Context(), hMatched, "cat")
 	if err != nil {
 		t.Fatalf("Start matched: %v", err)
 	}
 	defer pLong.Close()
 
-	p2, err := links.Start(hAuto, "echo still-shared")
+	p2, err := links.StartContext(t.Context(), hAuto, "echo still-shared")
 	if err != nil {
 		t.Fatalf("Start in-flight auto: %v", err)
 	}
@@ -198,7 +199,7 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 
 	hOther := hAuto
 	hOther.Key = "k-2"
-	p3, err := links.Start(hOther, "echo k2")
+	p3, err := links.StartContext(t.Context(), hOther, "echo k2")
 	if err != nil {
 		t.Fatalf("Start explicit k-2: %v", err)
 	}
@@ -211,7 +212,7 @@ func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
 
 	links.DropKey("k-2")
 	dialedBeforeAuto := server.Dialed()
-	p4, err := links.Start(hAuto, "echo after-drop")
+	p4, err := links.StartContext(t.Context(), hAuto, "echo after-drop")
 	if err != nil {
 		t.Fatalf("Start auto after DropKey: %v", err)
 	}
@@ -238,9 +239,9 @@ func TestCandidatesExceedMaxAuthTries(t *testing.T) {
 
 			links := NewLinks(multiKeyAuth{signers: signers, ids: ids}, time.Minute)
 			target := "zeta@127.0.0.1:" + strconv.Itoa(server.Port)
-			_, matched, res, err := links.ProbeWithKey(target, "", "", "echo batch-ok", 15*time.Second)
+			_, matched, res, err := links.ProbePinnedKey(t.Context(), target, "", EncodeHostKey(server.HostKey.PublicKey()), "echo batch-ok", 15*time.Second)
 			if err != nil || res.Stdout != "batch-ok\n" {
-				t.Fatalf("ProbeWithKey with maxAuthTries=%d failed: err=%v res=%+v", maxTries, err, res)
+				t.Fatalf("ProbePinnedKey with maxAuthTries=%d failed: err=%v res=%+v", maxTries, err, res)
 			}
 			if matched != "k-5" {
 				t.Fatalf("matched = %q, want k-5", matched)

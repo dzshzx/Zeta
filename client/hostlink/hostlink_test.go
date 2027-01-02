@@ -96,7 +96,7 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 		}
 	}
 	other := b.file(t, ".cache/"+testName+"/bin/other-0123456789abcdef", "other program", 0o755)
-	if r, err := program.Ensure(b.shell); err != nil || r.Code != 0 {
+	if r, err := program.EnsureContext(t.Context(), b.shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure: %v %+v", err, r)
 	}
 	if r, err := b.shell.Run(t.Context(), program.Command(testName, "help"), nil, 30*time.Second, true); err != nil || r.Code != 1 ||
@@ -124,7 +124,7 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	if err := os.Chtimes(installed, before, before); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := program.Ensure(b.shell); err != nil || r.Code != 0 {
+	if r, err := program.EnsureContext(t.Context(), b.shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure again: %v %+v", err, r)
 	}
 	if after, _ := os.Stat(installed); !after.ModTime().Equal(before) {
@@ -188,7 +188,7 @@ func TestEnsureDownloadsOnTheHost(t *testing.T) {
 	}
 	var hits *atomic.Int32
 	program.Download, hits = downloads(t, func(arch string) []byte { return bins[arch] })
-	if r, err := program.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := program.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure: %v %+v", err, r)
 	}
 	b.installedOnly(t, program)
@@ -222,7 +222,7 @@ func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
 			link := &counting{Transport: b.shell.Transport}
 			program := NewProgram(installFixture.Name, smallBins)
 			program.Download = download(t)
-			if r, err := program.Ensure(NewShellWithTransport(link, testName)); err != nil || r.Code != 0 {
+			if r, err := program.EnsureContext(t.Context(), NewShellWithTransport(link, testName)); err != nil || r.Code != 0 {
 				t.Fatalf("ensure: %v %+v", err, r)
 			}
 			if r, err := b.shell.Run(t.Context(), program.Command(testName, "check"), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
@@ -255,7 +255,7 @@ func TestConcurrentEnsureInstallsOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
-			if r, err := program.Ensure(shell); err != nil || r.Code != 0 {
+			if r, err := program.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 				t.Errorf("ensure: %v %+v", err, r)
 			}
 		})

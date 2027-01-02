@@ -31,7 +31,7 @@ func device(t *testing.T) (*sshtest.Server, KeyAuth, Host) {
 
 func run(t *testing.T, links *Links, h Host, command string) Result {
 	t.Helper()
-	p, err := links.Start(h, command)
+	p, err := links.StartContext(t.Context(), h, command)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestCommandsShareOneConnection(t *testing.T) {
 	if r := run(t, links, h, "echo $HOME; echo err >&2; exit 3"); r.Code != 3 || r.Stdout != server.Home+"\n" || r.Stderr != "err\n" {
 		t.Errorf("result %+v", r)
 	}
-	p, err := links.Start(h, "cat")
+	p, err := links.StartContext(t.Context(), h, "cat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestBusyConnectionStaysOpen(t *testing.T) {
 	server, auth, h := device(t)
 	links := NewLinks(auth, time.Hour)
 	idle := newManualIdle(links)
-	p, err := links.Start(h, "cat")
+	p, err := links.StartContext(t.Context(), h, "cat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestBusyConnectionStaysOpen(t *testing.T) {
 func TestDroppedConnectionEndsCommandsAndReconnects(t *testing.T) {
 	server, auth, h := device(t)
 	links := NewLinks(auth, time.Minute)
-	p, err := links.Start(h, "cat")
+	p, err := links.StartContext(t.Context(), h, "cat")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,10 +162,10 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 	h.HostKey = EncodeHostKey(other.HostKey.PublicKey())
 	links := NewLinks(auth, time.Minute)
 	var changed *HostKeyChangedError
-	if _, err := links.Start(h, "true"); !errors.As(err, &changed) || len(changed.Seen) == 0 {
+	if _, err := links.StartContext(t.Context(), h, "true"); !errors.As(err, &changed) || len(changed.Seen) == 0 {
 		t.Errorf("start: %v", err)
 	}
-	_, _, _, err := links.ProbeWithKey(h.Target, "", h.HostKey, "true", 10*time.Second)
+	_, _, _, err := links.ProbePinnedKey(t.Context(), h.Target, "", h.HostKey, "true", 10*time.Second)
 	changed = nil
 	if !errors.As(err, &changed) || len(changed.Seen) == 0 {
 		t.Errorf("probe: %v", err)
@@ -193,27 +193,19 @@ func TestChangedHostKeyAlgorithmReportsChangedInsteadOfNoCommonAlgorithm(t *test
 	links := NewLinks(KeyAuth{Signer: clientKey}, time.Minute)
 	wantSeen := EncodeHostKey(p384Host.PublicKey())
 	var changed *HostKeyChangedError
-	if _, err := links.Start(h, "true"); !errors.As(err, &changed) || changed.Seen != wantSeen {
+	if _, err := links.StartContext(t.Context(), h, "true"); !errors.As(err, &changed) || changed.Seen != wantSeen {
 		t.Fatalf("start: err=%v changed=%+v want=%q", err, changed, wantSeen)
 	}
 	changed = nil
-	if _, _, _, err := links.ProbeWithKey(h.Target, "", h.HostKey, "true", 10*time.Second); !errors.As(err, &changed) || changed.Seen != wantSeen {
+	if _, _, _, err := links.ProbePinnedKey(t.Context(), h.Target, "", h.HostKey, "true", 10*time.Second); !errors.As(err, &changed) || changed.Seen != wantSeen {
 		t.Fatalf("probe: err=%v changed=%+v want=%q", err, changed, wantSeen)
-	}
-}
-
-func TestProbeTrustsAnyKeyAndReportsIt(t *testing.T) {
-	server, auth, h := device(t)
-	seen, _, r, err := NewLinks(auth, time.Minute).ProbeWithKey(h.Target, "", "", "echo hi", 10*time.Second)
-	if err != nil || r.Stdout != "hi\n" || seen != EncodeHostKey(server.HostKey.PublicKey()) {
-		t.Errorf("probe %v %+v", err, r)
 	}
 }
 
 func TestProbeTimesOut(t *testing.T) {
 	_, auth, h := device(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	_, _, r, err := NewLinks(auth, time.Minute).ProbeWithKey(h.Target, "", "", "echo $$ > "+Quote(pidFile)+"; exec sleep 30", 200*time.Millisecond)
+	_, _, r, err := NewLinks(auth, time.Minute).ProbePinnedKey(t.Context(), h.Target, "", h.HostKey, "echo $$ > "+Quote(pidFile)+"; exec sleep 30", 200*time.Millisecond)
 	if err != nil || !r.TimedOut {
 		t.Errorf("probe %v %+v", err, r)
 	}
@@ -230,13 +222,13 @@ func TestConnectionProblemsAreDescribed(t *testing.T) {
 	_ = listener.Close()
 	h.Target = "zeta@127.0.0.1:" + strconv.Itoa(port)
 	var sshErr *Error
-	if _, err := NewLinks(auth, time.Minute).Start(h, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeRefused {
+	if _, err := NewLinks(auth, time.Minute).StartContext(t.Context(), h, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeRefused {
 		t.Errorf("refused: %v", err)
 	}
 	stranger := KeyAuth{Signer: sshtest.NewKey(t)}
 	_, _, h2 := device(t)
 	sshErr = nil
-	if _, err := NewLinks(stranger, time.Minute).Start(h2, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeGivenKeyRejected {
+	if _, err := NewLinks(stranger, time.Minute).StartContext(t.Context(), h2, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeGivenKeyRejected {
 		t.Errorf("rejected: %v", err)
 	}
 }

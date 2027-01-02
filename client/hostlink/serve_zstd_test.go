@@ -193,57 +193,6 @@ func TestServeZstdClientHandshakeAndImmediateFlush(t *testing.T) {
 			t.Fatalf("introSawZst=%v introCount=%d (want true, >=2)", introSawZst, introCount)
 		}
 	})
-
-	t.Run("disable_compress_skips_zstd_negotiation", func(t *testing.T) {
-		inR, inW := io.Pipe()
-		outR, outW := io.Pipe()
-		introCh := make(chan map[string]any, 1)
-
-		go func() {
-			defer outW.Close()
-			br := bufio.NewReader(inR)
-			_, _ = fmt.Fprintf(outW, `{"type":"zeta_hello","protocol":%d,"hostname":"plain-box","compress":["zstd"]}`+"\n", Protocol)
-			line, err := br.ReadBytes('\n')
-			if err != nil {
-				return
-			}
-			var intro map[string]any
-			_ = json.Unmarshal(line, &intro)
-			introCh <- intro
-			_, _ = fmt.Fprintf(outW, `{"type":"zeta_reply","id":%v,"ok":true}`+"\n", intro["id"])
-			for {
-				if _, err := br.ReadBytes('\n'); err != nil {
-					return
-				}
-			}
-		}()
-
-		var opened atomic.Bool
-		s := StartServe(ServeOptions{
-			DisableCompress: true,
-			Open: func(context.Context) (*sshlink.Process, error) {
-				if !opened.CompareAndSwap(false, true) {
-					return nil, io.EOF
-				}
-				return sshlink.NewProcess(inW, outR, io.NopCloser(strings.NewReader("")), func() int { return 0 }, func() {
-					_ = inW.Close()
-					_ = outR.Close()
-				}), nil
-			},
-			Message: func(string, []byte) {},
-			Problem: func(string) {},
-		})
-		defer s.Close()
-
-		select {
-		case intro := <-introCh:
-			if _, has := intro["compress"]; has {
-				t.Fatalf("DisableCompress=true must not send compress in core.client: %v", intro)
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("timed out waiting for core.client")
-		}
-	})
 }
 
 type switchWriter struct {

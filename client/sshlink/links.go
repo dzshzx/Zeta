@@ -99,16 +99,8 @@ func systemDial(ctx context.Context, addr string) (net.Conn, error) {
 	return d.DialContext(ctx, "tcp", addr)
 }
 
-// Auth 是决定连到哪、用哪些私钥的那个。
-func (l *Links) Auth() Resolver { return l.auth }
-
-// Start 在设备 h 上开一个通道跑 command（原样交给那边用户的 shell）。连接没有就先连（阻塞到连上或失败）；复用的连接刚好断了时换一条再试一次。
-// 连不上时返回的错误是一句给人看的话（Describe）。
-func (l *Links) Start(h Host, command string) (*Process, error) {
-	return l.StartContext(context.Background(), h, command)
-}
-
-// StartContext 同 Start；ctx 取消时不再连、也不再开通道（还在连的就此放弃，命令不会在那边跑起来），返回 ctx 的错误。
+// StartContext 在设备 h 上开一个通道跑 command（原样交给那边用户的 shell）。连接没有就先连（阻塞到连上或失败）；复用的连接刚好断了时换一条再试一次。
+// ctx 取消时不再连、也不再开通道（还在连的就此放弃，命令不会在那边跑起来），返回 ctx 的错误；连不上时返回的错误是一句给人看的话（Describe）。
 func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Process, error) {
 	key := ParseHostKey(h.HostKey)
 	if key == nil {
@@ -220,25 +212,11 @@ func (l *Links) ProbePinnedKey(ctx context.Context, target, key, expected, comma
 	if strings.TrimSpace(expected) == "" {
 		return "", "", Result{}, &Error{Code: CodeMissingHostKey, Arg: DisplayTarget(target)}
 	}
-	return l.probeWithKey(ctx, target, key, expected, command, timeout)
-}
-
-// ProbeWithKey 连一次 target 跑 command（加设备、检查连接时用），连接用完就断，不进连接池：只认主机公钥 expected（base64，空时谁都认），
-// 返回对方的主机公钥（base64）、实际通过认证的私钥标识和命令的结果。指纹不对时是 *HostKeyChangedError，别的连不上是 Problem。阻塞。
-func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time.Duration) (seen, matchedKey string, r Result, err error) {
-	return l.probeWithKey(context.Background(), target, key, expected, command, timeout)
-}
-
-func (l *Links) probeWithKey(ctx context.Context, target, key, expected, command string, timeout time.Duration) (seen, matchedKey string, r Result, err error) {
-	var want []byte
-	if expected != "" {
-		k := ParseHostKey(expected)
-		if k == nil {
-			return "", "", Result{}, &Error{Code: CodeCorruptHostKey}
-		}
-		want = k.Marshal()
+	k := ParseHostKey(expected)
+	if k == nil {
+		return "", "", Result{}, &Error{Code: CodeCorruptHostKey}
 	}
-	client, blob, matched, err := dial(ctx, l.auth, l.dial, target, key, want)
+	client, blob, matched, err := dial(ctx, l.auth, l.dial, target, key, k.Marshal())
 	if blob != nil {
 		seen = base64.StdEncoding.EncodeToString(blob)
 	}
@@ -750,9 +728,12 @@ func (lk *link) close() {
 	}
 }
 
-// dial 连上地址 target：实际连到哪、用哪些私钥问 auth，TCP 经 tcp 连。认 expected 这一个主机公钥（nil 时谁都认），seen 是对方的主机公钥
-// （握手到那一步才有），matched 是认证通过的那把私钥在 Route.SignerIDs 里的标识。ctx 取消时放弃，返回 ctx 的错误。
+// dial 连上地址 target：实际连到哪、用哪些私钥问 auth，TCP 经 tcp 连。严格核对非空主机公钥 expected，
+// seen 是对方的主机公钥（握手到那一步才有），matched 是认证通过的那把私钥在 Route.SignerIDs 里的标识。ctx 取消时放弃，返回 ctx 的错误。
 func dial(ctx context.Context, auth Resolver, tcp DialFunc, target, key string, expected []byte) (c *ssh.Client, seen []byte, matched string, err error) {
+	if len(expected) == 0 {
+		return nil, nil, "", &Error{Code: CodeMissingHostKey, Arg: DisplayTarget(target)}
+	}
 	route, err := auth.Resolve(target, key)
 	if err != nil {
 		return nil, nil, "", err
@@ -766,7 +747,7 @@ func dial(ctx context.Context, auth Resolver, tcp DialFunc, target, key string, 
 		algos:   hostKeyAlgorithms(expected),
 		hostKey: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			seen = key.Marshal()
-			if expected != nil && !bytes.Equal(seen, expected) {
+			if !bytes.Equal(seen, expected) {
 				return &HostKeyChangedError{Seen: base64.StdEncoding.EncodeToString(seen)}
 			}
 			return nil
@@ -907,9 +888,6 @@ func isAuthCutShort(err error, sawHostKey bool) bool {
 // hostKeyAlgorithms：先谈记下的那种主机公钥，对方有好几种时，不会因为换了一种而当成指纹变了；
 // 后接其余受支持算法兜底，避免服务端停用旧算法切换主机密钥时握手报 no common algorithm 而弹不出 HostKeyChangedError。
 func hostKeyAlgorithms(expected []byte) []string {
-	if expected == nil {
-		return nil
-	}
 	key, err := ssh.ParsePublicKey(expected)
 	if err != nil {
 		return nil

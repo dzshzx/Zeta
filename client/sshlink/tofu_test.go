@@ -216,7 +216,7 @@ func TestOpenSSHResolveTargetWithoutKeys(t *testing.T) {
 	env := stubOpenSSHEnv{
 		stdout: "hostname 10.0.0.8\nuser alice\nport 2200\n",
 	}
-	o := &OpenSSH{Home: "/home/alice", LocalUser: "alice", SSH: "ssh", Env: env}
+	o := &OpenSSH{Home: "/home/alice", SSH: "ssh", Env: env}
 	target, err := o.ResolveTarget("devbox")
 	if err != nil {
 		t.Fatalf("ResolveTarget: %v", err)

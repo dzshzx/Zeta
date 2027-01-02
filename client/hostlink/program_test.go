@@ -302,7 +302,7 @@ func TestUploadLimitFollowsSize(t *testing.T) {
 		}
 		return missingAMD64
 	}}
-	r, err := p.Ensure(NewShellWithTransport(host, testName))
+	r, err := p.EnsureContext(t.Context(), NewShellWithTransport(host, testName))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +340,7 @@ func TestDownloadComesFirstBeforeUpload(t *testing.T) {
 		return missingAMD64
 	}}
 	shell := NewShellWithTransport(host, testName)
-	if r, err := p.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := p.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("%v %+v", err, r)
 	}
 	var downloads []scriptedRun
@@ -374,7 +374,7 @@ func TestDownloadLimitFollowsSize(t *testing.T) {
 		}
 		return missingAMD64
 	}}
-	if _, err := p.Ensure(NewShellWithTransport(host, testName)); err != nil {
+	if _, err := p.EnsureContext(t.Context(), NewShellWithTransport(host, testName)); err != nil {
 		t.Fatal(err)
 	}
 	if len(downloads) != 1 {
@@ -406,7 +406,7 @@ func TestUploadLinkDropIsALinkProblem(t *testing.T) {
 		return missingAMD64
 	}}
 	shell := NewShellWithTransport(host, testName)
-	r, err := p.Ensure(shell)
+	r, err := p.EnsureContext(t.Context(), shell)
 	if err != nil || shell.LinkProblem(r) != "连不上 脚本主机：连接断了" {
 		t.Errorf("%v %+v → %q", err, r, shell.LinkProblem(r))
 	}
@@ -780,13 +780,13 @@ func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
 	vOld := newVer("v5-legacy", 0)
 
 	// 1. 先安装 v10（build=10）与 v9（build=9），最终软链指向 v10，build=10。
-	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := v10.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure v10: %v %+v", err, r)
 	}
-	if r, err := v9.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := v9.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure v9: %v %+v", err, r)
 	}
-	if r, err := vDev0.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := vDev0.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure vDev0: %v %+v", err, r)
 	}
 	assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v10.Version)
@@ -805,7 +805,7 @@ func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
 
 	// 2. 新版 v10 重连调用 Ensure：无需重传二进制，直接原子自愈全部软链回 v10。
 	sentBefore := link.sent.Load()
-	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := v10.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("self-heal v10: %v %+v", err, r)
 	}
 	if link.sent.Load() != sentBefore {
@@ -827,7 +827,7 @@ func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
 	if err := os.Symlink(ZetaHelper+"-"+vOld.Version, phoneLink); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := v10.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("self-heal single link: %v %+v", err, r)
 	}
 	if link.sent.Load() != sentBefore {
@@ -840,7 +840,7 @@ func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
 	if err := os.Remove(buildFile); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := v10.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := v10.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("restore build file: %v %+v", err, r)
 	}
 	if got := readBuildFile(t, b.server.Home); got != "10" {
@@ -849,7 +849,7 @@ func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
 
 	// 5. 旧构建号 v9 与未声明构建号 vDev0 调用 Ensure 时绝不降级软链或 build。
 	for _, older := range []*Program{v9, vDev0} {
-		if r, err := older.Ensure(shell); err != nil || r.Code != 0 {
+		if r, err := older.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 			t.Fatalf("older ensure (%d): %v %+v", older.Build, err, r)
 		}
 		assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v10.Version)
@@ -862,7 +862,7 @@ func TestEnsureSelfHealsDowngradedAndBrokenSymlinks(t *testing.T) {
 	if err := os.Remove(v10Path); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := v9.Ensure(shell); err != nil || r.Code != 0 {
+	if r, err := v9.EnsureContext(t.Context(), shell); err != nil || r.Code != 0 {
 		t.Fatalf("dangling heal v9: %v %+v", err, r)
 	}
 	assertHelperLinksTarget(t, b.server.Home, ZetaHelper+"-"+v9.Version)

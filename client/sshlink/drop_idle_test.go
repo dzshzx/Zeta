@@ -16,13 +16,13 @@ func TestDropIdleDropsOnlyInactiveLinks(t *testing.T) {
 	hBusy.ID = "h-busy"
 	links := NewLinks(auth, time.Hour)
 
-	pIdle, err := links.Start(hIdle, "echo ok")
+	pIdle, err := links.StartContext(t.Context(), hIdle, "echo ok")
 	if err != nil {
 		t.Fatalf("start idle: %v", err)
 	}
 	_ = pIdle.Capture(nil, 5*time.Second)
 
-	pBusy, err := links.Start(hBusy, "cat")
+	pBusy, err := links.StartContext(t.Context(), hBusy, "cat")
 	if err != nil {
 		t.Fatalf("start busy: %v", err)
 	}

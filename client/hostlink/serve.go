@@ -57,8 +57,6 @@ type ServeOptions struct {
 	Name string
 	// RetryInitial 为真时，首次拨号失败也按退避继续重连，不因一次瞬时网络未就绪而永久退出。
 	RetryInitial bool
-	// DisableCompress 为真时在握手阶段不请求 zstd 流式压缩（默认在服务端支持时自动启用）。
-	DisableCompress bool
 }
 
 // Hello 是 serve 连上时先发来的招呼（zeta_hello）里客户端要用的。
@@ -607,7 +605,7 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 		case head.Type == "zeta_hello" && head.Protocol == Protocol:
 			var methods []string
 			_ = json.Unmarshal(head.Compress, &methods)
-			wantZstd := !s.opts.DisableCompress && slices.Contains(methods, "zstd")
+			wantZstd := slices.Contains(methods, "zstd")
 			*connected = true
 			s.drainKick()
 			log.Printf("host info: serve[%s] connected hostname=%q zstd=%v", s.tag(), head.Hostname, wantZstd)
@@ -716,7 +714,7 @@ func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 	}
 }
 
-// ensureProgram 确认 shell 那台上装好了 program（没装就装上，见 Program.Ensure），ctx 取消时中止。装不上时的错误是给人看的原因。
+// ensureProgram 确认 shell 那台上装好了 program（没装就装上，见 Program.EnsureContext），ctx 取消时中止。装不上时的错误是给人看的原因。
 func ensureProgram(ctx context.Context, shell Shell, program *Program) error {
 	r, err := program.EnsureContext(ctx, shell)
 	if err != nil {

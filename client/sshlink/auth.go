@@ -44,11 +44,10 @@ func (p Problem) Error() string { return string(p) }
 // 这时只用那一把。不问口令，所以设了口令的私钥不支持；ProxyJump、ProxyCommand 也不支持，配了就明说。不读 known_hosts：
 // 主机指纹由 Links 照设备记下的核对。
 type OpenSSH struct {
-	Home      string     // ~ 所在（Windows 上是 %USERPROFILE%）
-	LocalUser string     // 可选：用于展开 %u 的本地用户名；为空时取当前系统用户
-	SSH       string     // OpenSSH 客户端的命令
-	Config    string     // 不是空时用 -F 换掉 ~/.ssh/config（测试用）
-	Env       OpenSSHEnv // 执行 ssh、判断文件存在、读文件的可替换接口（nil 时走本机 OS）
+	Home   string     // ~ 所在（Windows 上是 %USERPROFILE%）
+	SSH    string     // OpenSSH 客户端的命令
+	Config string     // 不是空时用 -F 换掉 ~/.ssh/config（测试用）
+	Env    OpenSSHEnv // 执行 ssh、判断文件存在、读文件的可替换接口（nil 时走本机 OS）
 }
 
 func (a *OpenSSH) env() OpenSSHEnv {
@@ -56,13 +55,6 @@ func (a *OpenSSH) env() OpenSSHEnv {
 		return a.Env
 	}
 	return osOpenSSHEnv{}
-}
-
-func (a *OpenSSH) userName() string {
-	if a.LocalUser != "" {
-		return a.LocalUser
-	}
-	return localUser()
 }
 
 // NewOpenSSH 照这个用户的家目录和系统带的 ssh。
@@ -92,7 +84,7 @@ func (a *OpenSSH) resolveConfig(target string) (ResolvedConfig, error) {
 	if err != nil {
 		return ResolvedConfig{}, err
 	}
-	cfg, err := ParseResolvedConfig(target, output, a.Home, a.userName())
+	cfg, err := ParseResolvedConfig(target, output, a.Home, localUser())
 	if err != nil {
 		return ResolvedConfig{}, err
 	}
@@ -132,7 +124,7 @@ func (a *OpenSSH) Resolve(target, key string) (Route, error) {
 func (a *OpenSSH) keyFiles(target, key string, cfg ResolvedConfig) ([]string, error) {
 	env := a.env()
 	if key != "" {
-		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, a.userName(), cfg.OriginalHost, cfg.Target.Port)
+		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, localUser(), cfg.OriginalHost, cfg.Target.Port)
 		if !env.IsFile(path) {
 			return nil, &Error{Code: CodeKeyNotFound, Arg: KeyName(key)}
 		}

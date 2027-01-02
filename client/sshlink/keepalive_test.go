@@ -289,7 +289,7 @@ func TestKeepaliveIdleSuspendAndReuse(t *testing.T) {
 			t.Fatalf("dialCount = %d, want 1", stub.dialCount.Load())
 		}
 
-		p, err := links.Start(h, "hold")
+		p, err := links.StartContext(t.Context(), h, "hold")
 		if err != nil {
 			t.Fatal(err)
 		}

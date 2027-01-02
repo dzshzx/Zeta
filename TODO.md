@@ -29,7 +29,6 @@
 ### 会话、桥接与工具链
 
 - [ ] **补齐 Antigravity 对话进行中实时显示 SessionStart hook 注入内容，并与重开历史一致去重。**（起点 `helper/conv/hookcontext.go`）
-- [ ] **将 `client/sshlink` 旧测试中剩余的无钉扎 `Links.ProbeWithKey` 调用迁移至 `ProbePinnedKey`，并下线 `ProbeWithKey` 及空主机公钥放行分支。**（起点 `client/sshlink/links.go` 的 `ProbeWithKey`）
 - [ ] **在 `helper/bridgeproto` 收口双桥权限响应裁决与无歧义 fail-closed 答案匹配，消除 `agybridge` 同名冲突盲选与 `allow` 命中拒绝项误触发 `SetMode`。**（起点 `helper/bridgeproto/frames.go` 的 `PermissionResponseBody`）
 - [ ] **将 `helper/conv` 打开会话时的引擎解析与配置读取移出全局互斥锁临界区。**（起点 `helper/conv/manager.go` 的 `open`）
 

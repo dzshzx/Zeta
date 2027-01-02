@@ -94,11 +94,12 @@ func TestAliasAndAddressLogInWithTheConfiguredKey(t *testing.T) {
 		t.Errorf("route %s, keys %q", got, route.Keys)
 	}
 	links := NewLinks(f.auth, time.Minute)
-	seen, _, r, err := links.ProbeWithKey("box", "", "", "echo ok", 10*time.Second)
+	hostKey := EncodeHostKey(f.server.HostKey.PublicKey())
+	seen, _, r, err := links.ProbePinnedKey(t.Context(), "box", "", hostKey, "echo ok", 10*time.Second)
 	if err != nil || r.Stdout != "ok\n" || seen == "" {
 		t.Fatalf("alias: %v %+v", err, r)
 	}
-	_, _, r, err = links.ProbeWithKey("zeta@127.0.0.1:"+strconv.Itoa(f.server.Port), "", seen, "echo ok", 10*time.Second)
+	_, _, r, err = links.ProbePinnedKey(t.Context(), "zeta@127.0.0.1:"+strconv.Itoa(f.server.Port), "", seen, "echo ok", 10*time.Second)
 	if err != nil || r.Stdout != "ok\n" {
 		t.Fatalf("address: %v %+v", err, r)
 	}
@@ -106,7 +107,7 @@ func TestAliasAndAddressLogInWithTheConfiguredKey(t *testing.T) {
 
 func TestKeyTheHostDoesNotTrustIsExplained(t *testing.T) {
 	f := newSSHConfigFixture(t)
-	_, _, _, err := NewLinks(f.auth, time.Minute).ProbeWithKey("other", "", "", "echo ok", 10*time.Second)
+	_, _, _, err := NewLinks(f.auth, time.Minute).ProbePinnedKey(t.Context(), "other", "", EncodeHostKey(f.server.HostKey.PublicKey()), "echo ok", 10*time.Second)
 	var sshErr *Error
 	if !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
 		t.Errorf("err %v", err)
@@ -122,11 +123,12 @@ func TestChosenKeyReplacesTheConfiguredOne(t *testing.T) {
 		t.Error("key names")
 	}
 	links := NewLinks(f.auth, time.Minute)
-	if _, _, r, err := links.ProbeWithKey("other", "~/.ssh/k", "", "echo ok", 10*time.Second); err != nil || r.Stdout != "ok\n" {
+	hostKey := EncodeHostKey(f.server.HostKey.PublicKey())
+	if _, _, r, err := links.ProbePinnedKey(t.Context(), "other", "~/.ssh/k", hostKey, "echo ok", 10*time.Second); err != nil || r.Stdout != "ok\n" {
 		t.Errorf("chosen k: %v %+v", err, r)
 	}
 	var sshErr *Error
-	if _, _, _, err := links.ProbeWithKey("box", "~/.ssh/stranger", "", "echo ok", 10*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
+	if _, _, _, err := links.ProbePinnedKey(t.Context(), "box", "~/.ssh/stranger", hostKey, "echo ok", 10*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
 		t.Errorf("chosen stranger: %v", err)
 	}
 	sshErr = nil
