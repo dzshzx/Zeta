@@ -178,7 +178,7 @@ func groupRows(groups map[string]*groupAcc, missing *groupAcc, total float64) []
 
 // segmentReport 汇总来源在 [start, end) 内的请求。总金额取入库时算好的 cost，与其余报告一致；
 // cost_parts 按同一价格版本重新拆分，未定价的请求不进拆分。
-func segmentReport(db *DB, book *PriceBook, src Source, start, end float64) (*SegmentReport, error) {
+func segmentReport(db *DB, book *PriceBook, src *builtInToolSource, start, end float64) (*SegmentReport, error) {
 	rows, err := db.Query(
 		"SELECT account_id, ts, file, model, tier, fresh_input_tokens, cached_input_tokens, cache_write_5m_tokens, "+
 			"cache_write_1h_tokens, output_tokens, auto_approved, cost, agent, effort FROM events WHERE source=? AND ts>=? AND ts<?",
@@ -304,7 +304,7 @@ func fillActiveHours(rep *SegmentReport, rows []Row, hours map[int64]int64) {
 	}
 }
 
-func segmentsReport(db *DB, book *PriceBook, src Source, bounds []float64) ([]*SegmentReport, error) {
+func segmentsReport(db *DB, book *PriceBook, src *builtInToolSource, bounds []float64) ([]*SegmentReport, error) {
 	out := make([]*SegmentReport, 0, len(bounds)-1)
 	for i := 0; i+1 < len(bounds); i++ {
 		rep, err := segmentReport(db, book, src, bounds[i], bounds[i+1])

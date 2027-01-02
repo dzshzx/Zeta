@@ -270,9 +270,17 @@ func TestMCPServerNamesJSONCAndDisabledForReview(t *testing.T) {
 	if !disabled["user_off"] || !disabled["review_only"] || !disabled["review_and_off"] || disabled["active_plug"] {
 		t.Fatalf("DisabledPlugins = %+v", disabled)
 	}
-	explicit := ExplicitlyDisabledPlugins(home)
-	if !explicit["user_off"] || explicit["review_only"] || explicit["review_and_off"] || explicit["active_plug"] {
-		t.Fatalf("ExplicitlyDisabledPlugins = %+v", explicit)
+	if exp, pend := PluginDisabledState(home, "user_off"); !exp || pend {
+		t.Fatalf("PluginDisabledState(user_off) = (%v, %v)", exp, pend)
+	}
+	if exp, pend := PluginDisabledState(home, "review_only"); exp || !pend {
+		t.Fatalf("PluginDisabledState(review_only) = (%v, %v)", exp, pend)
+	}
+	if exp, pend := PluginDisabledState(home, "review_and_off"); exp || !pend {
+		t.Fatalf("PluginDisabledState(review_and_off) = (%v, %v)", exp, pend)
+	}
+	if exp, pend := PluginDisabledState(home, "active_plug"); exp || pend {
+		t.Fatalf("PluginDisabledState(active_plug) = (%v, %v)", exp, pend)
 	}
 	got := MCPServerNames(home, ws)
 	want := []string{"demo", "local", "plug_jsonc"}

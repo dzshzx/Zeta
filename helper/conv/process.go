@@ -134,7 +134,7 @@ func (c *Conversation) launchOptions() Options {
 }
 
 func (c *Conversation) launchArgs(mode string, o Options) []string {
-	model := c.switchedInTerminal
+	model := ""
 	if c.model != nil {
 		model = *c.model
 	}

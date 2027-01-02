@@ -52,12 +52,6 @@ var serverStatusCache struct {
 	entries map[serverStatusCacheKey]serverStatusCacheEntry
 }
 
-func resetSharedServerStatusCache() {
-	serverStatusCache.mu.Lock()
-	clear(serverStatusCache.entries)
-	serverStatusCache.mu.Unlock()
-}
-
 // sharedServerStatusProbe 在本地 SQLite 摘要未发现忙会话时，向共享 server 探测是否存在内存态活跃任务/子代理；
 // 单测可替换以避免依赖外部进程。
 var sharedServerStatusProbe = defaultSharedServerStatusProbe

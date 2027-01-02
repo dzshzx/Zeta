@@ -14,7 +14,7 @@ import (
 // ExportSession 导出会话记录 path：标题和 Markdown。
 func ExportSession(path, lang string) (markdown, title string, err error) {
 	rec := harness.OpenRecord(path)
-	s, _, err := rec.Summarize(nil)
+	s, _, err := rec.Summarize()
 	if err != nil {
 		return "", "", err
 	}

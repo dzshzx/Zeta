@@ -204,7 +204,7 @@ func TestSessionLedgerFullConversationExceedingPageLimit(t *testing.T) {
 	writeTestFile(t, filepath.Join(subagentsDirPath(agyDir, rootID), regSubID+".json"),
 		fmt.Sprintf(`{"conversationId":%q,"subagentDescriptor":{"typeName":"explore","role":"Audit"},"state":"SUBAGENT_STATE_ALIVE","spawnStepIndex":%d}`, regSubID, regSpawnStep))
 
-	reader := NewSessionLedgerReader()
+	reader := NewSessionLedgerReaderWithTree(nil)
 	snap := reader.ReadSession(agyDir, rootID)
 	if snap == nil {
 		t.Fatal("ReadSession 返回 nil")
@@ -316,25 +316,20 @@ func TestSessionLedgerFullConversationExceedingPageLimit(t *testing.T) {
 	}
 	assertLedgerCostNear(t, "SessionLedger 与 ScanTranscriptUsage 全树总费用必须一分不差", *u.TotalCost, scanCost)
 
-	// 6. 与 ReadTimeline().SessionLedger / ConversationUsage 结果完全一致
+	// 6. 与 ReadTimeline().ConversationUsage 结果完全一致
 	tl, err := ReadTimeline(rootPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapFromTL := tl.SessionLedger(agyDir, rootPath)
+	snapFromTL, histConv := tl.ConversationUsage(agyDir, rootPath)
 	if snapFromTL == nil || len(snapFromTL.Turns) != len(snap.Turns) {
-		t.Fatalf("Timeline.SessionLedger 轮数不一致：%+v", snapFromTL)
+		t.Fatalf("Timeline.ConversationUsage 轮数不一致：%+v", snapFromTL)
 	}
 	uTL := assertSnapshotTotalInvariant(t, snapFromTL)
 	if uTL.Total != u.Total || uTL.TotalThoughtTokens != u.TotalThoughtTokens {
-		t.Fatalf("Timeline.SessionLedger 与 ReadSession 不一致：tl=%+v live=%+v", uTL.Total, u.Total)
+		t.Fatalf("Timeline.ConversationUsage 与 ReadSession 不一致：tl=%+v live=%+v", uTL.Total, u.Total)
 	}
-
-	snapConv, histConv := tl.ConversationUsage(agyDir, rootPath)
-	histRef := tl.HistoryUsage(agyDir, rootPath)
-	if snapConv == nil || len(snapConv.Turns) != len(snap.Turns) {
-		t.Fatalf("Timeline.ConversationUsage 轮数不一致：%+v", snapConv)
-	}
+	histRef := HistoryUsage(agyDir, rootPath)
 	if histConv.MainTotal != histRef.MainTotal || histConv.MainCacheWrite != histRef.MainCacheWrite || histConv.MainThought != histRef.MainThought || histConv.ChildThought != histRef.ChildThought {
 		t.Fatalf("ConversationUsage 与 HistoryUsage 主/子汇总不一致：got=%+v want=%+v", histConv, histRef)
 	}
@@ -358,7 +353,7 @@ func TestSessionLedgerIncrementalScanAndSteerSplit(t *testing.T) {
 		1: {stepType: 15, meta: protoStepMeta(t0.Add(5*time.Second).UnixMilli(), t0.Add(7*time.Second).UnixMilli(), t0.Add(15*time.Second).UnixMilli(), protoUsage(15000, 7000, 470000, 3000, 4000), 0, sid)},
 	})
 
-	reader := NewSessionLedgerReader()
+	reader := NewSessionLedgerReaderWithTree(nil)
 	s1 := reader.ReadSession(agyDir, sid)
 	if s1 == nil || len(s1.Turns) != 1 || s1.Turns[0].Tokens.Input != 15000 || s1.Turns[0].ThoughtTokens != 3000 {
 		t.Fatalf("首读账本异常：%+v", s1)
@@ -424,7 +419,7 @@ func TestSessionLedgerForkClonedStepsDeduped(t *testing.T) {
 		`{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-23T10:00:10Z","model":"gemini-4-neon","input_tokens":4000,"cache_read_tokens":60000,"output_tokens":1000}`,
 	)
 
-	snap := NewSessionLedgerReader().ReadSession(agyDir, childID)
+	snap := NewSessionLedgerReaderWithTree(nil).ReadSession(agyDir, childID)
 	if snap == nil || len(snap.Turns) != 1 || snap.Turns[0].TurnID != "step-3" {
 		t.Fatalf("分支账本应跳过克隆自父会话的步骤和 CHECKPOINT，实际 %+v", snap)
 	}
@@ -466,7 +461,7 @@ func TestSessionLedgerTransientConvDBLockReturnsNil(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reader := NewSessionLedgerReader()
+	reader := NewSessionLedgerReaderWithTree(nil)
 	if got := reader.ReadSession(agyDir, sid); got != nil {
 		t.Fatalf("conv.db 持排他锁时 ReadSession 应返回 nil 避免降级快照覆盖账本，实际 %+v", got)
 	}
@@ -508,7 +503,7 @@ func TestSessionLedgerMissingSpawnStepIndexGoesToBackground(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap := NewSessionLedgerReader().ReadSession(agyDir, rootID)
+	snap := NewSessionLedgerReaderWithTree(nil).ReadSession(agyDir, rootID)
 	if snap == nil || len(snap.Turns) != 1 {
 		t.Fatalf("账本轮数不对：%+v", snap)
 	}
@@ -558,7 +553,7 @@ func TestSessionLedgerForkSkipsClonedParentSubagents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap := NewSessionLedgerReader().ReadSession(agyDir, childID)
+	snap := NewSessionLedgerReaderWithTree(nil).ReadSession(agyDir, childID)
 	if snap == nil || len(snap.Turns) != 1 || snap.Turns[0].TurnID != "step-3" {
 		t.Fatalf("分支不应因父克隆子代理复活父轮：%+v", snap)
 	}

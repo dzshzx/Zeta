@@ -41,29 +41,3 @@ func Find(f io.ReaderAt, lo, hi int64, match func(line []byte) bool) (found bool
 	}
 	return false, nil
 }
-
-// LineStart 是 r 里第 n 行（从 1 起）开头的字节位置；不到 n 行时是 r 的长度。
-func LineStart(r io.Reader, n int) (int64, error) {
-	var pos int64
-	buf := make([]byte, 64<<10)
-	for left := n - 1; left > 0; {
-		k, err := r.Read(buf)
-		for i := 0; i < k && left > 0; {
-			j := bytes.IndexByte(buf[i:k], '\n')
-			if j < 0 {
-				pos += int64(k - i)
-				break
-			}
-			pos += int64(j + 1)
-			i += j + 1
-			left--
-		}
-		if err == io.EOF {
-			return pos, nil
-		}
-		if err != nil {
-			return 0, err
-		}
-	}
-	return pos, nil
-}

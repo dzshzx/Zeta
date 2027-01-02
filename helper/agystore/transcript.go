@@ -33,16 +33,6 @@ func Dir(home string) string {
 	return agyparse.Dir(home)
 }
 
-// ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config（规则、技能、MCP 配置等）。
-func ConfigDir(home string) string {
-	return agyparse.ConfigDir(home)
-}
-
-// MCPConfigPath 是 agy 用户级 MCP 配置 mcp_config.json 的路径。
-func MCPConfigPath(home string) string {
-	return agyparse.MCPConfigPath(home)
-}
-
 // SettingsPath 是 agy 用户设置文件 settings.json 的路径。
 func SettingsPath(agyDir string) string {
 	return filepath.Join(agyDir, "settings.json")
@@ -671,13 +661,6 @@ func resolveSessionContext(agyDir, sessionID string, steps []rawStep) (home, cwd
 	return home, cmp.Or(metaCwd, dbCwd, stepCwd)
 }
 
-// NormalizeMCPToolNameFor 在家目录 home 和工作区 cwd 的有效 MCP 配置范围（用户级、启用插件、工作区插件）内，
-// 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按配置的服务器名切（mcpnames.go）；
-// 对不上已知服务器名的，恰好分得出两段才切，否则原样留着。
-func NormalizeMCPToolNameFor(name, home, cwd string) string {
-	return (&mcpNameResolver{home: home, cwd: cwd}).normalizeMCP(name)
-}
-
 // NormalizeToolNameFor 结合工具参数（如 call_mcp_tool 的 ServerName/ToolName），按家目录 home 与工作区 cwd 解析生效的插件和工作区 MCP 服务器名并规范化工具名。
 func NormalizeToolNameFor(name string, args map[string]any, home, cwd string) string {
 	return (&mcpNameResolver{home: home, cwd: cwd}).normalize(name, args)
@@ -831,21 +814,6 @@ func mergeFullStep(st, full rawStep) rawStep {
 	}
 	st.TruncatedFields = nil
 	return st
-}
-
-// CountUserInputs 返回 transcript.jsonl 中的 USER_INPUT 步骤数，与 applyUserInput 的 userTurn 计数一致。
-func CountUserInputs(path string) int {
-	steps, err := readSteps(path)
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, st := range steps {
-		if st.Type == "USER_INPUT" {
-			n++
-		}
-	}
-	return n
 }
 
 func readSteps(path string) ([]rawStep, error) {

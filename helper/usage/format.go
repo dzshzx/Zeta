@@ -41,13 +41,6 @@ func CompactNoticeAndMeta(line []byte) (locales.Msg, CompactMetadata) {
 	return CompactNoticeMeta(meta.Trigger, meta.PreTokens), meta
 }
 
-// CompactNotice 是 compact_boundary 事件（一整行）在聊天里显示的提示。只写压缩前的大小：它是实测数；
-// post_tokens 不含系统提示和工具，写成「→ 7.6K」会让人以为上下文只剩这么多。压缩后的占用看用量弹窗。
-func CompactNotice(line []byte) locales.Msg {
-	msg, _ := CompactNoticeAndMeta(line)
-	return msg
-}
-
 // FormatTokens：1234 → 1.2K，26618 → 26.6K，123456 → 123K，1234567 → 1.23M。十万以内留一位小数，压缩前后差几百也看得出来。
 func FormatTokens(value int64) string {
 	v := max(value, 0)

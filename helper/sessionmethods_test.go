@@ -274,7 +274,7 @@ func TestSessionsSearchCancels(t *testing.T) {
 	const line = `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"这是一段不包含目标关键词的填充文本"}` + "\n"
 	writeFile(t, slowPath, strings.Repeat(line, 40000))
 	// 先把位置文件初始化，避免首次 workingSet 读取 slowPath 触发 IN_OPEN。
-	_ = sessions.Snapshot(e)
+	_ = snapshotSessions(t, e)
 	c := startSessions(t, e)
 	expect := watchFile(t, slowPath)
 

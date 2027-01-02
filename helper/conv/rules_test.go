@@ -94,10 +94,23 @@ func TestTodosFollowStepTools(t *testing.T) {
 
 func TestTodosFromSeedAndUpdateSteps(t *testing.T) {
 	h := newHarness(t)
-	seed := ReduceTodoSeed([]HistoryEvent{
+	var reducer TodoSeedReducer
+	for _, ev := range []HistoryEvent{
 		histToolUse("m0", "w0", "update_steps", `{"steps":[{"title":"读需求","status":"done"},{"title":"动手","status":"in_progress"},{"title":" ","status":"pending"}]}`),
 		histToolResult("w0", "ok", false, ""),
-	})
+	} {
+		for _, blk := range ev.Message.Content.Blocks {
+			switch {
+			case ev.Type == "assistant" && blk.Type == "tool_use":
+				in := blk.Input
+				reducer.AddToolUse(ev.Message.ID, blk.ID, blk.Name, func() json.RawMessage { return in })
+			case ev.Type == "user" && blk.Type == "tool_result":
+				ct := blk.Content
+				reducer.AddToolResult(blk.ToolUseID, blk.IsError, func() transcript.Content { return ct })
+			}
+		}
+	}
+	seed := reducer.Steps()
 	h.history = HistoryResult{
 		Skipped:  40,
 		Anchor:   "u1",
@@ -324,16 +337,17 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 	}
 	store := NewCommandStore(path)
 	store.RememberFor(sessionproto.HarnessAgy, "/other", json.RawMessage(`[{"name":"other"}]`))
-	if got := string(store.recallFor(sessionproto.HarnessAgy, "/w")); !strings.Contains(got, "review") {
+	if got := string(store.rankFor(sessionproto.HarnessAgy, store.recallRawFor(sessionproto.HarnessAgy, "/w"))); !strings.Contains(got, "review") {
 		t.Fatalf("/w 的命令：%s", got)
 	}
-	if got := string(store.recallFor(sessionproto.HarnessAgy, "/new")); !strings.Contains(got, "other") {
+	if got := string(store.rankFor(sessionproto.HarnessAgy, store.recallRawFor(sessionproto.HarnessAgy, "/new"))); !strings.Contains(got, "other") {
 		t.Fatalf("没记过的目录用最近的：%s", got)
 	}
 	if err := os.WriteFile(path, []byte("{坏"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewCommandStore(path).recallFor(sessionproto.HarnessAgy, "/w"); got != nil {
+	bad := NewCommandStore(path)
+	if got := bad.rankFor(sessionproto.HarnessAgy, bad.recallRawFor(sessionproto.HarnessAgy, "/w")); got != nil {
 		t.Fatalf("坏文件读出了：%s", got)
 	}
 }

@@ -6,11 +6,8 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"sync"
 	"syscall"
-
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // BridgeFunc 是进程内桥接（如 agy / codex）的运行入口。
@@ -24,53 +21,6 @@ type childProc interface {
 	Wait() int
 	Terminate()
 	Kill()
-}
-
-type execChild struct {
-	cmd    *exec.Cmd
-	stdin  io.WriteCloser
-	stdout io.ReadCloser
-	mark   string
-	root   hostRoot
-}
-
-func startExecChild(bin string, args []string, cwd string, env []string, errLog io.Writer, mark string) (*execChild, error) {
-	cmd := exec.Command(bin, args...)
-	cmd.Dir = cwd
-	cmd.Env = env
-	cmd.Stderr = errLog
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		_ = stdin.Close()
-		_ = stdout.Close()
-		return nil, err
-	}
-	start, _ := fsutil.ProcStart(cmd.Process.Pid)
-	return &execChild{cmd: cmd, stdin: stdin, stdout: stdout, mark: mark, root: hostRoot{proc: cmd.Process, start: start}}, nil
-}
-
-func (c *execChild) PID() int              { return c.cmd.Process.Pid }
-func (c *execChild) Stdin() io.WriteCloser { return c.stdin }
-func (c *execChild) Stdout() io.ReadCloser { return c.stdout }
-
-func (c *execChild) Wait() int {
-	return exitCode(c.cmd.Wait())
-}
-
-func (c *execChild) Terminate() {
-	signalHosted(c.mark, &c.root, syscall.SIGTERM)
-}
-
-func (c *execChild) Kill() {
-	signalHosted(c.mark, &c.root, syscall.SIGKILL)
 }
 
 type bridgeChild struct {

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,7 +69,7 @@ func TestAgyCachePlanProtectsFreshSymlinksAndCredentials(t *testing.T) {
 
 	paths := e.StorageHostPaths()
 	providers := StorageProviders()
-	rep := storage.Scan(paths, providers, nil)
+	rep, _ := storage.ScanContext(context.Background(), paths, providers, nil)
 
 	var kindKeys []string
 	var cacheKind *storage.Kind
@@ -90,7 +91,7 @@ func TestAgyCachePlanProtectsFreshSymlinksAndCredentials(t *testing.T) {
 		}
 	}
 
-	cleaned := storage.Clean(paths, providers, "agy-cache", nil)
+	cleaned, _ := storage.CleanContext(context.Background(), paths, providers, "agy-cache", nil)
 	if cleaned.Removed != 3 || cleaned.Failed != 0 || cleaned.Freed <= 0 {
 		t.Fatalf("agy-cache 清理结果异常：%+v", cleaned)
 	}
@@ -154,7 +155,7 @@ func TestAgyOrphanBidirectionalAndProjectsRest(t *testing.T) {
 	providers := StorageProviders()
 	keep := []string{keepDirID}
 
-	rep := storage.Scan(paths, providers, keep)
+	rep, _ := storage.ScanContext(context.Background(), paths, providers, keep)
 	var orphanKind *storage.Kind
 	for i := range rep.Kinds {
 		if rep.Kinds[i].Key == "agy-orphan" {
@@ -174,7 +175,7 @@ func TestAgyOrphanBidirectionalAndProjectsRest(t *testing.T) {
 		}
 	}
 
-	cleaned := storage.Clean(paths, providers, "agy-orphan", keep)
+	cleaned, _ := storage.CleanContext(context.Background(), paths, providers, "agy-orphan", keep)
 	if cleaned.Removed != 4 || cleaned.Failed != 0 {
 		t.Fatalf("agy-orphan 清理异常：%+v", cleaned)
 	}
@@ -190,7 +191,7 @@ func TestAgyOrphanBidirectionalAndProjectsRest(t *testing.T) {
 	}
 
 	// 验证 StorageProjects / StorageSessions 汇总 conversations + brain 与 Rest 公共索引
-	usage, err := storage.Sessions(paths, providers, AgyStorageProjectDir, keep)
+	usage, err := storage.SessionsContext(context.Background(), paths, providers, AgyStorageProjectDir, keep)
 	if err != nil {
 		t.Fatalf("StorageSessions: %v", err)
 	}

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/configrpc"
@@ -24,7 +25,7 @@ func configCall(t *testing.T, line string) (string, error) {
 	store := configrpc.NewStoreFor(os.Getenv("HOME"), "", func(h harnessdef.Harness, home string) harnesscfg.RelayOps {
 		return harness.Of(h).RelayOps(home)
 	})
-	result, err := configrpc.Handle(context.Background(), store, req.Method, json.RawMessage(line))
+	result, err := (configrpc.Handler{Store: store}).RequestContext(context.Background(), nil, core.Request{Method: req.Method, Raw: json.RawMessage(line)})
 	if err != nil {
 		return "", err
 	}

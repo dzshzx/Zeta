@@ -34,7 +34,7 @@ func callConfig(t *testing.T, store *harnesscfg.Store, line string) (string, err
 	if err := json.Unmarshal([]byte(line), &hdr); err != nil {
 		t.Fatal(err)
 	}
-	result, err := Handle(context.Background(), store, hdr.Method, json.RawMessage(line))
+	result, err := (Handler{Store: store}).RequestContext(context.Background(), nil, core.Request{Method: hdr.Method, Raw: json.RawMessage(line)})
 	if err != nil {
 		return "", err
 	}

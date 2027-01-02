@@ -16,9 +16,6 @@ import (
 // ImagePreview 是只发了图的那条消息在预览里的样子（源语言）。
 var ImagePreview = locales.M("previewImage").String()
 
-// LiteBytes：概要读记录的开头和结尾各最多这么多字节。
-const LiteBytes = 64 * 1024
-
 // ExportBlock 是会话导出里的一块。工具调用的结果在后面几行，先记下调用，最后一起写。
 type ExportBlock struct {
 	Kind   string // user、peer、notice、text、thinking、tool
@@ -30,35 +27,10 @@ type ExportBlock struct {
 	Detail string
 }
 
-// ReplyMark 是记录前 Size 字节里最后一次回答完的时刻 At（毫秒，没有时是 0）。
-// 会话列表的订阅拿上次读到的这个，文件只是变长了时只往回找到 Size 为止。
-type ReplyMark struct {
-	Size, At int64
-}
-
-// Summary 是会话记录的概要信息。
-type Summary struct {
-	ID          string
-	File        string
-	Cwd         any
-	Title       string
-	TitleCustom bool
-	Preview     string
-	Updated     int64
-	Created     int64
-	Replied     int64
-}
-
 // UsageBucket 按模型与速率档（"" 或 "fast"）分桶累计子代理用量，避免同一模型的普通与快速请求混算。
 type UsageBucket struct {
 	Model string
 	Speed string
-}
-
-// ModelSwitch 是一次会话内切换模型的记录。
-type ModelSwitch struct {
-	At   int
-	Name string
 }
 
 // SubagentRead 是一次增量读取子代理记录的结果。

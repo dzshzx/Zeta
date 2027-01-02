@@ -24,7 +24,7 @@ type testConn struct {
 
 func dialTestCore(t *testing.T, p core.Paths) *testConn {
 	t.Helper()
-	c, _, err := core.DialAndHandshake(p)
+	c, _, err := core.DialAndHandshakeBefore(p, time.Now().Add(core.StartWait))
 	if err != nil {
 		t.Fatalf("DialAndHandshake: %v", err)
 	}

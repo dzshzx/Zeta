@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
@@ -166,7 +167,7 @@ func (s *Store) storeFile(path string, content []byte, opts writeOptions) (sha s
 
 // withConfigLock 拿着配置文件（或目录）path 的锁运行 fn，锁不可重入。
 func withConfigLock(home, path string, fn func() error) error {
-	unlock, err := fsutil.LockFile(configLockPath(home, path))
+	unlock, err := filelock.LockFile(configLockPath(home, path))
 	if err != nil {
 		return locales.Err("cfgWriteFailed", "reason", pathReason(err))
 	}

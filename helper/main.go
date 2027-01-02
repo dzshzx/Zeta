@@ -179,10 +179,6 @@ func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle ti
 	return 0
 }
 
-func run(args []string, stdout, stderr io.Writer) int {
-	return runWithIO(args, os.Stdin, stdout, stderr)
-}
-
 func runWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 {
 		switch args[0] {

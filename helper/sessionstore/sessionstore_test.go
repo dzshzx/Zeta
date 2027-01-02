@@ -99,15 +99,9 @@ func TestReadJSONLSubagentChunkHandlesPartialAndOversizedLines(t *testing.T) {
 }
 
 func TestNeutralConstantsAndTypes(t *testing.T) {
-	if LiteBytes != 64*1024 {
-		t.Fatalf("LiteBytes = %d, want %d", LiteBytes, 64*1024)
-	}
 	if ImagePreview == "" {
 		t.Fatal("ImagePreview should not be empty")
 	}
 	_ = ExportBlock{Kind: "text", Text: "hi"}
-	_ = ReplyMark{Size: 1, At: 2}
-	_ = Summary{ID: "s1"}
 	_ = UsageBucket{Model: "m1", Speed: "fast"}
-	_ = ModelSwitch{At: 1, Name: "n"}
 }

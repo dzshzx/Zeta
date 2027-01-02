@@ -551,10 +551,6 @@ func cancelEventMatches(ev conv.PhoneHostEvent, convKey, hostKey, sessionID stri
 	return false
 }
 
-func (h *Hub) handleRegister(c *core.Client, raw []byte) (any, error) {
-	return h.register(c, nil, raw)
-}
-
 func (h *Hub) register(c *core.Client, replyID json.RawMessage, raw []byte) (any, error) {
 	var p struct {
 		Tools        []json.RawMessage `json:"tools"`

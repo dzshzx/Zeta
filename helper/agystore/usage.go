@@ -11,27 +11,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-const usageCacheMaxEntries = 1024
-
 var errConvDBTelemetryUnavailable = errors.New("agystore: conv.db telemetry temporarily unavailable")
-
-// SessionUsage 是某个 agy 会话磁盘记录里的主会话与全部后代子会话（invoke_subagent、/swarm 成员及嵌套子代理）累计用量。
-// 每个 [3]int64 依次为未缓存输入、输出、缓存读取。
-type SessionUsage struct {
-	MainTotal          [3]int64
-	MainCacheWrite     int64
-	MainThoughtTokens  int64
-	MainLatestModel    string
-	ChildModels        map[string][3]int64
-	ChildThoughtTokens int64
-}
 
 type invokedChildCall struct {
 	callID  string
@@ -48,94 +34,6 @@ type transcriptUsageEntry struct {
 	byModel      map[string][3]int64
 	latestModel  string
 	invokedCalls []invokedChildCall
-}
-
-// UsageReader 结合 AgentTreeReader 公共层与文件 stat 缓存读取 agy 会话及全部后代子会话的磁盘 token 累计。并发安全。
-type UsageReader struct {
-	tree  *AgentTreeReader
-	mu    sync.Mutex
-	files map[string]*transcriptUsageEntry
-}
-
-// NewUsageReader 构造带独立缓存与执行树读取器的 agy 用量读取器。
-func NewUsageReader() *UsageReader {
-	return NewUsageReaderWithTree(NewAgentTreeReader(NewSharedCache(), nil))
-}
-
-// NewUsageReaderWithTree 构造复用外部 AgentTreeReader（及其 SharedCache）的 agy 用量读取器。
-func NewUsageReaderWithTree(tree *AgentTreeReader) *UsageReader {
-	if tree == nil {
-		tree = NewAgentTreeReader(NewSharedCache(), nil)
-	}
-	return &UsageReader{
-		tree:  tree,
-		files: map[string]*transcriptUsageEntry{},
-	}
-}
-
-// ReadSession 读取主会话 sessionID 与其全部后代子会话（subagents 注册表、invoke_subagent、/swarm 成员、数据库后代）的磁盘累计用量。
-func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
-	if agyDir == "" || !IsSessionID(sessionID) {
-		return nil
-	}
-
-	mainEntry := r.readTranscript(agyDir, sessionID)
-	childModels := map[string][3]int64{}
-	var childThought int64
-	for _, cid := range r.tree.DiscoverDescendantIDs(agyDir, sessionID) {
-		if entry := r.readTranscript(agyDir, cid); entry != nil {
-			mergeModelTokens(childModels, entry.byModel)
-			childThought += entry.thought
-		}
-	}
-
-	out := &SessionUsage{
-		ChildModels:        childModels,
-		ChildThoughtTokens: childThought,
-	}
-	if mainEntry != nil {
-		out.MainTotal = mainEntry.total
-		out.MainCacheWrite = mainEntry.cacheWrite
-		out.MainThoughtTokens = mainEntry.thought
-		out.MainLatestModel = mainEntry.latestModel
-	}
-	return out
-}
-
-func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageEntry {
-	path := TranscriptPath(agyDir, sessionID)
-	st := fsutil.StatFile(path)
-	_, dbStat, walStat := statConvDBPair(agyDir, sessionID)
-	r.mu.Lock()
-	if !st.Exists || !st.Regular {
-		delete(r.files, path)
-		r.mu.Unlock()
-		return nil
-	}
-	if hit := r.files[path]; hit != nil && hit.stat == st && hit.dbStat == dbStat && hit.walStat == walStat {
-		r.mu.Unlock()
-		return hit
-	}
-	r.mu.Unlock()
-
-	realStat, steps, err := readStepsWithStat(path)
-	if err != nil {
-		return nil
-	}
-	entry, dbOK := summarizeTranscriptUsage(r.tree.cache, agyDir, sessionID, realStat, dbStat, walStat, steps, false)
-	if !dbOK {
-		return entry
-	}
-	_, curDBStat, curWALStat := statConvDBPair(agyDir, sessionID)
-	r.mu.Lock()
-	if fsutil.StatFile(path) == realStat && curDBStat == dbStat && curWALStat == walStat {
-		if len(r.files) >= usageCacheMaxEntries {
-			clear(r.files)
-		}
-		r.files[path] = entry
-	}
-	r.mu.Unlock()
-	return entry
 }
 
 func summarizeTranscriptUsage(cache *SharedCache, agyDir, sessionID string, st, dbStat, walStat fsutil.FileStat, steps []rawStep, withCalls bool) (*transcriptUsageEntry, bool) {
@@ -224,14 +122,6 @@ func HistoryUsage(agyDir, parentTranscript string) conv.SessionHistoryUsage {
 		return emptyHistoryUsage()
 	}
 	return historyUsageFromSteps(agyDir, parentTranscript, steps)
-}
-
-// HistoryUsage 复用 ReadTimeline 已读解的父会话步骤统计子代理/swarm 用量与全量磁盘基线，避免二次读解父记录。
-func (tl *Timeline) HistoryUsage(agyDir, parentTranscript string) conv.SessionHistoryUsage {
-	if tl == nil || tl.steps == nil {
-		return HistoryUsage(agyDir, parentTranscript)
-	}
-	return historyUsageFromSteps(agyDir, parentTranscript, tl.steps)
 }
 
 func emptyHistoryUsage() conv.SessionHistoryUsage {

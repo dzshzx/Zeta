@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/occupancy"
-	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 const ListLimit = harness.ListLimit
@@ -251,7 +250,7 @@ func LookupSessions(e *harness.Env, ids []string) []fsutil.Obj {
 	files := e.SessionFilesByID(context.Background(), ids)
 	for _, id := range ids {
 		for _, f := range validCopies(context.Background(), SortedSessionFiles(files[id])) {
-			s, ok, err := f.record.Summarize(&sessionstore.ReplyMark{})
+			s, ok, err := f.record.Summarize()
 			if err == nil && ok {
 				items = append(items, SummaryItem(s, marks))
 				break

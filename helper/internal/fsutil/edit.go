@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/filelock"
 )
 
 var (
@@ -28,8 +29,8 @@ const (
 // 原子写回符号链接的真实目标。edit 报错时不写，错误原样返回；返回 nil 内容是不用写，返回原样内容只把权限收紧到 0600。
 // 写之前再核对一次：期间被不拿这把锁的程序改过时，在新内容上重做，所以 edit 可能被调多次，每次都要从收到的内容算起。
 func EditFile(lockPath, path string, edit func(raw []byte, exists bool) ([]byte, error)) error {
-	return WithFileLock(lockPath, func() error {
-		target, err := ResolveWritePath(path)
+	return filelock.WithFileLock(lockPath, func() error {
+		target, err := filelock.ResolveWritePath(path)
 		if err != nil {
 			return fmt.Errorf("%w: %w", ErrEditRead, err)
 		}

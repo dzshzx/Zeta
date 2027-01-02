@@ -90,13 +90,6 @@ func isHostWideConfigMethod(method string) bool {
 	return strings.HasPrefix(method, "config.phone_mcp.") || strings.HasPrefix(method, "config.peer_mcp.")
 }
 
-// Handle 处理一个 config.* 请求。
-// 除跨引擎全局接口（config.phone_mcp.*、config.peer_mcp.*）外，其余 config.* 必须显式携带合法 harness，缺失或未知直接报错。
-func Handle(ctx context.Context, s *harnesscfg.Store, method string, params json.RawMessage) (any, error) {
-	res, _, err := handleWithHarness(ctx, s, method, params)
-	return res, err
-}
-
 func handleWithHarness(ctx context.Context, s *harnesscfg.Store, method string, params json.RawMessage) (any, string, error) {
 	f, ok := configMethods[method]
 	if !ok {

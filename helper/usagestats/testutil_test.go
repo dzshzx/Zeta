@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestMain(m *testing.M) {
@@ -138,11 +139,14 @@ func with(base obj, extra obj) obj {
 
 func mustParseTs(t *testing.T, s string) float64 {
 	t.Helper()
-	ts, err := parseTs(s)
+	parsed, err := time.Parse(time.RFC3339Nano, strings.Replace(s, "Z", "+00:00", 1))
 	if err != nil {
-		t.Fatal(err)
+		parsed, err = time.ParseInLocation("2006-01-02T15:04:05.999999999", s, time.Local)
+		if err != nil {
+			t.Fatal(err)
+		}
 	}
-	return ts
+	return float64(parsed.UnixMicro()) / 1e6
 }
 
 func approx(a, b float64) bool {
@@ -176,7 +180,7 @@ func testEvent(ukey string, ts float64, file, model, limitID string, freshInputT
 	return ev
 }
 
-func mustAddEvent(t *testing.T, ctx *Context, src Source, ev *Event) bool {
+func mustAddEvent(t *testing.T, ctx *Context, src *builtInToolSource, ev *Event) bool {
 	t.Helper()
 	added, err := ctx.AddEvent(src, ev)
 	if err != nil {
@@ -187,7 +191,15 @@ func mustAddEvent(t *testing.T, ctx *Context, src Source, ev *Event) bool {
 
 func mustAddReading(t *testing.T, ctx *Context, source, limitID string, window int64, ts, used float64, resets int64) {
 	t.Helper()
-	if _, err := ctx.AddReading(source, limitID, window, ts, used, resets, nil); err != nil {
+	tool, acct, ok := parseSourceKey(source)
+	if !ok {
+		t.Fatalf("非法读数来源：%q", source)
+	}
+	step := 0.0
+	if used == float64(int64(used)) {
+		step = 1.0
+	}
+	if _, err := ctx.AddReadingFull(source, tool, acct, "", limitID, window, ts, used, step, resets, nil); err != nil {
 		t.Fatal(err)
 	}
 }

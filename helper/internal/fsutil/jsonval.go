@@ -77,17 +77,6 @@ func Truthy(v any) bool {
 	return true
 }
 
-// AsObj：是对象就返回它，否则是空的（读字段都得到 nil）。
-func AsObj(v any) Obj {
-	m, _ := v.(Obj)
-	return m
-}
-
-func AsList(v any) []any {
-	l, _ := v.([]any)
-	return l
-}
-
 // AsString：是字符串就返回它，否则是空串。
 func AsString(v any) string {
 	s, _ := v.(string)
@@ -141,45 +130,9 @@ func numberKey(n json.Number) string {
 }
 
 const (
-	MaxText = 6000
 	// TruncMark 是截断处加的尾巴，不分语言；客户端不认它，改文件的工具参数被截断时看块上的 clipped
 	TruncMark = "\n…"
 )
-
-// Clip 把值里过长的字符串（按字符数）截到 MaxText，数组、对象逐项处理，返回新的值。
-func Clip(v any) any {
-	switch t := v.(type) {
-	case string:
-		return ClipText(t)
-	case []any:
-		out := make([]any, len(t))
-		for i, x := range t {
-			out[i] = Clip(x)
-		}
-		return out
-	case Obj:
-		out := make(Obj, len(t))
-		for k, x := range t {
-			out[k] = Clip(x)
-		}
-		return out
-	}
-	return v
-}
-
-func ClipText(s string) string {
-	if len(s) <= MaxText {
-		return s
-	}
-	n := 0
-	for i := range s {
-		if n == MaxText {
-			return s[:i] + TruncMark
-		}
-		n++
-	}
-	return s
-}
 
 // AppendQuoted 把字符串写成 JSON 字符串：只转义引号、反斜杠和控制字符（\b \f \n \r \t，其余写成 \u00xx），
 // 别的字符原样。

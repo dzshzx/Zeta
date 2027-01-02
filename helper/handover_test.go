@@ -21,7 +21,7 @@ func startCoreBuilt(t *testing.T, p core.Paths, n string) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	conn, info, err := core.Connect(p, exe)
+	conn, info, err := core.ConnectBefore(p, exe, time.Now().Add(core.StartWait))
 	if err != nil {
 		t.Fatal(err)
 	}

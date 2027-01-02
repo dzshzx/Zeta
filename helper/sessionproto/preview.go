@@ -311,17 +311,6 @@ func latestThinkingLine(text string) string {
 	return cmp.Or(prev, latest)
 }
 
-// ThinkingPreviewExcerpt 从思考正文开头提取适合纯思考卡片折叠态展示的纯文本多行摘录：
-// 去掉 Markdown 标记、代码围栏与纯标点杂行，按自然顺序拼成紧凑纯文本并在超过 limit 码点时截断。
-func ThinkingPreviewExcerpt(text string, limit int) string {
-	return ThinkingStepsExcerpt([]string{text}, limit)
-}
-
-// ThinkingStepsExcerpt 从一组连续思考步骤的正文开头提取合并后的紧凑纯文本摘录。
-func ThinkingStepsExcerpt(texts []string, limit int) string {
-	return joinPreviewLines(texts, limit, cleanThinkingLine)
-}
-
 func latestThinkingSentence(line string) string {
 	var prev, last string
 	push := func(seg string) {

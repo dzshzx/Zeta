@@ -5,12 +5,10 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -19,51 +17,6 @@ type SavedImage struct {
 	Turn      int    `json:"turn"`
 	File      string `json:"file"`
 	MediaType string `json:"mediaType"`
-}
-
-// ImageInput 是写入 brain/<id>/.zeta_images/ 的一张图片。
-type ImageInput struct {
-	MediaType string
-	Data      string // base64
-}
-
-// SaveUserImages 把一轮用户发送的图片写到 brain/<id>/.zeta_images/ 并追加索引到 .zeta_images.json。
-// turn 为该轮在会话中从 0 计数的用户消息序号；图片只存不覆盖，历史重放按 turn 挂回 ref。
-func SaveUserImages(agyDir, id string, turn int, imgs []ImageInput) {
-	if !IsSessionID(id) || len(imgs) == 0 {
-		return
-	}
-	brain := filepath.Join(agyDir, "brain", id)
-	if st, err := os.Stat(brain); err != nil || !st.IsDir() {
-		return
-	}
-	imgDir := filepath.Join(brain, ".zeta_images")
-	if err := os.MkdirAll(imgDir, 0o700); err != nil {
-		return
-	}
-	existing := ReadUserImages(agyDir, id)
-	for i, img := range imgs {
-		if img.Data == "" {
-			continue
-		}
-		raw, err := base64.StdEncoding.DecodeString(img.Data)
-		if err != nil || len(raw) == 0 {
-			continue
-		}
-		mt := img.MediaType
-		if mt == "" {
-			mt = "image/png"
-		}
-		name := fmt.Sprintf("t%d-%d%s", turn, i, extForMime(mt))
-		dst := filepath.Join(imgDir, name)
-		if atomicfile.Write(dst, raw, 0o600) != nil {
-			continue
-		}
-		existing = append(existing, SavedImage{Turn: turn, File: name, MediaType: mt})
-	}
-	if b, err := json.Marshal(existing); err == nil {
-		_ = atomicfile.Write(filepath.Join(brain, ".zeta_images.json"), b, 0o644)
-	}
 }
 
 // ReadUserImages 读取 brain/<id>/.zeta_images.json 里的用户图片索引；不存在时返回 nil。
@@ -104,17 +57,4 @@ func ReadSavedImage(agyDir, id, ref string) (mediaType, data string, err error) 
 		}
 	}
 	return mt, base64.StdEncoding.EncodeToString(raw), nil
-}
-
-func extForMime(mt string) string {
-	switch strings.ToLower(mt) {
-	case "image/jpeg", "image/jpg":
-		return ".jpg"
-	case "image/webp":
-		return ".webp"
-	case "image/gif":
-		return ".gif"
-	default:
-		return ".png"
-	}
 }

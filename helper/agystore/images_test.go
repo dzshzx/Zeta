@@ -2,7 +2,6 @@ package agystore
 
 import (
 	"encoding/base64"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -14,20 +13,20 @@ const imagesSID = "e5555555-5555-5555-5555-555555555555"
 
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
-func TestUserImagesSavedPerTurnAndShownInHistory(t *testing.T) {
+func TestUserImagesShownInHistory(t *testing.T) {
 	agyDir := t.TempDir()
 	path := writeTestTranscript(t, agyDir, imagesSID,
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\n看图\n</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","content":"好"}`,
 		`{"step_index":2,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\n再看\n</USER_REQUEST>"}`,
 	)
-	SaveUserImages(agyDir, imagesSID, 0, []ImageInput{
-		{Data: b64("png-0")},
-		{MediaType: "image/jpeg", Data: "aGVsbG8gd29y*"},
-		{MediaType: "image/jpeg", Data: b64("jpeg-2")},
-		{MediaType: "image/gif"},
-	})
-	SaveUserImages(agyDir, imagesSID, 1, []ImageInput{{MediaType: "image/webp", Data: b64("webp-0")}, {MediaType: "image/heic", Data: b64("heic-1")}})
+	brain := filepath.Join(agyDir, "brain", imagesSID)
+	writeTestFile(t, filepath.Join(brain, ".zeta_images.json"),
+		`[{"turn":0,"file":"t0-0.png","mediaType":"image/png"},{"turn":0,"file":"t0-2.jpg","mediaType":"image/jpeg"},{"turn":1,"file":"t1-0.webp","mediaType":"image/webp"},{"turn":1,"file":"t1-1.png","mediaType":"image/heic"}]`)
+	writeTestFile(t, filepath.Join(brain, ".zeta_images", "t0-0.png"), "png-0")
+	writeTestFile(t, filepath.Join(brain, ".zeta_images", "t0-2.jpg"), "jpeg-2")
+	writeTestFile(t, filepath.Join(brain, ".zeta_images", "t1-0.webp"), "webp-0")
+	writeTestFile(t, filepath.Join(brain, ".zeta_images", "t1-1.png"), "heic-1")
 
 	want := []SavedImage{
 		{Turn: 0, File: "t0-0.png", MediaType: "image/png"},
@@ -82,32 +81,18 @@ func TestUserImagesIndexFormat(t *testing.T) {
 	if mt, data, err := ReadSavedImage(agyDir, imagesSID, "agy:t4-0.gif"); err != nil || mt != "image/gif" || data != b64("gif-0") {
 		t.Fatalf("没记类型的：%s %q %v", mt, data, err)
 	}
-
-	SaveUserImages(agyDir, imagesSID, 5, []ImageInput{{Data: b64("png")}})
-	raw, err := os.ReadFile(filepath.Join(brain, ".zeta_images.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	const wantRaw = `[{"turn":3,"file":"t3-0.jpeg","mediaType":"image/jpeg"},{"turn":4,"file":"t4-0.gif","mediaType":""},{"turn":5,"file":"t5-0.png","mediaType":"image/png"}]`
-	if string(raw) != wantRaw {
-		t.Fatalf("追加后的索引：%s", raw)
-	}
 }
 
 func TestUserImagesRefusals(t *testing.T) {
 	agyDir := t.TempDir()
-	SaveUserImages(agyDir, imagesSID, 0, []ImageInput{{Data: b64("png")}})
-	if _, err := os.Stat(filepath.Join(agyDir, "brain")); !os.IsNotExist(err) {
-		t.Fatalf("会话目录还没有时不该建：%v", err)
-	}
-	SaveUserImages(agyDir, "../escape", 0, []ImageInput{{Data: b64("png")}})
 	if ReadUserImages(agyDir, "../escape") != nil {
 		t.Fatal("会话号不对时不该有索引")
 	}
 
 	brain := filepath.Join(agyDir, "brain", imagesSID)
 	writeTestFile(t, filepath.Join(brain, "secret.png"), "secret")
-	SaveUserImages(agyDir, imagesSID, 0, []ImageInput{{Data: b64("png")}})
+	writeTestFile(t, filepath.Join(brain, ".zeta_images.json"), `[{"turn":0,"file":"t0-0.png","mediaType":"image/png"}]`)
+	writeTestFile(t, filepath.Join(brain, ".zeta_images", "t0-0.png"), "png")
 	for _, ref := range []string{"t0-0.png", "agy:../secret.png", "agy:missing.png", "agy:", "agy:.."} {
 		if _, _, err := ReadSavedImage(agyDir, imagesSID, ref); err == nil {
 			t.Errorf("%q 不该取得到", ref)

@@ -53,7 +53,7 @@ func envPath(name, def string) string {
 	return def
 }
 
-func alignPrices(db *DB, ctx *Context, src Source) error {
+func alignPrices(db *DB, ctx *Context, src *builtInToolSource) error {
 	unpriced, err := db.QueryRow("SELECT 1 FROM events WHERE source=? AND cost IS NULL LIMIT 1", src.Name())
 	if err != nil {
 		return err
@@ -68,7 +68,7 @@ func alignPrices(db *DB, ctx *Context, src Source) error {
 
 // addCycles：status/history：周期报告、额度参考与缺价模型警告写进 block。onlyActive 为真时（status）只给进行中的周期
 // 出完整报告（按模型拆分要把整个周期的请求分组排序），别的周期只为参考额度算额度估算，凑够 referenceCycles 个就停。
-func addCycles(block *SourceBlock, db *DB, ctx *Context, src Source, onlyActive bool) error {
+func addCycles(block *SourceBlock, db *DB, ctx *Context, src *builtInToolSource, onlyActive bool) error {
 	args, name := ctx.Args, src.Name()
 	cycles, err := listCycles(db, src)
 	if err != nil {
@@ -133,7 +133,7 @@ func warnUnpriced(ctx *Context, name string, reports []*CycleReport) {
 	}
 }
 
-func sourceBlock(db *DB, ctx *Context, src Source) (*SourceBlock, error) {
+func sourceBlock(db *DB, ctx *Context, src *builtInToolSource) (*SourceBlock, error) {
 	args := ctx.Args
 	block := &SourceBlock{Currency: src.Currency(), Symbol: src.Symbol()}
 	if !args.NoSync {

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -613,7 +614,7 @@ func TestCodexLogsStoragePlanCoversRotatingTuiSubdir(t *testing.T) {
 
 	e := NewEnvAt(home, "zeta")
 	providers := []storage.Provider{Of(harnessdef.Codex)}
-	rep := storage.Scan(e.StorageHostPaths(), providers, nil)
+	rep, _ := storage.ScanContext(context.Background(), e.StorageHostPaths(), providers, nil)
 	var codexKind *storage.Kind
 	for i := range rep.Kinds {
 		if rep.Kinds[i].Key == "codex-logs" {
@@ -625,7 +626,7 @@ func TestCodexLogsStoragePlanCoversRotatingTuiSubdir(t *testing.T) {
 		t.Fatalf("codex-logs scan = %+v, want Files=3 Items=2", codexKind)
 	}
 
-	cleaned := storage.Clean(e.StorageHostPaths(), providers, "codex-logs", nil)
+	cleaned, _ := storage.CleanContext(context.Background(), e.StorageHostPaths(), providers, "codex-logs", nil)
 	if cleaned.Removed != 2 || cleaned.Failed != 0 {
 		t.Fatalf("codex-logs clean = %+v, want Removed=2 Failed=0", cleaned)
 	}

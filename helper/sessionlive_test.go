@@ -83,7 +83,7 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 	}
 	check := func(top string, rank float64, live bool) {
 		t.Helper()
-		rows := sessions.Snapshot(e)
+		rows := snapshotSessions(t, e)
 		if len(rows) != 2 || rows[0]["id"] != top {
 			t.Fatalf("列表顺序 %v，应为 %s 在前", rows, top)
 		}
@@ -110,7 +110,7 @@ func TestBumpOnlyFirstRealMessageAfterEnd(t *testing.T) {
 	appendLine(codexUserAt(8, "重新聊"))
 	var wg sync.WaitGroup
 	for range 2 {
-		wg.Go(func() { sessions.Snapshot(e) })
+		wg.Go(func() { snapshotSessions(t, e) })
 	}
 	wg.Wait()
 	check(sessionA, float64(ms(8)), true)

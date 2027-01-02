@@ -185,12 +185,6 @@ func sortNewest(files []DiagFile) {
 	})
 }
 
-// DiagReadable 判断 path 是否在允许诊断读取的白名单位置内。
-func DiagReadable(hostsDir, cacheDir string, debugSources []DebugLogSource, path string) bool {
-	_, ok := DiagReadableRoot(hostsDir, cacheDir, debugSources, path)
-	return ok
-}
-
 // DiagReadableRoot 判断 path 是否在白名单位置内，并返回其所属可信基准目录供读尾逐级防符号链接校验。
 func DiagReadableRoot(hostsDir, cacheDir string, debugSources []DebugLogSource, path string) (string, bool) {
 	if !strings.HasPrefix(path, "/") || filepath.Clean(path) != path {
@@ -214,11 +208,6 @@ func DiagReadableRoot(hostsDir, cacheDir string, debugSources []DebugLogSource, 
 		return hostsDir, true
 	}
 	return "", false
-}
-
-// ReadDiagTail 读取允许白名单内的诊断文件尾部，并按需脱敏。
-func ReadDiagTail(path string, doRedact bool) (DiagTailReply, error) {
-	return ReadDiagTailInRoot("", path, doRedact)
 }
 
 // ReadDiagTailInRoot 读取诊断文件尾部，并在给定 root 时逐级校验从 root 到文件所在目录均不含符号链接。

@@ -4,18 +4,15 @@ import (
 	"bufio"
 	"cmp"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -33,21 +30,6 @@ func utf8Text(b []byte) string {
 func withNewline(line []byte) []byte {
 	out := make([]byte, 0, len(line)+1)
 	return append(append(out, line...), '\n')
-}
-
-// exitCode 提取进程退出码；被信号终止时按 shell 惯例返回 128 加信号值，无法获取时返回 -1。
-func exitCode(err error) int {
-	if err == nil {
-		return 0
-	}
-	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) {
-		return -1
-	}
-	if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
-		return 128 + int(status.Signal())
-	}
-	return exitErr.ExitCode()
 }
 
 const (
@@ -222,22 +204,4 @@ func readStopGrace() time.Duration {
 		return defaultStopGrace
 	}
 	return time.Duration(sec * float64(time.Second))
-}
-
-// buildChildEnv 构造子进程环境变量：补充 PATH 中的 ~/.local/bin、LANG 与 ZETA_HOST。
-func buildChildEnv(base []string, home, name, key, lang string) []string {
-	env := make([]string, 0, len(base)+3)
-	for _, kv := range harnessdef.EnvWithLocalBin(base, home) {
-		k, _, ok := strings.Cut(kv, "=")
-		if !ok {
-			continue
-		}
-		if k == "LANG" || k == "ZETA_HOST" {
-			continue
-		}
-		env = append(env, kv)
-	}
-	env = append(env, "LANG="+lang)
-	env = append(env, "ZETA_HOST="+cmp.Or(name, "zeta")+"/"+key)
-	return env
 }

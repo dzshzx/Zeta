@@ -195,11 +195,6 @@ type SwarmReader struct {
 	metrics         swarmReaderMetrics
 }
 
-// NewSwarmReader 构造只读 swarm 读取器；now 为 nil 时使用 time.Now。
-func NewSwarmReader(now func() time.Time) *SwarmReader {
-	return NewSwarmReaderWithCache(nil, now)
-}
-
 // NewSwarmReaderWithCache 构造复用共享文件缓存 cache 的只读 swarm 读取器；cache 或 now 为 nil 时使用默认值。
 func NewSwarmReaderWithCache(cache *SharedCache, now func() time.Time) *SwarmReader {
 	if cache == nil {
@@ -250,11 +245,6 @@ func (r *SwarmReader) Forget(agyDir, sessionID string) {
 			r.cache.deleteConvDB(convDBPath(agyDir, id))
 		}
 	}
-}
-
-// State 读取会话 sessionID 的慢变 SwarmState（供 conv.state.swarm）；无 swarm 时返回 nil。
-func (r *SwarmReader) State(agyDir, sessionID string) *SwarmState {
-	return r.Read(agyDir, sessionID).State()
 }
 
 // Read 读取会话 sessionID 的完整 swarm 快照；无 swarm 或 sessionID 不合法时返回 nil。

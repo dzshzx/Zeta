@@ -60,13 +60,7 @@ func TestParsePeerEnvelopeIgnoresPlainText(t *testing.T) {
 }
 
 func TestFormatDelegationResultEnvelopeReadOnlyAndWritable(t *testing.T) {
-	ro := FormatDelegationResultEnvelope("t1", 1, HarnessCodex, "审查", "completed", "/tmp/out.txt", "", "一切正常")
-	for _, unexpected := range []string{`mode="`, `worktree="`, `branch="`, `<worktree-diff-stat>`} {
-		if strings.Contains(ro, unexpected) {
-			t.Fatalf("只读信封不应输出 %s: %s", unexpected, ro)
-		}
-	}
-	roStruct := (DelegationResultEnvelope{
+	ro := FormatDelegationResult(DelegationResultEnvelope{
 		TaskID:           "t1",
 		Round:            1,
 		Harness:          HarnessCodex,
@@ -76,9 +70,11 @@ func TestFormatDelegationResultEnvelopeReadOnlyAndWritable(t *testing.T) {
 		Summary:          "一切正常",
 		AccessMode:       DelegatedAccessReadOnly,
 		WorktreeDiffStat: "ignored.go | 1 +",
-	}).Format()
-	if roStruct != ro {
-		t.Fatalf("只读模式结构体格式应与原签名完全一致:\ngot:\n%s\nwant:\n%s", roStruct, ro)
+	})
+	for _, unexpected := range []string{`mode="`, `worktree="`, `branch="`, `<worktree-diff-stat>`} {
+		if strings.Contains(ro, unexpected) {
+			t.Fatalf("只读信封不应输出 %s: %s", unexpected, ro)
+		}
 	}
 
 	rw := FormatDelegationResult(DelegationResultEnvelope{

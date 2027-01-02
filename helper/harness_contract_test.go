@@ -155,7 +155,7 @@ func assertContractRecordOps(t *testing.T, e *env, fx harnessContractFixture) {
 	if err := rec.Rename(renamed); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	sum, ok, err := rec.Summarize(nil)
+	sum, ok, err := rec.Summarize()
 	if err != nil || !ok || sum.Title != renamed || sum.Harness != fx.harness {
 		t.Fatalf("summarize = %+v, ok=%v, err=%v", sum, ok, err)
 	}

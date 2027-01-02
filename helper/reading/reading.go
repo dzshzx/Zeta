@@ -21,7 +21,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/filelock"
 )
 
 const (
@@ -286,7 +286,7 @@ func Append(dir string, e Entry, now time.Time) (recorded bool, err error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return false, err
 	}
-	unlock, err := fsutil.LockFile(filepath.Join(dir, "rate-limits.lock"))
+	unlock, err := filelock.LockFile(filepath.Join(dir, "rate-limits.lock"))
 	if err != nil {
 		return false, err
 	}

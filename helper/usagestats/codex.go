@@ -256,7 +256,7 @@ func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known *codexAccount
 	if err != nil {
 		return err
 	}
-	var dst Source
+	var dst *builtInToolSource
 	if isTarget {
 		dst = codexTargetSrc
 	} else {
@@ -323,7 +323,7 @@ func ingestCodexEvent(ctx *Context, attrib *toolAttribution, known *codexAccount
 	return nil
 }
 
-func collectCodexRolloutRateLimit(dst Source, acctID string, ts float64, rl *codexstore.RolloutRateLimit, pending *[]pendingCodexReading) {
+func collectCodexRolloutRateLimit(dst *builtInToolSource, acctID string, ts float64, rl *codexstore.RolloutRateLimit, pending *[]pendingCodexReading) {
 	limitID := strings.TrimSpace(rl.LimitID)
 	if limitID == "" {
 		limitID = "codex"

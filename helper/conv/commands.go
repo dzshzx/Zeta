@@ -163,10 +163,6 @@ func commandBucketKey(harness, cwd string) (string, string, error) {
 	return h.Name() + "\x00" + cwd, h.Name(), nil
 }
 
-func (s *CommandStore) recallFor(harness, cwd string) json.RawMessage {
-	return s.rankFor(harness, s.recallRawFor(harness, cwd))
-}
-
 func (s *CommandStore) recallRawFor(harness, cwd string) json.RawMessage {
 	if s == nil {
 		return nil

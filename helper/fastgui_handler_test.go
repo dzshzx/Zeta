@@ -319,7 +319,7 @@ func TestFastGUIServiceOnChangeSyncAndPhoneHubIntegration(t *testing.T) {
 
 	dial := func() (func() map[string]any, func(any)) {
 		t.Helper()
-		conn, _, err := core.DialAndHandshake(paths)
+		conn, _, err := core.DialAndHandshakeBefore(paths, time.Now().Add(core.StartWait))
 		if err != nil {
 			t.Fatalf("DialAndHandshake: %v", err)
 		}
@@ -570,7 +570,7 @@ func TestFastGUIServiceInitSyncAndMuxDrain(t *testing.T) {
 
 	dial := func() (func() map[string]any, func(any)) {
 		t.Helper()
-		conn, _, err := core.DialAndHandshake(paths)
+		conn, _, err := core.DialAndHandshakeBefore(paths, time.Now().Add(core.StartWait))
 		if err != nil {
 			t.Fatalf("DialAndHandshake: %v", err)
 		}

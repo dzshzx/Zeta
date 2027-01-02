@@ -293,8 +293,10 @@ func TestLevelsAndFormatting(t *testing.T) {
 	autoBoundary := busFrame(t, bridgeproto.Header{}, bridgeproto.CompactBoundaryBody{
 		Trigger: "auto",
 	})
-	eq(t, "CompactNotice", CompactNotice(manualBoundary).String(), "上下文已压缩（压缩前 26.9K）")
-	eq(t, "CompactNotice auto", CompactNotice(autoBoundary).String(), "上下文已自动压缩")
+	manualMsg, _ := CompactNoticeAndMeta(manualBoundary)
+	autoMsg, _ := CompactNoticeAndMeta(autoBoundary)
+	eq(t, "CompactNoticeAndMeta", manualMsg.String(), "上下文已压缩（压缩前 26.9K）")
+	eq(t, "CompactNoticeAndMeta auto", autoMsg.String(), "上下文已自动压缩")
 	eq(t, "CompactNoticeMeta", CompactNoticeMeta("auto", ptr(int64(26852))).String(), "上下文已自动压缩（压缩前 26.9K）")
 }
 
@@ -401,14 +403,6 @@ func TestCompactPointAndFractions(t *testing.T) {
 }
 
 func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
-	u := func(s string) *apiUsage {
-		var a apiUsage
-		if err := json.Unmarshal([]byte(s), &a); err != nil {
-			t.Fatal(s, err)
-		}
-		return &a
-	}
-	plain := u(`{"input_tokens":1000000}`)
 	plainAPI := APITokens{Input: 1_000_000}
 	for model, want := range map[string]float64{
 		"claude-opus-5-5":                4,
@@ -449,19 +443,12 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 		"gemini-4-neon-xhigh-20261101":   3,
 		"claude-opus-5-5-ultra-20261101": 4,
 	} {
-		got, ok := estimateCost(model, plain)
-		if !ok || got != want {
-			t.Errorf("%s estimateCost：%v %v，应为 %v", model, got, ok, want)
-		}
 		gotAPI, okAPI := estimateAPITokensCost(model, plainAPI)
 		if !okAPI || gotAPI != want {
 			t.Errorf("%s estimateAPITokensCost：%v %v，应为 %v", model, gotAPI, okAPI, want)
 		}
 	}
 	for _, unknown := range []string{"claude-unknown-1", "gemini-3.8-flash"} {
-		if _, ok := estimateCost(unknown, plain); ok {
-			t.Errorf("不在表里的模型 %s 应当算不出来", unknown)
-		}
 		if _, ok := estimateAPITokensCost(unknown, plainAPI); ok {
 			t.Errorf("不在表里的模型 %s (APITokens) 应当算不出来", unknown)
 		}
@@ -471,9 +458,6 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 	wantLite := (100_000*0.30 + 1_000_000*0.03 + 200_000*0.30*1.25 + 10_000*2.50) / 1e6
 	if !ok || math.Abs(gotLite-wantLite) > 1e-12 {
 		t.Errorf("Gemini 3.5 Flash-Lite 费用 = %v (ok=%v)，应为 %v", gotLite, ok, wantLite)
-	}
-	if _, ok := estimateCost("claude-opus-5-5", u(`{}`)); ok {
-		t.Error("空的 usage 应当算不出来")
 	}
 	if _, ok := estimateAPITokensCost("claude-opus-5-5", APITokens{}); ok {
 		t.Error("全零 APITokens 应当算不出来")

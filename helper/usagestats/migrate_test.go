@@ -78,7 +78,7 @@ func TestMigrateBareSlotsIdempotentAndStatusConsistent(t *testing.T) {
 	addEv(acctlog.ToolAgy, "agy", agyID, "agy:id-1", "gemini-4-neon-high", "gemini", float64(begin+3000))
 	addEv(acctlog.ToolCodex, "codex", "", "codex:null-1", "gpt-5.4", "codex", float64(begin+2000))
 	addEv(acctlog.ToolCodex, "codex", codexID, "codex:id-1", "gpt-5.4", "codex", float64(begin+3000))
-	for _, src := range []Source{toolSource(acctlog.ToolAgy, "agy"), toolSource(acctlog.ToolCodex, "codex")} {
+	for _, src := range []*builtInToolSource{toolSource(acctlog.ToolAgy, "agy"), toolSource(acctlog.ToolCodex, "codex")} {
 		if err := src.CollectReadings(ctx); err != nil {
 			t.Fatal(err)
 		}

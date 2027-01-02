@@ -725,7 +725,7 @@ func TestHistoryReadTypedUsageRoundTripWithLivePrepend(t *testing.T) {
 		},
 	}
 
-	read := readHistory(res, "/fake/s.jsonl", "h", false)
+	read := readHistoryWithLedger(res, "/fake/s.jsonl", "", "h", false, nil)
 	hist := read.usage()
 	hSnap := hist.Snapshot(nil)
 	if len(hSnap.Turns) != 1 || hSnap.Compactions != 1 {

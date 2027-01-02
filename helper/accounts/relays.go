@@ -1,7 +1,6 @@
 package accounts
 
 import (
-	"context"
 	"errors"
 	"io/fs"
 	"net/url"
@@ -9,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -47,17 +46,9 @@ var (
 	ErrRelayInUse = locales.Err("errRelayInUse")
 )
 
-// RelayProvider 是单个引擎在中转状态与模型目录上的读写能力（供核心统一装配 harnesscfg.RelayOps）。
-type RelayProvider interface {
-	CurrentRelay(home string) string
-	ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error)
-	RelayDefaultModel(ctx context.Context, home string) (string, error)
-	SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error)
-}
-
 // WithFileLock 拿着 path 这把跨进程文件锁运行 fn；锁拿不到时报 errRelayWrite，fn 的出错原样返回。
 func WithFileLock(path string, fn func() error) error {
-	unlock, err := fsutil.LockFile(path)
+	unlock, err := filelock.LockFile(path)
 	if err != nil {
 		return locales.Err("errRelayWrite", "path", path)
 	}

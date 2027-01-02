@@ -64,7 +64,7 @@ func (agyHarness) Launch(e *Env, args []string, env map[string]string) ([]string
 }
 
 func (agyHarness) RelayOps(home string) harnesscfg.RelayOps {
-	return relayOpsFor(agy.RelayProvider(), home)
+	return relayOpsFor(agy.Relays(), home)
 }
 
 func (h agyHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
@@ -448,7 +448,7 @@ type agyRecord struct {
 
 func (r agyRecord) Harness() Harness { return r.h }
 
-func (r agyRecord) Summarize(*sessionstore.ReplyMark) (Summary, bool, error) {
+func (r agyRecord) Summarize() (Summary, bool, error) {
 	as, ok, err := agystore.Summarize(r.agyDir, r.path)
 	if err != nil || !ok {
 		return Summary{}, false, err
@@ -458,19 +458,18 @@ func (r agyRecord) Summarize(*sessionstore.ReplyMark) (Summary, bool, error) {
 		preview = sessionstore.ImagePreview
 	}
 	return Summary{
-		ID:        as.ID,
-		File:      as.File,
-		Cwd:       as.Cwd,
-		Title:     as.Title,
-		Preview:   preview,
-		Updated:   as.Updated,
-		Created:   as.Created,
-		Replied:   as.Replied,
-		Harness:   sessionproto.HarnessAgy,
-		OwnMarks:  true,
-		Archived:  as.Archived,
-		Pinned:    as.Pinned,
-		FullReply: true,
+		ID:       as.ID,
+		File:     as.File,
+		Cwd:      as.Cwd,
+		Title:    as.Title,
+		Preview:  preview,
+		Updated:  as.Updated,
+		Created:  as.Created,
+		Replied:  as.Replied,
+		Harness:  sessionproto.HarnessAgy,
+		OwnMarks: true,
+		Archived: as.Archived,
+		Pinned:   as.Pinned,
 	}, true, nil
 }
 
@@ -495,7 +494,8 @@ func (r agyRecord) ReadTimeline() (*Timeline, error) {
 		MetaEffort: tl.Effort,
 		FullUsage: func() (*ctxusage.Tracker, SubagentUsages) {
 			snap, histUsage := tl.ConversationUsage(r.agyDir, r.path)
-			subs := SubagentUsages{NewModelSubagents("agy-children", histUsage)}
+			m := NewModelSubagents("agy-children", histUsage)
+			subs := SubagentUsages{tally: &m}
 			if snap == nil {
 				return nil, subs
 			}
@@ -543,7 +543,8 @@ func (r agyRecord) MetaStamp(dbRows map[string]map[string]string) string {
 }
 
 func (r agyRecord) SubagentUsages(*Env) SubagentUsages {
-	return SubagentUsages{NewModelSubagents("agy-children", agystore.HistoryUsage(r.agyDir, r.path))}
+	m := NewModelSubagents("agy-children", agystore.HistoryUsage(r.agyDir, r.path))
+	return SubagentUsages{tally: &m}
 }
 
 func (r agyRecord) ReadSubagentChunk(_ *Env, offset, line int64, chunk int) (SubagentChunk, error) {

@@ -106,18 +106,6 @@ const (
 	HistoryPage = 400
 )
 
-// SwitchedModel 返回最后一次真实回答之后终端里 /model 换成的模型显示名；之后已有回答或没换过时为空。
-func SwitchedModel(t *harness.Timeline) string {
-	if len(t.Switches) == 0 {
-		return ""
-	}
-	last := t.Switches[len(t.Switches)-1]
-	if _, _, answered := LastAnswer(t.Events[last.At:]); answered {
-		return ""
-	}
-	return last.Name
-}
-
 // ReadHistory 读取一页历史记录并附上模型、思考强度、任务清单种子和子代理用量事件。
 func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 	if !e.InsideRoot(req.File) {
@@ -143,18 +131,17 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		start = PageStart(PageStarts(t.Events), end, HistoryPage)
 	}
 	res := conv.HistoryResult{
-		Skipped:       start,
-		TodoSeed:      TodoSeed(t.Events[:start]),
-		Speed:         t.MetaSpeed,
-		SwitchedModel: SwitchedModel(t),
-		HookSeen:      t.HookSeen,
+		Skipped:  start,
+		TodoSeed: TodoSeed(t.Events[:start]),
+		Speed:    t.MetaSpeed,
+		HookSeen: t.HookSeen,
 	}
 	// 例如点击通知时列表还没到。用整份记录的首句，不能取当前页的第一条；标题与自定义标记用全量 TitleInfo，避免超 128 KiB 记录漏扫中间段 custom-title。
 	if req.NeedTitle || (!req.Paging && req.Cwd == "") {
 		if req.NeedTitle {
 			res.Title, res.TitleCustom = rec.TitleInfo()
 		}
-		if summary, ok, err := rec.Summarize(nil); err == nil && ok {
+		if summary, ok, err := rec.Summarize(); err == nil && ok {
 			summary = cleanSummary(summary)
 			if req.NeedTitle {
 				if res.Title == "" {
@@ -190,7 +177,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		if t.FullUsage != nil {
 			res.FullUsage, subagents = t.FullUsage()
 		} else {
-			subagents = historySubagents(e, t, rec, page, end == n)
+			subagents = historySubagents(e, rec, page, end == n)
 		}
 		if end == n {
 			res.UsageBaseline = subagents.Baseline()
@@ -249,12 +236,9 @@ func withSubagentUsage(page []conv.HistoryEvent, subagents harness.SubagentUsage
 	return events
 }
 
-func historySubagents(e *harness.Env, t *harness.Timeline, rec harness.Record, page []conv.HistoryEvent, atEnd bool) harness.SubagentUsages {
+func historySubagents(e *harness.Env, rec harness.Record, page []conv.HistoryEvent, atEnd bool) harness.SubagentUsages {
 	if !atEnd && !pageHasToolUse(page) {
 		return harness.EmptySubagentUsages()
-	}
-	if t.Usages != nil {
-		return t.Usages(e)
 	}
 	return rec.SubagentUsages(e)
 }

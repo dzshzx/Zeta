@@ -3,8 +3,6 @@ package conv
 import (
 	"cmp"
 	"errors"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -32,19 +30,14 @@ func (c *Conversation) initTitle(text string, m Message, client int) {
 
 // autoTitle 管理对话的自动标题：向支持该能力的工具发控制请求 generate_session_title（带 persist）起短标题，
 // 写进会话记录并在应答里带回 title。首轮起名时，内容不到 10 个字或是纯斜杠命令会等下一轮再试，最多试 3 轮。
-// 对支持长对话重评的工具（Caps.AutoTitleReeval），首次起名或载入已有自动标题后每经过 titleReevalTurns 轮正常完成对话，
-// 带上 current_title 与首尾窗口上下文再次评估；用户手动改名或清空对话后停止重评。
 type autoTitle struct {
 	attempts int
 	pending  bool
-	titled   bool
 }
 
 const (
 	titleAttempts       = 3
-	titleReevalTurns    = 4
 	titleMaxDescription = 1500 // 交给工具起标题的内容最多这么多字
-	titleReevalHead     = 400  // 长对话重评时保留的开头字数，其余配额给最新对话
 	titleMinDescription = 10   // 少于 10 个字不起标题
 )
 
@@ -82,25 +75,6 @@ func runePrefix(s string, limit int) string {
 	return s
 }
 
-func runeSuffix(s string, limit int) string {
-	if limit <= 0 {
-		return ""
-	}
-	total := utf8.RuneCountInString(s)
-	if total <= limit {
-		return s
-	}
-	skip := total - limit
-	n := 0
-	for i := range s {
-		if n == skip {
-			return s[i:]
-		}
-		n++
-	}
-	return ""
-}
-
 // collectPrefix 从 items[start:] 正向拼接有效正文，最多收集 limit 个 rune；truncated 表示是否超出 limit。
 func collectPrefix(items []*transcript.Item, start, limit int) (string, bool) {
 	var b strings.Builder
@@ -128,55 +102,13 @@ func collectPrefix(items []*transcript.Item, start, limit int) (string, bool) {
 	return strings.TrimSpace(b.String()), false
 }
 
-// collectSuffix 从 items[start:] 末尾逆序提取最多 limit 个 rune 的最新正文。
-func collectSuffix(items []*transcript.Item, start, limit int) string {
-	var chunks []string
-	count := 0
-	for i := len(items) - 1; i >= start && count < limit; i-- {
-		text := describeItemText(items[i])
-		if text == "" {
-			continue
-		}
-		if count > 0 {
-			if count+2 >= limit {
-				break
-			}
-			chunks = append(chunks, "\n\n")
-			count += 2
-		}
-		rc := utf8.RuneCountInString(text)
-		if count+rc > limit {
-			chunks = append(chunks, runeSuffix(text, limit-count))
-			break
-		}
-		chunks = append(chunks, text)
-		count += rc
-	}
-	slices.Reverse(chunks)
-	return strings.TrimSpace(strings.Join(chunks, ""))
-}
-
 // describe 把本次会话的提问和回答交给工具起初始标题。带参数的命令只取任务正文。
 func describe(items []*transcript.Item) string {
 	s, _ := collectPrefix(items, lastClearIndex(items), titleMaxDescription)
 	return s
 }
 
-// describeWindow 为长对话重评拼接首尾窗口：超过上限时保留开头与最新段落，确保主题转移能被看到。
-func describeWindow(items []*transcript.Item) string {
-	start := lastClearIndex(items)
-	full, truncated := collectPrefix(items, start, titleMaxDescription)
-	if !truncated {
-		return full
-	}
-	const sep = "\n…\n"
-	tailLen := titleMaxDescription - titleReevalHead - len([]rune(sep))
-	head := strings.TrimSpace(runePrefix(full, titleReevalHead))
-	tail := collectSuffix(items, start, tailLen)
-	return head + sep + tail
-}
-
-// requestTitle：一轮正常结束后，请支持自动起名的工具起初始标题或在长对话中重评标题。
+// requestTitle：一轮正常结束后，请支持自动起名的工具起初始标题。
 func (c *Conversation) requestTitle() {
 	t, p := c.autoName, c.proc
 	if t == nil || p == nil || t.pending {
@@ -187,12 +119,10 @@ func (c *Conversation) requestTitle() {
 		return
 	}
 	if len(c.options) == 0 || !c.autoTitleEnabled() {
-		if !t.titled {
-			c.autoName = nil
-		}
+		c.autoName = nil
 		return
 	}
-	if t.titled || t.attempts >= titleAttempts {
+	if t.attempts >= titleAttempts {
 		c.autoName = nil
 		return
 	}
@@ -390,14 +320,4 @@ func (c *Conversation) renameDiskAt(file, title string) (string, error) {
 
 func (c *Conversation) autoTitleEnabled() bool {
 	return c.deps.coreSettings().AutoTitle
-}
-
-var modelName = regexp.MustCompile(`^([A-Z][a-z]+) (\d+(?:\.\d{1,2})*)$`)
-
-func modelIDOfName(name string) string {
-	m := modelName.FindStringSubmatch(name)
-	if m == nil {
-		return ""
-	}
-	return "claude-" + strings.ToLower(m[1]) + "-" + strings.ReplaceAll(m[2], ".", "-")
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/nextsuggest"
-	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 // SearchMatch 是一个会话里的第一处命中。
@@ -39,7 +38,6 @@ type cachedSummary struct {
 	metaStamp string
 	s         harness.Summary
 	ok        bool
-	hasReply  bool
 }
 
 // SummaryCache 缓存旧会话记录的标题和预览概要。
@@ -73,7 +71,7 @@ func (c *SummaryCache) get(f SessionFileMeta, dbRows map[string]map[string]strin
 			return e.s, e.ok
 		}
 	}
-	s, ok, err := f.record.Summarize(nil)
+	s, ok, err := f.record.Summarize()
 	if err != nil {
 		return harness.Summary{}, false
 	}
@@ -86,43 +84,10 @@ func (c *SummaryCache) get(f SessionFileMeta, dbRows map[string]map[string]strin
 			metaStamp: stamp,
 			s:         s,
 			ok:        ok,
-			hasReply:  s.FullReply || s.Replied > 0,
 		}
 		c.mu.Unlock()
 	}
 	return s, ok
-}
-
-func (c *SummaryCache) ensureReply(f SessionFileMeta, sum harness.Summary) harness.Summary {
-	if sum.FullReply || sum.Replied > 0 || !f.Exists {
-		return sum
-	}
-	size, mtime := f.Size, f.MtimeNs
-	if c != nil {
-		c.mu.RLock()
-		e, ok := c.entries[f.Path]
-		c.mu.RUnlock()
-		if ok && e.size == size && e.mtime == mtime && e.hasReply {
-			return e.s
-		}
-	}
-	full, ok, err := f.record.Summarize(&sessionstore.ReplyMark{})
-	if err != nil || !ok {
-		return sum
-	}
-	full = cleanSummary(full)
-	if c != nil {
-		c.mu.Lock()
-		c.entries[f.Path] = cachedSummary{
-			size:     size,
-			mtime:    mtime,
-			s:        full,
-			ok:       true,
-			hasReply: true,
-		}
-		c.mu.Unlock()
-	}
-	return full
 }
 
 func (c *SummaryCache) pruneMissing(files []SessionFileMeta) {
@@ -259,7 +224,6 @@ func searchOlderSessions(ctx context.Context, e *harness.Env, cache *SummaryCach
 		if !matchedSummary {
 			continue
 		}
-		sum = cache.ensureReply(f, sum)
 		done.Matched++
 		found(SearchMatch{
 			ID:      cmp.Or(sum.ID, f.record.SessionID()),

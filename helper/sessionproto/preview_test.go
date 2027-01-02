@@ -149,14 +149,14 @@ func TestThinkingPreviewExcerpt(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := ThinkingPreviewExcerpt(tc.in, tc.limit); got != tc.want {
+			if got := joinPreviewLines([]string{tc.in}, tc.limit, cleanThinkingLine); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
 	}
 
-	if got := ThinkingStepsExcerpt([]string{"", "第一段思考：核对工具流分组。", "   \n---\n", "第二段思考：补充折叠预览。"}, MaxThinkingExcerptRunes); got != "第一段思考：核对工具流分组。 第二段思考：补充折叠预览。" {
-		t.Fatalf("ThinkingStepsExcerpt got %q", got)
+	if got := joinPreviewLines([]string{"", "第一段思考：核对工具流分组。", "   \n---\n", "第二段思考：补充折叠预览。"}, MaxThinkingExcerptRunes, cleanThinkingLine); got != "第一段思考：核对工具流分组。 第二段思考：补充折叠预览。" {
+		t.Fatalf("joinPreviewLines got %q", got)
 	}
 }
 
@@ -243,7 +243,7 @@ func TestClipRunesKeepsClustersWhole(t *testing.T) {
 
 func TestThinkingPreviewExcerptKeepsTablesAndLinksReadable(t *testing.T) {
 	in := "见 [说明](https://example.com/a)：\n\n| 文件 | 用途 |\n|---|---|\n| `a.go` | 入口 |\n\n```go\nrun()\n```"
-	if got, want := ThinkingPreviewExcerpt(in, MaxThinkingExcerptRunes), "见 说明： 文件 · 用途 a.go · 入口 run()"; got != want {
+	if got, want := joinPreviewLines([]string{in}, MaxThinkingExcerptRunes, cleanThinkingLine), "见 说明： 文件 · 用途 a.go · 入口 run()"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }

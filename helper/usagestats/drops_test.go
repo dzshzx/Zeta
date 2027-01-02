@@ -40,7 +40,7 @@ func TestCycleReportSplitsAtDrop(t *testing.T) {
 	}
 	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+1500), 10.0, resets)
 	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+2500), 20.0, resets)
-	if _, err := ctx.AddReading("agy:agy-a", "claude_gpt", 10080, float64(begin+4500), 2.0, resets, floatp(20.0)); err != nil {
+	if _, err := ctx.AddReadingFull("agy:agy-a", "agy", "agy-a", "", "claude_gpt", 10080, float64(begin+4500), 2.0, 1, resets, floatp(20.0)); err != nil {
 		t.Fatal(err)
 	}
 	mustAddReading(t, ctx, "agy:agy-a", "claude_gpt", 10080, float64(begin+6500), 12.0, resets)

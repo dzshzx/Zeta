@@ -178,27 +178,6 @@ func (t *TodoSeedReducer) Steps() []*transcript.Step {
 	return steps
 }
 
-// ReduceTodoSeed 从若干历史事件里挑出清单工具调用与对应结果，归约成任务清单可接续的工具步骤。
-func ReduceTodoSeed(events []HistoryEvent) []*transcript.Step {
-	var b TodoSeedReducer
-	for _, ev := range events {
-		if ev.Message == nil {
-			continue
-		}
-		for _, blk := range ev.Message.Content.Blocks {
-			switch {
-			case ev.Type == "assistant" && blk.Type == "tool_use":
-				in := blk.Input
-				b.AddToolUse(ev.Message.ID, blk.ID, blk.Name, func() json.RawMessage { return in })
-			case ev.Type == "user" && blk.Type == "tool_result":
-				ct := blk.Content
-				b.AddToolResult(blk.ToolUseID, blk.IsError, func() transcript.Content { return ct })
-			}
-		}
-	}
-	return b.Steps()
-}
-
 type todoBoard struct {
 	tasks    map[string]sessionproto.Todo
 	order    []string

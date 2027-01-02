@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -491,26 +493,33 @@ func TestAgentTreeWillRetryMidAssistantToolsAndPostCompleteEvents(t *testing.T) 
 	assertStatus(closedMidID, sessionproto.AgentNodeStopped)
 	assertStatus(turnFailedID, sessionproto.AgentNodeFailed)
 
-	retryMeta := r.inspectChildRollout(codexDir, retryDoneID, r.resolveRolloutPath(codexDir, retryDoneID))
+	inspectChild := func(id, path string) conv.SubagentMeta {
+		meta := r.readRolloutScan(codexDir, path, fsutil.StatFile(path)).subagentMeta(id)
+		if meta.Finished && isActiveCodexHolder(id) {
+			meta.Finished = false
+		}
+		return meta
+	}
+	retryMeta := inspectChild(retryDoneID, r.resolveRolloutPath(codexDir, retryDoneID))
 	if !retryMeta.Finished || retryMeta.Failed || retryMeta.Stopped {
-		t.Fatalf("inspectChildRollout(retryDone) = %+v, want Finished=true", retryMeta)
+		t.Fatalf("inspectChild(retryDone) = %+v, want Finished=true", retryMeta)
 	}
-	midMeta := r.inspectChildRollout(codexDir, midToolRunID, r.resolveRolloutPath(codexDir, midToolRunID))
+	midMeta := inspectChild(midToolRunID, r.resolveRolloutPath(codexDir, midToolRunID))
 	if midMeta.Finished || midMeta.Failed || midMeta.Stopped {
-		t.Fatalf("inspectChildRollout(midTool) = %+v, want unfinished", midMeta)
+		t.Fatalf("inspectChild(midTool) = %+v, want unfinished", midMeta)
 	}
-	failMeta := r.inspectChildRollout(codexDir, turnFailedID, r.resolveRolloutPath(codexDir, turnFailedID))
+	failMeta := inspectChild(turnFailedID, r.resolveRolloutPath(codexDir, turnFailedID))
 	if !failMeta.Failed || failMeta.Finished {
-		t.Fatalf("inspectChildRollout(turnFailed) = %+v, want Failed=true", failMeta)
+		t.Fatalf("inspectChild(turnFailed) = %+v, want Failed=true", failMeta)
 	}
 	retryOnlyID := "019c5555-0000-7000-8000-000000000006"
 	retryOnlyPath := writeRollout(t, codexDir, "08", retryOnlyID, []string{
 		`{"ordinal":1,"timestamp":"2026-12-08T06:00:01Z","type":"event_msg","payload":{"type":"task_started"}}`,
 		`{"ordinal":2,"timestamp":"2026-12-08T06:00:02Z","type":"event_msg","payload":{"type":"error","will_retry":true,"message":"retrying"}}`,
 	})
-	retryOnlyMeta := r.inspectChildRollout(codexDir, retryOnlyID, retryOnlyPath)
+	retryOnlyMeta := inspectChild(retryOnlyID, retryOnlyPath)
 	if retryOnlyMeta.Failed || retryOnlyMeta.Finished {
-		t.Fatalf("inspectChildRollout(will_retry) = %+v, want neither failed nor finished", retryOnlyMeta)
+		t.Fatalf("inspectChild(will_retry) = %+v, want neither failed nor finished", retryOnlyMeta)
 	}
 }
 

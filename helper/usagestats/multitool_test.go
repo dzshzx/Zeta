@@ -38,7 +38,7 @@ func TestCodexAstraRepriceOnce(t *testing.T) {
 	src := toolSource(acctlog.ToolCodex, "codex-a")
 	cases := []struct {
 		key, model, tier string
-		source           Source
+		source           *builtInToolSource
 		old, want        float64
 	}{
 		{"astra62", "gpt-6.2-astra-2026-11-17", "ultrafast", src, 8.64, 7.20},
@@ -259,8 +259,18 @@ func TestCodexIngestZstPricingPoolsAndMultiAccount(t *testing.T) {
 		t.Errorf("GPT-6 Astra fast 事件不符: %+v", r0)
 	}
 	stdBook, _ := ctx.Book(codexPrimary, false)
-	stdEv := eventFromRow(mustQuery(t, ctx, "SELECT * FROM events WHERE tool='codex' ORDER BY ts LIMIT 1")[0])
-	stdEv.Tier = "standard"
+	r0Row := mustQuery(t, ctx, "SELECT * FROM events WHERE tool='codex' ORDER BY ts LIMIT 1")[0]
+	stdEv := &Event{
+		Source: r0Row.Str("source"), Tool: r0Row.Str("tool"), Account: r0Row.Str("account"), AccountID: r0Row.Str("account_id"),
+		Ukey: r0Row.Str("ukey"), Ts: r0Row.Float("ts"), File: r0Row.Str("file"), Model: r0Row.StrP("model"),
+		Tier: "standard", FreshInputTokens: r0Row.Int("fresh_input_tokens"),
+		CachedInputTokens: r0Row.Int("cached_input_tokens"), CacheWrite5mTokens: r0Row.Int("cache_write_5m_tokens"),
+		CacheWrite1hTokens: r0Row.Int("cache_write_1h_tokens"), OutputTokens: r0Row.Int("output_tokens"),
+		ReasoningTokens: r0Row.Int("reasoning_tokens"), AutoApproved: r0Row.Int("auto_approved") != 0,
+		LimitID: r0Row.StrP("limit_id"), CycleResets: r0Row.IntP("cycle_resets"), Cost: r0Row.FloatP("cost"),
+		PriceID: r0Row.IntP("price_id"), Agent: r0Row.StrP("agent"), Effort: r0Row.StrP("effort"),
+		Origin: r0Row.StrP("origin"), Seq: r0Row.Int("seq"),
+	}
 	stdCost, _ := stdBook.Cost(stdEv)
 	if stdCost == nil || !approx(*stdCost, 1.70) || !approx(r0.Float("cost"), 4.25) {
 		t.Errorf("GPT-6 Astra fast cost=%v, standard=%v（期望 4.25 / 1.70）", r0.Float("cost"), stdCost)

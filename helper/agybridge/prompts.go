@@ -594,18 +594,6 @@ func (l *lazyPermInput) get() map[string]any {
 	return l.m
 }
 
-func parsePermRules(rules []string) []bridgekit.PermRule {
-	return bridgekit.ParsePermRules(rules)
-}
-
-func matchesPermRules(toolName string, rawInput json.RawMessage, rules []string) bool {
-	if len(rules) == 0 {
-		return false
-	}
-	inCache := lazyPermInput{raw: rawInput}
-	return matchesParsedPermRules(toolName, &inCache, parsePermRules(rules))
-}
-
 func matchesParsedPermRules(toolName string, inCache *lazyPermInput, rules []bridgekit.PermRule) bool {
 	if len(rules) == 0 {
 		return false

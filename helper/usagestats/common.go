@@ -153,19 +153,6 @@ func isoOf(ts float64) string {
 	return time.Unix(int64(sec), int64(frac*1e9)).Local().Format("2006-01-02T15:04:05-07:00")
 }
 
-// parseTs 解析日志里的 ISO 8601 时间戳（Z 或带偏移）为 epoch 秒；不带时区的按本地时间。
-func parseTs(value string) (float64, error) {
-	t, err := time.Parse(time.RFC3339Nano, strings.Replace(value, "Z", "+00:00", 1))
-	if err != nil {
-		var naive error
-		t, naive = time.ParseInLocation("2006-01-02T15:04:05.999999999", value, time.Local)
-		if naive != nil {
-			return 0, lineErr("时间戳 %q 不是 ISO 8601 写法", value)
-		}
-	}
-	return float64(t.UnixMicro()) / 1e6, nil
-}
-
 // lineError 是单行日志字段缺失或结构异常时的错误；只跳过这一行，同一文件的其他行照常入库。
 // 文本写明字段与期望类型，只进 warning 给人看。
 type lineError struct{ msg string }

@@ -110,7 +110,7 @@ func TestDiagReadableOnlyThoseThreePlaces(t *testing.T) {
 		"/home/u/.cache/zeta/stderr/x.log",
 		"/home/u/.cache/zeta/hosts/abc/err.log",
 	} {
-		if !sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), p) {
+		if _, ok := sysops.DiagReadableRoot(e.Hosts, e.DiagCache(), e.DebugLogSources(), p); !ok {
 			t.Errorf("%s 应能读", p)
 		}
 	}
@@ -130,7 +130,7 @@ func TestDiagReadableOnlyThoseThreePlaces(t *testing.T) {
 		"/home/u/.gemini/antigravity-cli/antigravity-oauth-token",
 		"/etc/passwd",
 	} {
-		if sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), p) {
+		if _, ok := sysops.DiagReadableRoot(e.Hosts, e.DiagCache(), e.DebugLogSources(), p); ok {
 			t.Errorf("%s 不该能读", p)
 		}
 	}

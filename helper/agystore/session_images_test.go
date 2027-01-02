@@ -295,9 +295,10 @@ func TestOffloadedStepMediaAndUserUploadedHistory(t *testing.T) {
 	mustWrite(t, filepath.Join(logsMediaDir, "step_27_media_0.png"), testPNG("dup-shot"))
 	mustWrite(t, filepath.Join(uploadDir, "uploaded_media_1.jpg"), testPNG("native-upload"))
 	mustWrite(t, filepath.Join(uploadDir, "uploaded_media_2.jpg"), testPNG("zeta-upload"))
-	// 第 1 轮同时写 .zeta_images/，验证去重不显示两份；第 2 轮仅写 .zeta_images/，验证旧版回退。
-	SaveUserImages(agyDir, imageTestSID, 1, []ImageInput{{MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(testPNG("zeta-upload"))}})
-	SaveUserImages(agyDir, imageTestSID, 2, []ImageInput{{MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(testPNG("legacy-zeta"))}})
+	// 第 1 轮同时置入旧版 .zeta_images/，验证去重不显示两份；第 2 轮仅置入 .zeta_images/，验证只读回放。
+	mustWrite(t, filepath.Join(brain, ".zeta_images", "t1-0.png"), testPNG("zeta-upload"))
+	mustWrite(t, filepath.Join(brain, ".zeta_images", "t2-0.png"), testPNG("legacy-zeta"))
+	mustWrite(t, filepath.Join(brain, ".zeta_images.json"), []byte(`[{"turn":1,"file":"t1-0.png","mediaType":"image/png"},{"turn":2,"file":"t2-0.png","mediaType":"image/png"}]`))
 
 	lines := []string{
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>终端发的图</USER_REQUEST>","media":[{"mime_type":"image/jpeg","uri":"/home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.user_uploaded/uploaded_media_1.jpg"}]}`,

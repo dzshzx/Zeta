@@ -110,16 +110,6 @@ type Manager struct {
 	HeldElsewhere func(harness, session string) bool
 }
 
-// Start 使用默认 Manager 启动或复用托管进程并建立附着连接。
-func Start(opts StartOptions) (*Link, error) {
-	return (&Manager{HeldElsewhere: opts.HeldElsewhere}).Start(opts)
-}
-
-// Attach 使用默认 Manager 连接到已运行的托管进程 key。
-func Attach(key string, from int) (*Link, error) {
-	return (&Manager{}).Attach(key, from)
-}
-
 // Stop 在后台向托管进程 key 发送优雅停止指令，返回在指令发完时关闭的通道。
 func Stop(key string) <-chan struct{} {
 	done := make(chan struct{})
@@ -402,7 +392,7 @@ func (m *Manager) lockHosts() (func(), error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
 	}
-	return fsutil.LockFile(filepath.Join(root, ".lock"))
+	return filelock.LockFile(filepath.Join(root, ".lock"))
 }
 
 func (m *Manager) spawnDaemon(opts StartOptions, harness string, deadline time.Time) error {

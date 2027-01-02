@@ -164,7 +164,7 @@ func ingestAgyStep(ctx *Context, attrib *toolAttribution, graph *agystore.Sessio
 	rootID, parentID, agentName := graph.RootOf(step.SessionID), graph.ParentOf(step.SessionID), graph.AgentOf(step.SessionID)
 
 	acct, acctID, isTarget := attrib.resolve(step.SessionID, rootID, step.Ts)
-	var dst Source
+	var dst *builtInToolSource
 	if isTarget {
 		dst = agyTargetSrc
 	} else {

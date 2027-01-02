@@ -25,11 +25,6 @@ type SessionLedgerReader struct {
 	children map[string]*ledgerChildCache
 }
 
-// NewSessionLedgerReader 构造带独立缓存与执行树读取器的 Antigravity 会话账本读取器。
-func NewSessionLedgerReader() *SessionLedgerReader {
-	return NewSessionLedgerReaderWithTree(NewAgentTreeReader(NewSharedCache(), nil))
-}
-
 // NewSessionLedgerReaderWithTree 构造复用外部 AgentTreeReader（及其 SharedCache）的会话账本读取器。
 func NewSessionLedgerReaderWithTree(tree *AgentTreeReader) *SessionLedgerReader {
 	if tree == nil {
@@ -159,29 +154,6 @@ func ForgetDefaultSessionLedger(agyDir, sessionID string, extraIDs ...string) {
 	nodes := append(defaultAgentTreeReader.KnownDescendants(agyDir, sessionID), extraIDs...)
 	defaultAgentTreeReader.Forget(agyDir, sessionID)
 	defaultSessionLedgerReader.Forget(agyDir, sessionID, nodes...)
-}
-
-// SessionLedger 复用 ReadTimeline 已读解的父会话步骤生成完整账本快照，避免首次打开二次读盘。
-func (tl *Timeline) SessionLedger(agyDir, parentTranscript string) *usage.LedgerSnapshot {
-	if tl == nil {
-		return nil
-	}
-	parsedDir, sid, ok := ParseTranscriptPath(parentTranscript)
-	if !ok {
-		return nil
-	}
-	if agyDir == "" {
-		agyDir = parsedDir
-	}
-	if tl.steps == nil {
-		return defaultSessionLedgerReader.ReadSession(agyDir, sid)
-	}
-	mainSteps, invoked := extractLedgerMainSteps(agyDir, sid, tl.steps, nil)
-	snap, _, dbOK := defaultSessionLedgerReader.buildSnapshot(agyDir, sid, mainSteps, invoked, false)
-	if !dbOK {
-		return nil
-	}
-	return snap
 }
 
 // ConversationUsage 单次遍历父会话与全部后代子会话，同时生成账本快照与历史子代理按模型汇总，

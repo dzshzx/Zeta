@@ -128,30 +128,29 @@ type Conversation struct {
 	liveOutputBg           map[string]bool
 	phoneGUIHints          map[string]string
 
-	model              *string // 这个对话指定的模型；nil 是不指定
-	reportedModel      string  // CLI 报的、实际在用的模型
-	switchedInTerminal string
-	effort             string // 这个对话显式覆盖的思考强度；空串为跟随默认
-	effortTouched      bool   // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
-	modelGen           uint64 // 模型/强度/模式变更代际，用于丢弃晚到的 set_config_option 过期回包
-	effortGen          uint64
-	modeGen            uint64
-	speed              speed
-	configOptions      []bridgeproto.ConfigOption // ACP 动态下发的会话配置项（能力 1）
-	lastStopReason     string                     // 本轮或上一轮的原生 stop_reason（能力 2）
-	agent              string
-	extraDirs          []string
-	sandbox            bool
-	modes              modes
-	configPermissions  map[string]string
-	configPermsMeta    *bridgeproto.ConfigPermissionsMeta
-	allow              allowAll
-	rawCommands        json.RawMessage
-	commands           json.RawMessage
-	models             json.RawMessage
-	usage              *usage.Tracker
-	tasks              *tasks.Board
-	backgroundTasks    int
+	model             *string // 这个对话指定的模型；nil 是不指定
+	reportedModel     string  // CLI 报的、实际在用的模型
+	effort            string  // 这个对话显式覆盖的思考强度；空串为跟随默认
+	effortTouched     bool    // 历史加载完成前用户已调整思考强度，阻止延迟返回的历史记录回填旧的 applied_effort
+	modelGen          uint64  // 模型/强度/模式变更代际，用于丢弃晚到的 set_config_option 过期回包
+	effortGen         uint64
+	modeGen           uint64
+	speed             speed
+	configOptions     []bridgeproto.ConfigOption // ACP 动态下发的会话配置项（能力 1）
+	lastStopReason    string                     // 本轮或上一轮的原生 stop_reason（能力 2）
+	agent             string
+	extraDirs         []string
+	sandbox           bool
+	modes             modes
+	configPermissions map[string]string
+	configPermsMeta   *bridgeproto.ConfigPermissionsMeta
+	allow             allowAll
+	rawCommands       json.RawMessage
+	commands          json.RawMessage
+	models            json.RawMessage
+	usage             *usage.Tracker
+	tasks             *tasks.Board
+	backgroundTasks   int
 
 	proc      *process
 	lastReply string // 最近一条回复的消息 id，手机工具据此换控件编号

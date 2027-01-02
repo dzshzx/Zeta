@@ -139,7 +139,7 @@ func (ctx *Context) warnings() []string {
 }
 
 // Book 按工具缓存 PriceBook：同一工具下的来源拿到同一本。
-func (ctx *Context) Book(src Source, reload bool) (*PriceBook, error) {
+func (ctx *Context) Book(src *builtInToolSource, reload bool) (*PriceBook, error) {
 	tool := src.Tool()
 	if book, ok := ctx.books[tool]; ok && !reload {
 		return book, nil
@@ -153,7 +153,7 @@ var testHookAddEvent func(ev *Event) error
 
 // AddEvent 写入一次请求；后到的记录只在 output 计数更完整时覆盖计数，模型与速度档修正时也重算金额，
 // 角色与 effort 只补空值。返回是否写入或更新了行。
-func (ctx *Context) AddEvent(src Source, ev *Event) (bool, error) {
+func (ctx *Context) AddEvent(src *builtInToolSource, ev *Event) (bool, error) {
 	if testHookAddEvent != nil {
 		if err := testHookAddEvent(ev); err != nil {
 			return false, err
@@ -299,19 +299,6 @@ func (ctx *Context) bookForTool(tool string) (*PriceBook, error) {
 	return ctx.Book(sp.primary, false)
 }
 
-// AddReading 写入一条额度读数（默认按数值是否整数推断步长）；完整字段走 AddReadingFull。
-func (ctx *Context) AddReading(source, limitID string, window int64, ts, used float64, resets int64, droppedFrom *float64) (bool, error) {
-	tool, acct, ok := parseSourceKey(source)
-	if !ok {
-		return false, fmt.Errorf("非法读数来源：%q", source)
-	}
-	step := 0.0
-	if used == math.Trunc(used) {
-		step = 1.0
-	}
-	return ctx.addReading(source, tool, acct, "", limitID, window, ts, used, step, resets, droppedFrom, nil, 0)
-}
-
 // AddReadingFull 写入一条显式携带工具、账号 ID 与精度步长的本机额度读数。
 func (ctx *Context) AddReadingFull(source, tool, account, accountID, limitID string, window int64, ts, used, step float64, resets int64, droppedFrom *float64) (bool, error) {
 	return ctx.addReading(source, tool, account, accountID, limitID, window, ts, used, step, resets, droppedFrom, nil, 0)
@@ -343,13 +330,13 @@ type ingestFunc func(ctx *Context, path, name string, offset int64, state *fileS
 
 // SyncFiles 增量读取各文件，进度与状态写回 files 表；finish 在全部文件读完、提交之前调用。
 // 请求、读数、读取进度与 finish 的写入在同一事务里：中途出错整轮回滚，下次从上次的进度重读。
-func (ctx *Context) SyncFiles(src Source, paths []string, nameOf func(string) string, ingest ingestFunc, finish func(*Context) error) (SyncStats, error) {
+func (ctx *Context) SyncFiles(src *builtInToolSource, paths []string, nameOf func(string) string, ingest ingestFunc, finish func(*Context) error) (SyncStats, error) {
 	var stats SyncStats
 	err := ctx.DB.Tx(func() error { return ctx.syncFiles(src, paths, nameOf, ingest, finish, &stats) })
 	return stats, err
 }
 
-func (ctx *Context) syncFiles(src Source, paths []string, nameOf func(string) string, ingest ingestFunc, finish func(*Context) error, stats *SyncStats) error {
+func (ctx *Context) syncFiles(src *builtInToolSource, paths []string, nameOf func(string) string, ingest ingestFunc, finish func(*Context) error, stats *SyncStats) error {
 	rows, err := ctx.DB.Query("SELECT * FROM files WHERE source=?", src.Name())
 	if err != nil {
 		return err
@@ -406,22 +393,8 @@ func (ctx *Context) syncFiles(src Source, paths []string, nameOf func(string) st
 	return nil
 }
 
-func eventFromRow(r Row) *Event {
-	return &Event{
-		Source: r.Str("source"), Tool: r.Str("tool"), Account: r.Str("account"), AccountID: r.Str("account_id"),
-		Ukey: r.Str("ukey"), Ts: r.Float("ts"), File: r.Str("file"), Model: r.StrP("model"),
-		Tier: r.Str("tier"), FreshInputTokens: r.Int("fresh_input_tokens"),
-		CachedInputTokens: r.Int("cached_input_tokens"), CacheWrite5mTokens: r.Int("cache_write_5m_tokens"),
-		CacheWrite1hTokens: r.Int("cache_write_1h_tokens"), OutputTokens: r.Int("output_tokens"),
-		ReasoningTokens: r.Int("reasoning_tokens"), AutoApproved: r.Int("auto_approved") != 0,
-		LimitID: r.StrP("limit_id"), CycleResets: r.IntP("cycle_resets"), Cost: r.FloatP("cost"),
-		PriceID: r.IntP("price_id"), Agent: r.StrP("agent"), Effort: r.StrP("effort"),
-		Origin: r.StrP("origin"), Seq: r.Int("seq"),
-	}
-}
-
 // RepriceMissing 只给缺价的请求补算金额。
-func (ctx *Context) RepriceMissing(src Source) error {
+func (ctx *Context) RepriceMissing(src *builtInToolSource) error {
 	book, err := ctx.Book(src, false)
 	if err != nil {
 		return err

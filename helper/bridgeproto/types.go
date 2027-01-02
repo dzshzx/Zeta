@@ -7,14 +7,12 @@ import (
 
 // 常见状态与生命周期常量。
 const (
-	LifecycleQueued    = "queued"
 	LifecycleStarted   = "started"
 	LifecycleCompleted = "completed"
 	LifecycleCancelled = "cancelled"
 
 	StatusIdle           = "idle"
 	StatusRunning        = "running"
-	StatusRequesting     = "requesting"
 	StatusCompacting     = "compacting"
 	StatusRequiresAction = "requires_action"
 
@@ -23,13 +21,10 @@ const (
 
 // 原生 stop_reason 常量（保留原生字符串，同时支持任何未列举的未来取值）。
 const (
-	StopReasonEndTurn         = "end_turn"
-	StopReasonMaxTokens       = "max_tokens"
-	StopReasonMaxTurnRequests = "max_turn_requests"
-	StopReasonRefusal         = "refusal"
-	StopReasonCancelled       = "cancelled"
-	StopReasonToolUse         = "tool_use"
-	StopReasonStopSequence    = "stop_sequence"
+	StopReasonEndTurn   = "end_turn"
+	StopReasonMaxTokens = "max_tokens"
+	StopReasonRefusal   = "refusal"
+	StopReasonCancelled = "cancelled"
 )
 
 // 轮次结局常量。
@@ -321,10 +316,8 @@ func LookupPermissionOptionKind(opts []PermissionOption, optionID string) (Permi
 type TaskType string
 
 const (
-	TaskTypeLocalAgent  TaskType = "local_agent"
-	TaskTypeLocalBash   TaskType = "local_bash"
-	TaskTypeWorkflow    TaskType = "workflow"
-	TaskTypeSwarmMember TaskType = "swarm_member"
+	TaskTypeLocalAgent TaskType = "local_agent"
+	TaskTypeLocalBash  TaskType = "local_bash"
 )
 
 // BackgroundTaskSummary 表示当前活跃的单个后台任务或子代理摘要。
@@ -341,12 +334,10 @@ type BackgroundTaskSummary struct {
 type SubagentControlOp string
 
 const (
-	SubagentOpQuery   SubagentControlOp = "query"
-	SubagentOpSend    SubagentControlOp = "send"
-	SubagentOpStop    SubagentControlOp = "stop"
-	SubagentOpKill    SubagentControlOp = "kill"
-	SubagentOpKillAll SubagentControlOp = "kill_all"
-	SubagentOpList    SubagentControlOp = "list"
+	SubagentOpQuery SubagentControlOp = "query"
+	SubagentOpSend  SubagentControlOp = "send"
+	SubagentOpStop  SubagentControlOp = "stop"
+	SubagentOpList  SubagentControlOp = "list"
 )
 
 // SubagentControlRequest 是子代理控制请求载荷。

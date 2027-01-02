@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/prompt"
@@ -170,9 +171,10 @@ func TestMatchesPermRules(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := matchesPermRules(tc.tool, json.RawMessage(tc.input), tc.rules)
+			in := lazyPermInput{raw: json.RawMessage(tc.input)}
+			got := matchesParsedPermRules(tc.tool, &in, bridgekit.ParsePermRules(tc.rules))
 			if got != tc.want {
-				t.Fatalf("matchesPermRules(%q, %s, %v) = %v, want %v", tc.tool, tc.input, tc.rules, got, tc.want)
+				t.Fatalf("matchesParsedPermRules(%q, %s, %v) = %v, want %v", tc.tool, tc.input, tc.rules, got, tc.want)
 			}
 		})
 	}
@@ -330,7 +332,7 @@ func TestAskQuestionRoundTripThroughBridgeAndPrompt(t *testing.T) {
 
 func TestAgy161PermissionAndInferenceParity(t *testing.T) {
 	// 1) list_resources / read_resource 命中 mcp(server/*) 规则，File/domain 命中对应通配规则
-	rules := parsePermRules([]string{
+	rules := bridgekit.ParsePermRules([]string{
 		"mcp(docs/*)",
 		"read_file(/workspace/*)",
 		"search_web(example.com)",
@@ -353,7 +355,7 @@ func TestAgy161PermissionAndInferenceParity(t *testing.T) {
 	// 2) onPermissionRequest 在 rawInput 为空时使用 locations[0].path 兜底参与路径权限匹配
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
-	b.allowedTools = parsePermRules([]string{"read_file(/workspace/*)"})
+	b.allowedTools = bridgekit.ParsePermRules([]string{"read_file(/workspace/*)"})
 	b.onPermissionRequest(json.RawMessage("30"), json.RawMessage(`{
 		"sessionId":"s1",
 		"toolCall":{"toolCallId":"tc-loc","kind":"read","locations":[{"path":"/workspace/a.go"}]},
@@ -657,7 +659,7 @@ func TestElicitationServerLevelMCPDenyRules(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, acpOut bytes.Buffer
 			b := newTestBridge(&out, &acpOut)
-			b.deniedTools = parsePermRules(tc.rules)
+			b.deniedTools = bridgekit.ParsePermRules(tc.rules)
 			params, _ := json.Marshal(map[string]any{
 				"serverName": tc.server,
 				"message":    "need info",

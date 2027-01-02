@@ -473,7 +473,7 @@ func TestAgyHistoryFoldsThinkingIntoWorkGroup(t *testing.T) {
 		},
 		histToolResult("call-1", "ok", false, ""),
 	}
-	read := readHistory(HistoryResult{Events: events}, "/tmp/transcript.jsonl", "h-", false)
+	read := readHistoryWithLedger(HistoryResult{Events: events}, "/tmp/transcript.jsonl", "", "h-", false, nil)
 	var sawWorkThinking, sawAnswer bool
 	for _, it := range read.reducer.Items {
 		if it.Kind == transcript.KindThought {

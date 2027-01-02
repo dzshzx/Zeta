@@ -59,7 +59,8 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		cfg.Bridges = map[string]BridgeFunc{
-			bridgeproto.HarnessAgy: testEchoBridge,
+			bridgeproto.HarnessAgy:   testEchoBridge,
+			bridgeproto.HarnessCodex: testCodexBridge,
 		}
 		os.Exit(RunDaemon(cfg))
 	}
@@ -105,53 +106,82 @@ func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout,
 	}
 }
 
-const daemonFakeCLI = `#!/bin/bash
-printf '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"hello","message":"args=%s|t=%s|login=%s|host=%s|bad=%s"}}\n' \
-  "$*" "${ZETA_T-}" "${ZETA_LOGIN-}" "${ZETA_HOST-}" "$(env | grep -c '^bad-name=')"
-while IFS= read -r line; do
-  case $line in
-    *'"action":"end_session"'*)
-      echo "bye 再见" >&2
-      exit 0
-      ;;
-    *'"cmd":"emit_state"'*)
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"sess-live","mode":"acceptEdits","kind":"session_init","payload":{"mode":{"canonical":"acceptEdits"}}}'
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","ts_ms":1764928800000,"tool_call_id":"call-1","kind":"tool_call","payload":{"tool_call_id":"call-1","tool_name":"Bash","input":{"command":"sleep 1"}}}'
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_id":"t-1","tool_call_id":"call-1","kind":"task_started","payload":{"task_id":"t-1","tool_use_id":"call-1","task_type":"local_bash"}}'
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_count":1,"kind":"background_tasks_changed","payload":{"tasks":[{"task_id":"t-1","task_type":"local_bash"}]}}'
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_id":"t-1","kind":"task_progress","payload":{"task_id":"t-1","status":"running"}}'
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","request_id":"req-1","tool_call_id":"tu-1","kind":"permission_request","payload":{"request_id":"req-1","tool_call_id":"tu-1","tool_name":"Bash"}}'
-      ;;
-    *'"cmd":"finish_turn"'*)
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","task_count":0,"kind":"background_tasks_changed","payload":{"tasks":[]}}'
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"sess-live","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}'
-      ;;
-    *'"cmd":"stall_stdin"'*)
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"stalled"}}'
-      sleep 60
-      exit 0
-      ;;
-    *'"cmd":"ignore_term"'*)
-      trap '' TERM
-      echo '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"ignoring_term"}}'
-      exec sleep 60
-      ;;
-    *'"cmd":"big_stderr"'*)
-      head -c 70000 /dev/zero | tr '\0' 'E' >&2
-      printf '\nTAIL_MARKER\n' >&2
-      exit 3
-      ;;
-    *)
-      printf '{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"echo"},"got":%s}\n' "$line"
-      ;;
-  esac
-done
-`
+func testCodexBridge(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	badEnv := 0
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "bad-name=") {
+			badEnv++
+		}
+	}
+	writeLine := func(s string) {
+		_, _ = io.WriteString(stdout, s+"\n")
+	}
+	helloMsg := fmt.Sprintf("args=%s|t=%s|login=%s|host=%s|bad=%d",
+		strings.Join(args, " "), os.Getenv("ZETA_T"), os.Getenv("ZETA_LOGIN"), os.Getenv("ZETA_HOST"), badEnv)
+	w, err := bridgeproto.NewStreamWriter(stdout, bridgeproto.HarnessCodex, bridgeproto.DirOut)
+	if err != nil {
+		return 1
+	}
+	_, _ = w.Write(bridgeproto.Header{}, bridgeproto.NoticeBody{Subtype: "hello", Message: helloMsg})
+	r := bufio.NewReader(stdin)
+	for {
+		line, err := r.ReadBytes('\n')
+		if len(line) > 0 {
+			s := strings.TrimSpace(string(line))
+			switch {
+			case strings.Contains(s, `"action":"end_session"`):
+				_, _ = fmt.Fprintln(stderr, "bye 再见")
+				return 0
+			case strings.Contains(s, `"cmd":"emit_state"`):
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"sess-live","mode":"acceptEdits","kind":"session_init","payload":{"mode":{"canonical":"acceptEdits"}}}`)
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","ts_ms":1764928800000,"tool_call_id":"call-1","kind":"tool_call","payload":{"tool_call_id":"call-1","tool_name":"Bash","input":{"command":"sleep 1"}}}`)
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","task_id":"t-1","tool_call_id":"call-1","kind":"task_started","payload":{"task_id":"t-1","tool_use_id":"call-1","task_type":"local_bash"}}`)
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","task_count":1,"kind":"background_tasks_changed","payload":{"tasks":[{"task_id":"t-1","task_type":"local_bash"}]}}`)
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","task_id":"t-1","kind":"task_progress","payload":{"task_id":"t-1","status":"running"}}`)
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","request_id":"req-1","tool_call_id":"tu-1","kind":"permission_request","payload":{"request_id":"req-1","tool_call_id":"tu-1","tool_name":"Bash"}}`)
+			case strings.Contains(s, `"cmd":"finish_turn"`):
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","task_count":0,"kind":"background_tasks_changed","payload":{"tasks":[]}}`)
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","session_id":"sess-live","lifecycle_state":"completed","kind":"turn_result","payload":{"outcome":"completed"}}`)
+			case strings.Contains(s, `"cmd":"stall_stdin"`):
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"stalled"}}`)
+				<-ctx.Done()
+				return 0
+			case strings.Contains(s, `"cmd":"ignore_term"`):
+				cmd := exec.Command("bash", "-c", `trap '' TERM; echo ready; read -r _`)
+				cmd.Env = os.Environ()
+				inPipe, inErr := cmd.StdinPipe()
+				outPipe, outErr := cmd.StdoutPipe()
+				if inErr != nil || outErr != nil || cmd.Start() != nil {
+					return 1
+				}
+				_, _ = bufio.NewReader(outPipe).ReadString('\n')
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"ignoring_term"}}`)
+				waitErr := cmd.Wait()
+				_ = inPipe.Close()
+				var exitErr *exec.ExitError
+				if errors.As(waitErr, &exitErr) {
+					if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+						return 128 + int(ws.Signal())
+					}
+					return exitErr.ExitCode()
+				}
+				return 0
+			case strings.Contains(s, `"cmd":"big_stderr"`):
+				_, _ = io.WriteString(stderr, strings.Repeat("E", 70000)+"\nTAIL_MARKER\n")
+				return 3
+			default:
+				writeLine(`{"bus_protocol":3,"harness":"codex","dir":"out","kind":"notice","payload":{"subtype":"echo"},"got":` + s + `}`)
+			}
+		}
+		if err != nil {
+			return 0
+		}
+	}
+}
 
 func setupDaemonTest(t *testing.T, skipLogin bool) (*Manager, string) {
 	t.Helper()
 	home := t.TempDir()
-	writeFile(t, filepath.Join(home, "bin", "codex"), daemonFakeCLI, 0o755)
 	writeFile(t, filepath.Join(home, ".bash_profile"), "export ZETA_LOGIN=yes\necho 'login noise'\n", 0o644)
 	t.Setenv("HOME", home)
 	t.Setenv("PATH", filepath.Join(home, "bin")+":"+os.Getenv("PATH"))
@@ -791,7 +821,11 @@ func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
 func startInProcessDaemon(t *testing.T, home, key, cwd string, stopGrace, termGrace, unopenedIdle, idleStep time.Duration) (*daemon, <-chan struct{}, *int) {
 	t.Helper()
 	dir := HostDir(home, testName, key)
-	d, err := newDaemon(home, testName, dir, bridgeproto.HarnessCodex, DaemonConfig{Key: key, Cwd: cwd})
+	d, err := newDaemon(home, testName, dir, bridgeproto.HarnessCodex, DaemonConfig{
+		Key:     key,
+		Cwd:     cwd,
+		Bridges: map[string]BridgeFunc{bridgeproto.HarnessCodex: testCodexBridge},
+	})
 	if err != nil {
 		t.Fatalf("newDaemon: %v", err)
 	}
@@ -1032,7 +1066,7 @@ func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
 	// 避免 bash 在输出 ready 后二次 exec sleep 期间出现 /proc/<pid>/environ 短暂不可读竞态。
 	cmd := exec.Command("sleep", "60")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Env = buildChildEnv(os.Environ(), home, testName, liveKey, "")
+	cmd.Env = append(os.Environ(), "ZETA_HOST="+testName+"/"+liveKey)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}

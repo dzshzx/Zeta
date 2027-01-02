@@ -213,19 +213,6 @@ func FirstLine(s string) string {
 	return s
 }
 
-// DropRunes 去掉最后 n 个字符；不够 n 个时是空串。
-func DropRunes(s string, n int) string {
-	end := len(s)
-	for k := 0; k < n; k++ {
-		if end == 0 {
-			return ""
-		}
-		_, size := utf8.DecodeLastRuneInString(s[:end])
-		end -= size
-	}
-	return s[:end]
-}
-
 // Squash 把连续的空白（含换行）折成一个空格，去掉首尾空白。
 func Squash(s string) string { return strings.Join(strings.Fields(s), " ") }
 

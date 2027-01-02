@@ -30,7 +30,7 @@ func TestConnectReportsACoreThatExits(t *testing.T) {
 	if err := os.WriteFile(p.Log, []byte("上一次的\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := Connect(p, fakeCore(t))
+	_, _, err := ConnectBefore(p, fakeCore(t), time.Now().Add(StartWait))
 	if err == nil || !strings.Contains(err.Error(), "core exited") || !strings.Contains(err.Error(), p.Log) {
 		t.Fatalf("err = %v", err)
 	}
@@ -47,7 +47,7 @@ func TestConnectTruncatesAnOversizedLog(t *testing.T) {
 	if err := os.WriteFile(p.Log, bytes.Repeat([]byte("x"), maxLog+1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := Connect(p, fakeCore(t)); err == nil {
+	if _, _, err := ConnectBefore(p, fakeCore(t), time.Now().Add(StartWait)); err == nil {
 		t.Fatal("起不来的核心没报错")
 	}
 	if log, _ := os.ReadFile(p.Log); string(log) != "核心起不来\n" {
@@ -87,7 +87,7 @@ func TestConnectRejectsAPeerThatDoesNotGreet(t *testing.T) {
 				_, _ = io.Copy(io.Discard, conn)
 				close(closed)
 			}()
-			_, _, err = Connect(p, "/nonexistent/zeta-helper")
+			_, _, err = ConnectBefore(p, "/nonexistent/zeta-helper", time.Now().Add(StartWait))
 			if err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Fatalf("err = %v，应含 %q", err, c.err)
 			}

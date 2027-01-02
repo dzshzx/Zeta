@@ -27,27 +27,61 @@ type (
 )
 
 var (
-	asObj    = fsutil.AsObj
 	asString = fsutil.AsString
-	asList   = fsutil.AsList
 	newEnvAt = harness.NewEnvAt
 	lexists  = fsutil.Lexists
 )
+
+func asObj(v any) obj {
+	m, _ := v.(obj)
+	return m
+}
+
+func asList(v any) []any {
+	l, _ := v.([]any)
+	return l
+}
+
+func snapshotSessions(t *testing.T, e *env) []obj {
+	t.Helper()
+	gotCh := make(chan []obj, 1)
+	w := sessions.StartSessionWatch(e, sessions.WatchOptions{Debounce: 20 * time.Millisecond, Poll: time.Hour}, func(v any) error {
+		if m, ok := v.(obj); ok {
+			if raw, ok := m["upsert"].([]obj); ok {
+				select {
+				case gotCh <- raw:
+				default:
+				}
+			}
+		}
+		return nil
+	})
+	defer w.Close()
+	select {
+	case rows := <-gotCh:
+		return rows
+	case <-time.After(5 * time.Second):
+		t.Fatal("等待会话列表快照超时")
+		return nil
+	}
+}
 
 func newStorageCtx(e *env, keep []string) *storage.Ctx {
 	return storage.NewCtx(e.StorageHostPaths(), keep)
 }
 
 func scanStorage(e *env, keep []string) storage.Report {
-	return storage.Scan(e.StorageHostPaths(), harness.StorageProviders(), keep)
+	r, _ := storage.ScanContext(context.Background(), e.StorageHostPaths(), harness.StorageProviders(), keep)
+	return r
 }
 
 func storageSessions(e *env, project string, keep []string) (storage.ProjectUsage, error) {
-	return storage.Sessions(e.StorageHostPaths(), harness.StorageProviders(), project, keep)
+	return storage.SessionsContext(context.Background(), e.StorageHostPaths(), harness.StorageProviders(), project, keep)
 }
 
 func cleanStorage(e *env, key string, keep []string) storage.Cleaned {
-	return storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), key, keep)
+	r, _ := storage.CleanContext(context.Background(), e.StorageHostPaths(), harness.StorageProviders(), key, keep)
+	return r
 }
 
 func cleanedKeys(t *testing.T, e *env, kind string) map[string]bool {

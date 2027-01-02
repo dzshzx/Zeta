@@ -22,7 +22,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/acctlog"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -128,7 +128,7 @@ type DiskState struct {
 	LoginEnded     map[string]string    `json:"loginEnded,omitempty"`
 }
 
-// Store 持有一个引擎的规格与进程内锁，同时实现 accounts.RelayProvider。
+// Store 持有一个引擎的规格与进程内锁。
 type Store struct {
 	spec     Spec
 	changing sync.Mutex
@@ -347,7 +347,7 @@ func (s *Store) saveDiskState(home string, ds DiskState) error {
 // 不改登录的（List、额度、模型设置）不拿它，不被重启挡住。拿的顺序在 changing 之前。
 func (s *Store) lockRestart(home string) (func(), error) {
 	path := filepath.Join(s.StateDir(home), s.spec.LockFile+".restart")
-	unlock, err := fsutil.LockFile(path)
+	unlock, err := filelock.LockFile(path)
 	if err != nil {
 		return nil, locales.Err("errRelayWrite", "path", path)
 	}

@@ -6,9 +6,14 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
+
+func normalizeMCPToolNameForTest(name, home, cwd string) string {
+	return (&mcpNameResolver{home: home, cwd: cwd}).normalizeMCP(name)
+}
 
 // writeAgyMCPConfig 在临时家目录里写 Antigravity 的用户级 MCP 配置，只带服务器名。
 func writeAgyMCPConfig(t *testing.T, body string) {
@@ -18,7 +23,7 @@ func writeAgyMCPConfig(t *testing.T, body string) {
 	if body == "" {
 		return
 	}
-	path := MCPConfigPath(home)
+	path := agyparse.MCPConfigPath(home)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -29,10 +34,10 @@ func writeAgyMCPConfig(t *testing.T, body string) {
 
 func TestNormalizeMCPToolNamePhonePrefixedServer(t *testing.T) {
 	writeAgyMCPConfig(t, `{"mcpServers":{"phone_notes":{"command":"x"}}}`)
-	if got := NormalizeMCPToolNameFor("mcp_phone_notes_search", "", ""); got != "mcp__phone_notes__search" {
+	if got := normalizeMCPToolNameForTest("mcp_phone_notes_search", "", ""); got != "mcp__phone_notes__search" {
 		t.Errorf("服务器 phone_notes 的工具 search 规范成 %q", got)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_phone_long_press", "", ""); got != "mcp__phone__long_press" {
+	if got := normalizeMCPToolNameForTest("mcp_phone_long_press", "", ""); got != "mcp__phone__long_press" {
 		t.Errorf("手机工具 long_press 规范成 %q", got)
 	}
 }
@@ -57,49 +62,49 @@ func TestNormalizeMCPToolNameByConfiguredServers(t *testing.T) {
 		"run_command":                                          "run_command",
 	}
 	for in, want := range cases {
-		if got := NormalizeMCPToolNameFor(in, "", ""); got != want {
-			t.Errorf("NormalizeMCPToolNameFor(%q) = %q，want %q", in, got, want)
+		if got := normalizeMCPToolNameForTest(in, "", ""); got != want {
+			t.Errorf("normalizeMCPToolNameForTest(%q) = %q，want %q", in, got, want)
 		}
 	}
 }
 
 func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	writeAgyMCPConfig(t, "")
-	if got := NormalizeMCPToolNameFor("mcp_github_create_issue", "", ""); got != "mcp_github_create_issue" {
+	if got := normalizeMCPToolNameForTest("mcp_github_create_issue", "", ""); got != "mcp_github_create_issue" {
 		t.Errorf("没有配置时 = %q", got)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_zeta-phone-use_long_press", "", ""); got != "mcp__zeta-phone-use__long_press" {
+	if got := normalizeMCPToolNameForTest("mcp_zeta-phone-use_long_press", "", ""); got != "mcp__zeta-phone-use__long_press" {
 		t.Errorf("没有配置时新手机工具 = %q", got)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_zeta-peers_send_to_conversation", "", ""); got != "mcp__zeta-peers__send_to_conversation" {
+	if got := normalizeMCPToolNameForTest("mcp_zeta-peers_send_to_conversation", "", ""); got != "mcp__zeta-peers__send_to_conversation" {
 		t.Errorf("没有配置时跨对话工具 = %q", got)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_phone_tap", "", ""); got != "mcp__phone__tap" {
+	if got := normalizeMCPToolNameForTest("mcp_phone_tap", "", ""); got != "mcp__phone__tap" {
 		t.Errorf("没有配置时手机工具 = %q", got)
 	}
-	path := MCPConfigPath(os.Getenv("HOME"))
+	path := agyparse.MCPConfigPath(os.Getenv("HOME"))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(path, []byte(`{"mcpServers":{"github":{}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_github_create_issue", "", ""); got != "mcp__github__create_issue" {
+	if got := normalizeMCPToolNameForTest("mcp_github_create_issue", "", ""); got != "mcp__github__create_issue" {
 		t.Errorf("加了配置以后 = %q", got)
 	}
 	if err := os.WriteFile(path, []byte(`{"mcpServers":{"gitlab-ee":{}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_gitlab-ee_create_issue", "", ""); got != "mcp__gitlab-ee__create_issue" {
+	if got := normalizeMCPToolNameForTest("mcp_gitlab-ee_create_issue", "", ""); got != "mcp__gitlab-ee__create_issue" {
 		t.Errorf("改了配置以后 = %q", got)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_github_create_issue", "", ""); got != "mcp_github_create_issue" {
+	if got := normalizeMCPToolNameForTest("mcp_github_create_issue", "", ""); got != "mcp_github_create_issue" {
 		t.Errorf("改了配置以后原来的服务器 = %q", got)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if got := NormalizeMCPToolNameFor("mcp_gitlab-ee_create_issue", "", ""); got != "mcp_gitlab-ee_create_issue" {
+	if got := normalizeMCPToolNameForTest("mcp_gitlab-ee_create_issue", "", ""); got != "mcp_gitlab-ee_create_issue" {
 		t.Errorf("删了配置以后 = %q", got)
 	}
 }
@@ -122,11 +127,11 @@ func TestNormalizeMCPToolNamePluginsAndWorkspace(t *testing.T) {
 		}
 	}
 
-	write(MCPConfigPath(home), `{"mcpServers":{"user_one":{}}}`)
-	write(filepath.Join(ConfigDir(home), "config.json"), `{"plugins":{"off_plug":{"enabled":false},"on_plug":{"enabled":true}}}`)
-	write(filepath.Join(ConfigDir(home), "plugins", "on_plug", "mcp_config.json"),
+	write(agyparse.MCPConfigPath(home), `{"mcpServers":{"user_one":{}}}`)
+	write(filepath.Join(agyparse.ConfigDir(home), "config.json"), `{"plugins":{"off_plug":{"enabled":false},"on_plug":{"enabled":true}}}`)
+	write(filepath.Join(agyparse.ConfigDir(home), "plugins", "on_plug", "mcp_config.json"),
 		`{"mcpServers":{"plug_srv":{},"phone_plug":{}}}`)
-	write(filepath.Join(ConfigDir(home), "plugins", "off_plug", "mcp_config.json"),
+	write(filepath.Join(agyparse.ConfigDir(home), "plugins", "off_plug", "mcp_config.json"),
 		`{"mcpServers":{"off_srv":{}}}`)
 	// 工作区插件不受用户级 disabled list 屏蔽，并从子目录向上找 git 根。
 	write(filepath.Join(ws, ".agents", "plugins", "off_plug", "mcp_config.json"),
@@ -145,14 +150,14 @@ func TestNormalizeMCPToolNamePluginsAndWorkspace(t *testing.T) {
 		{"mcp_phone_long_press", "mcp__phone__long_press"},
 	}
 	for _, tc := range cases {
-		if got := NormalizeMCPToolNameFor(tc.in, home, sub); got != tc.want {
-			t.Errorf("NormalizeMCPToolNameFor(%q) = %q, want %q", tc.in, got, tc.want)
+		if got := normalizeMCPToolNameForTest(tc.in, home, sub); got != tc.want {
+			t.Errorf("normalizeMCPToolNameForTest(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
-	if got := NormalizeMCPToolNameFor("mcp_phone_plug_tap", home, sub); got != "mcp__phone_plug__tap" {
+	if got := normalizeMCPToolNameForTest("mcp_phone_plug_tap", home, sub); got != "mcp__phone_plug__tap" {
 		t.Fatalf("expected plugin phone_plug server not treated as phone tool, got %q", got)
 	}
-	if _, ok := transcript.PhoneToolSuffix(NormalizeMCPToolNameFor("mcp_phone_plug_tap", home, sub)); ok {
+	if _, ok := transcript.PhoneToolSuffix(normalizeMCPToolNameForTest("mcp_phone_plug_tap", home, sub)); ok {
 		t.Fatal("phone_plug tool must not satisfy PhoneToolSuffix")
 	}
 }

@@ -523,23 +523,6 @@ func priceOf(model string) (ModelPrice, bool) {
 	return LookupBasePrice(inferTool(model), model, time.Time{})
 }
 
-// estimateCost 是模型 model 的一次请求按官方标价估算的美元数。模型不在表里或 usage 为空时 ok 为 false。
-func estimateCost(model string, u *apiUsage) (usd float64, ok bool) {
-	p, ok := priceOf(model)
-	if !ok {
-		return 0, false
-	}
-	t, ok := u.tokens()
-	if !ok {
-		return 0, false
-	}
-	var shortLived int64
-	if u.CacheCreation != nil {
-		shortLived = orZero(u.CacheCreation.Ephemeral5m)
-	}
-	return costOfTokens(p, t, shortLived, u.Speed == "fast"), true
-}
-
 func estimateTokensCost(model string, t Tokens) (float64, bool) {
 	p, ok := priceOf(model)
 	if !ok || t.Total() <= 0 {

@@ -56,17 +56,6 @@ func DisabledPlugins(home string) map[string]bool {
 	return out
 }
 
-// ExplicitlyDisabledPlugins 读取 ~/.gemini/config/config.json 里仅由用户显式停用（enabled=false 且非 disabledForReview）的插件名集合。
-func ExplicitlyDisabledPlugins(home string) map[string]bool {
-	out := map[string]bool{}
-	for name, p := range readPluginConfigs(home) {
-		if p.Enabled != nil && !*p.Enabled && !p.DisabledForReview {
-			out[name] = true
-		}
-	}
-	return out
-}
-
 // PluginDisabledState 读取 ~/.gemini/config/config.json 中插件 name 的停用状态：
 // explicit 表示用户显式停用（enabled=false 且非 disabledForReview）；
 // pendingReview 表示待审查停用（disabledForReview=true）。

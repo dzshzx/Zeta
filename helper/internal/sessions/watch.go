@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
 	"github.com/dzshzx/Zeta/helper/occupancy"
-	"github.com/dzshzx/Zeta/helper/sessionstore"
 )
 
 // WatchOptions 是会话列表订阅的节奏。
@@ -350,15 +349,6 @@ func (w *SessionWatch) syncWatches(want map[string]uint32) (added bool) {
 	return added
 }
 
-// Snapshot 拍一次当前会话列表快照（测试或一次性拉取使用）。
-func Snapshot(e *harness.Env) []fsutil.Obj {
-	return (&SessionWatch{e: e}).snapshot()
-}
-
-func (w *SessionWatch) snapshot() []fsutil.Obj {
-	return w.snapshotWith(nil)
-}
-
 func (w *SessionWatch) snapshotWith(pre *occupancy.ListMarks) []fsutil.Obj {
 	ctx := w.ctx
 	if ctx == nil {
@@ -401,11 +391,7 @@ func (w *SessionWatch) summaryOf(path string, dbRows map[string]map[string]strin
 	if c, ok := w.cache[path]; ok && c.size == size && c.mtime == mtime && c.metaStamp == stamp {
 		return c, true
 	}
-	var known sessionstore.ReplyMark
-	if c, ok := w.cache[path]; ok && c.ok && c.size < size {
-		known = sessionstore.ReplyMark{Size: c.size, At: c.s.Replied}
-	}
-	s, ok, err := harness.SummarizeAfter(path, known)
+	s, ok, err := harness.Summarize(path)
 	if err != nil {
 		return cached{}, false
 	}

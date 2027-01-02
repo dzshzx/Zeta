@@ -840,7 +840,7 @@ func TestForkedSkillStepFromHistoryOpensItsSubagent(t *testing.T) {
 			histToolResult("toolu_skill", "done", false, "aa652907e421fbd19"),
 		},
 	}
-	r := readHistory(res, "/s.jsonl", "h", false).reducer
+	r := readHistoryWithLedger(res, "/s.jsonl", "", "h", false, nil).reducer
 	var step *transcript.Step
 	for _, it := range r.Items {
 		for _, s := range it.Steps {

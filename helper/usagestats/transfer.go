@@ -193,7 +193,7 @@ func (ctx *Context) syncLocal() error {
 	if ctx.localSynced {
 		return nil
 	}
-	for _, src := range []Source{codexPrimary, agyPrimary} {
+	for _, src := range []*builtInToolSource{codexPrimary, agyPrimary} {
 		if _, err := src.Sync(ctx); err != nil {
 			return err
 		}

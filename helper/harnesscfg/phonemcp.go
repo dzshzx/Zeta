@@ -65,11 +65,6 @@ func (s *Store) phoneCachePath() string {
 	return filepath.Join(s.coreCacheDir(), phoneToolsCacheFile)
 }
 
-// EnsurePhoneMcpSymlink 防御性原子确保 ~/.cache/<ZETA_NAME>/bin/zeta-phone-use 指向当前 zeta-helper 可执行文件。
-func (s *Store) EnsurePhoneMcpSymlink() (string, error) {
-	return s.ensureMcpSymlink(PhoneMcpServerName)
-}
-
 // PhoneMcpStatus 查询本主机上 zeta-phone-use 入口与各工具（Antigravity / Codex）的配置状态。
 func (s *Store) PhoneMcpStatus(ctx context.Context) (PhoneMcpStatus, error) {
 	return s.phoneMcpStatusWithInstalled(ctx, s.detectInstalledCLIs(ctx)), nil

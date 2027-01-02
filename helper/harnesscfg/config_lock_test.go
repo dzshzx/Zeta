@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/filelock"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -91,7 +91,7 @@ func TestConfigLockPathFollowsLinksAndStaysOutOfConfigDirs(t *testing.T) {
 		t.Fatalf("锁路径不一样：%s、%s", a, b)
 	}
 
-	unlock, err := fsutil.LockFile(configLockPath(home, real))
+	unlock, err := filelock.LockFile(configLockPath(home, real))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +141,7 @@ func TestSkillOpsWaitForConfigLock(t *testing.T) {
 			seenLocks[lockPath] = harness
 
 			// 验证 ImportSkill 等待配置锁。
-			unlock, err := fsutil.LockFile(lockPath)
+			unlock, err := filelock.LockFile(lockPath)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -163,7 +163,7 @@ func TestSkillOpsWaitForConfigLock(t *testing.T) {
 				t.Fatalf("%s ImportSkill 失败：%v", harness, err)
 			}
 
-			unlock, err = fsutil.LockFile(lockPath)
+			unlock, err = filelock.LockFile(lockPath)
 			if err != nil {
 				t.Fatal(err)
 			}

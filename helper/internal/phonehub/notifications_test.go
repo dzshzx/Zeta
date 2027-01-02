@@ -399,7 +399,7 @@ func TestPhoneHubHandleRegisterGenerationGuard(t *testing.T) {
 		doneB := make(chan struct{})
 		go func() {
 			defer close(doneA)
-			_, _ = hub.handleRegister(nil, []byte(`{"device":"Phone A","device_id":"dev-a","tools":[{"name":"tool_a"}],"instructions":"instr-a"}`))
+			_, _ = hub.register(nil, nil, []byte(`{"device":"Phone A","device_id":"dev-a","tools":[{"name":"tool_a"}],"instructions":"instr-a"}`))
 		}()
 		for range 1000 {
 			hub.mu.Lock()
@@ -412,7 +412,7 @@ func TestPhoneHubHandleRegisterGenerationGuard(t *testing.T) {
 		}
 		go func() {
 			defer close(doneB)
-			_, _ = hub.handleRegister(nil, []byte(`{"device":"Phone B","device_id":"dev-b","tools":[{"name":"tool_b"}],"instructions":"instr-b"}`))
+			_, _ = hub.register(nil, nil, []byte(`{"device":"Phone B","device_id":"dev-b","tools":[{"name":"tool_b"}],"instructions":"instr-b"}`))
 		}()
 		for range 1000 {
 			hub.mu.Lock()
@@ -455,7 +455,7 @@ func TestPhoneHubHandleRegisterGenerationGuard(t *testing.T) {
 		done2 := make(chan struct{})
 		go func() {
 			defer close(done1)
-			_, _ = hub.handleRegister(nil, []byte(`{"device":"Old","device_id":"dev-a","tools":[{"name":"old"}],"instructions":"old"}`))
+			_, _ = hub.register(nil, nil, []byte(`{"device":"Old","device_id":"dev-a","tools":[{"name":"old"}],"instructions":"old"}`))
 		}()
 		for range 1000 {
 			hub.mu.Lock()
@@ -468,7 +468,7 @@ func TestPhoneHubHandleRegisterGenerationGuard(t *testing.T) {
 		}
 		go func() {
 			defer close(done2)
-			_, _ = hub.handleRegister(nil, []byte(`{"device":"New","device_id":"dev-a","tools":[{"name":"new"}],"instructions":"new"}`))
+			_, _ = hub.register(nil, nil, []byte(`{"device":"New","device_id":"dev-a","tools":[{"name":"new"}],"instructions":"new"}`))
 		}()
 		for range 1000 {
 			hub.mu.Lock()

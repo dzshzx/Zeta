@@ -1935,14 +1935,6 @@ func isActiveCodexHolder(id string) bool {
 	return false
 }
 
-func (r *AgentTreeReader) inspectChildRollout(codexDir, id, path string) conv.SubagentMeta {
-	meta := r.readRolloutScan(codexDir, path, fsutil.StatFile(path)).subagentMeta(id)
-	if meta.Finished && isActiveCodexHolder(id) {
-		meta.Finished = false
-	}
-	return meta
-}
-
 func (r *AgentTreeReader) buildFoundByID(
 	codexDir, id string,
 	spec subagentCallSpec,

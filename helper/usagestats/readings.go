@@ -11,7 +11,7 @@ import (
 // collectReadingsFor 读取 src 对应的 rate-limits*.jsonl 并增量入库。
 // 同一 limit_id（如 codex、claude_gpt）下含 5h 与周限两类窗口，仅入库周限窗口（window_minutes >= minWeeklyWindowMinutes）
 // 且属于订阅池的读数，避免 5h 窗口污染周限周期估算。
-func collectReadingsFor(ctx *Context, src Source) error {
+func collectReadingsFor(ctx *Context, src *builtInToolSource) error {
 	path := ctx.Args.rateLimitLogFor(src.Tool(), src.AccountName())
 	info, err := os.Stat(path)
 	if err != nil || !info.Mode().IsRegular() {
@@ -23,13 +23,13 @@ func collectReadingsFor(ctx *Context, src Source) error {
 	return err
 }
 
-func ingestReadingFile(ctx *Context, src Source, path string, offset int64) (int64, int, error) {
+func ingestReadingFile(ctx *Context, src *builtInToolSource, path string, offset int64) (int64, int, error) {
 	return readJSONL(ctx, src.Name(), path, offset, func(line []byte) (int, error) {
 		return ingestReadingLine(ctx, src, line)
 	})
 }
 
-func ingestReadingLine(ctx *Context, src Source, line []byte) (int, error) {
+func ingestReadingLine(ctx *Context, src *builtInToolSource, line []byte) (int, error) {
 	rec, err := decodeObject(line)
 	if err != nil {
 		return 0, err

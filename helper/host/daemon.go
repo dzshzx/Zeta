@@ -189,7 +189,7 @@ func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, erro
 
 	parsed := parseLaunchArgs(cfg.Args)
 	mark := name + "/" + cfg.Key
-	child, err := launchChild(home, name, cfg.Cwd, harness, mark, parsed, cfg.Bridges, errFile)
+	child, err := launchChild(harness, mark, parsed, cfg.Bridges, errFile)
 	if err != nil {
 		_ = outFile.Close()
 		_ = errFile.Close()
@@ -254,17 +254,15 @@ func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, erro
 	return d, nil
 }
 
-func launchChild(home, name, cwd, harness, mark string, parsed parsedLaunchArgs, bridges map[string]BridgeFunc, errLog io.Writer) (childProc, error) {
-	lang := resolveHostLang(os.Getenv("ZETA_LANG"), "/etc/default/locale", nil)
-	if fn := bridges[harness]; fn != nil {
-		_ = os.Setenv("ZETA_HOST", mark)
-		_ = os.Setenv("LANG", lang)
-		return startBridgeChild(fn, parsed.args, errLog, mark), nil
+func launchChild(harness, mark string, parsed parsedLaunchArgs, bridges map[string]BridgeFunc, errLog io.Writer) (childProc, error) {
+	fn := bridges[harness]
+	if fn == nil {
+		return nil, fmt.Errorf("missing in-process bridge: %s", harness)
 	}
-	bin := harness
-	args := parsed.args
-	env := buildChildEnv(os.Environ(), home, name, filepath.Base(mark), lang)
-	return startExecChild(bin, args, cwd, env, errLog, mark)
+	lang := resolveHostLang(os.Getenv("ZETA_LANG"), "/etc/default/locale", nil)
+	_ = os.Setenv("ZETA_HOST", mark)
+	_ = os.Setenv("LANG", lang)
+	return startBridgeChild(fn, parsed.args, errLog, mark), nil
 }
 
 func (d *daemon) run(notify func()) int {

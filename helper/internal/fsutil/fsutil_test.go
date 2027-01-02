@@ -85,22 +85,8 @@ func TestSessionIDPatternVectors(t *testing.T) {
 
 func TestRuneHelpersCountCharacters(t *testing.T) {
 	t.Parallel()
-	s := strings.Repeat("长", MaxText+5)
-	clipped := ClipText(s)
-	if !strings.HasSuffix(clipped, TruncMark) || RuneLen(strings.TrimSuffix(clipped, TruncMark)) != MaxText {
-		t.Errorf("ClipText kept %d characters", RuneLen(strings.TrimSuffix(clipped, TruncMark)))
-	}
-	if ClipText(strings.Repeat("长", MaxText)) != strings.Repeat("长", MaxText) {
-		t.Error("ClipText cut a text of exactly MaxText characters")
-	}
 	if got := RunePrefix("中文abc", 3); got != "中文a" {
 		t.Errorf("RunePrefix = %q", got)
-	}
-	if got := DropRunes("会话😀.jsonl", 6); got != "会话😀" {
-		t.Errorf("DropRunes = %q", got)
-	}
-	if got := DropRunes("abc", 6); got != "" {
-		t.Errorf("DropRunes short = %q", got)
 	}
 	if got := OneLine("  a \n b\t c  ", 3); got != "a b…" {
 		t.Errorf("OneLine = %q", got)
@@ -156,7 +142,8 @@ func TestParseJSONKeepsNumbersAndRejectsTrailingData(t *testing.T) {
 		t.Errorf("lone surrogate escape: %#v", m)
 	}
 	m, ok := ParseObject([]byte(`{"a":{"x":1},"a":{"y":2},"b":1,"b":"s"}`))
-	if a := AsObj(m["a"]); !ok || len(a) != 1 || a["y"] == nil || m["b"] != "s" {
+	a, _ := m["a"].(Obj)
+	if !ok || len(a) != 1 || a["y"] == nil || m["b"] != "s" {
 		t.Errorf("duplicate keys: %#v", m)
 	}
 }

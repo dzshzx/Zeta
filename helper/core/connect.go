@@ -91,11 +91,6 @@ func matchHandshakeReply(trimmed []byte) (bool, error) {
 	return true, ErrHandshakeFailed
 }
 
-// DialAndHandshake 连上已在运行的核心，核验协议版本为 Protocol，并发送空 device 的 core.client 完成握手。
-func DialAndHandshake(p Paths) (net.Conn, Info, error) {
-	return DialAndHandshakeBefore(p, time.Now().Add(StartWait))
-}
-
 // DialAndHandshakeBefore 连上已在运行的核心，核验协议版本为 Protocol，并在 deadline 前完成空 device 的 core.client 握手。
 // 单次握手上限仍为 StartWait；调用方传入更短的 deadline 时按更短值生效。
 func DialAndHandshakeBefore(p Paths, deadline time.Time) (net.Conn, Info, error) {
@@ -128,14 +123,7 @@ func dialBefore(p Paths, deadline time.Time) (net.Conn, Info, error) {
 	return greeted(c, deadline)
 }
 
-// Connect 连上 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。没人在听时拉起一个（exe core：新会话 setsid，
-// 标准输入输出接 /dev/null，标准错误追加到 p.Log），等它听上，最多等 StartWait。几个 serve 同时拉起时由核心的锁保证只留一个，
-// 其余的看到有人在听就退出，大家连上的是同一个。
-func Connect(p Paths, exe string) (net.Conn, Info, error) {
-	return ConnectBefore(p, exe, time.Now().Add(StartWait))
-}
-
-// ConnectBefore 供交班流程传入统一期限：首次拨号与拉起启动各自以 StartWait 为上限，
+// ConnectBefore 连上 p 那个核心，读掉它的 core_hello，返回连接和它报的 Info。供交班流程传入统一期限：首次拨号与拉起启动各自以 StartWait 为上限，
 // 若拨号失败且旧核心仍在持锁排空，先在交班预算内等锁释放或新核心监听，再决定是否拉起新核心。
 func ConnectBefore(p Paths, exe string, deadline time.Time) (net.Conn, Info, error) {
 	dialDeadline := deadline

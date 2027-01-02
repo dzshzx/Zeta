@@ -6,12 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 func TestReopenedSessionNeverNamesItselfFromAReply(t *testing.T) {
@@ -110,21 +108,6 @@ func TestClearSeparatesTitleRequests(t *testing.T) {
 	}
 }
 
-func TestDescribeWindowKeepsHeadAndTail(t *testing.T) {
-	items := []*transcript.Item{
-		{Kind: transcript.KindUser, Text: strings.Repeat("甲", 600)},
-		{Kind: transcript.KindAnswer, Text: strings.Repeat("乙", 1200)},
-		{Kind: transcript.KindUser, Text: strings.Repeat("丙", 600)},
-	}
-	got := describeWindow(items)
-	if utf8.RuneCountInString(got) > titleMaxDescription {
-		t.Fatalf("窗口长度 %d 超上限 %d", utf8.RuneCountInString(got), titleMaxDescription)
-	}
-	if !strings.HasPrefix(got, "甲") || !strings.HasSuffix(got, "丙") || !strings.Contains(got, "\n…\n") {
-		t.Fatalf("窗口未保留首尾：head=%q tail=%q", got[:12], got[len(got)-12:])
-	}
-}
-
 func TestCodexAutoTitleOnceAndProcessRenameConsistency(t *testing.T) {
 	h := newHarness(t)
 	names := &renamer{}
@@ -145,7 +128,7 @@ func TestCodexAutoTitleOnceAndProcessRenameConsistency(t *testing.T) {
 	}
 
 	// Codex 不做长对话重评：继续聊满周期也不应再发 generate_session_title。
-	for i := 0; i < titleReevalTurns; i++ {
+	for range 4 {
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续检查另一组问题"})
 		h.feed(c, l, initLineFor(bridgeproto.HarnessCodex, "s1"))
 		h.feed(c, l, answerLinesFor(bridgeproto.HarnessCodex, "m-next", "好的")...)

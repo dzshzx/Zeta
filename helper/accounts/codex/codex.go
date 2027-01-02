@@ -143,8 +143,8 @@ func NewQuotaStore(home string) slotstore.QuotaStore {
 	return slotstore.QuotaStore{Store: store, Home: home}
 }
 
-// RelayProvider 返回 Codex 的中转能力提供方（供核心统一装配 harnesscfg.RelayOps）。
-func RelayProvider() accounts.RelayProvider { return store }
+// Relays 返回 Codex 的槽位存储（供核心统一装配 harnesscfg.RelayOps）。
+func Relays() *slotstore.Store { return store }
 
 // CurrentRelay 返回当前启用的 Codex 中转名；处于官方登录或未登录时返回空串。
 func CurrentRelay(home string) string { return store.CurrentRelay(home) }

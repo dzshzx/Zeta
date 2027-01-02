@@ -136,8 +136,9 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 	}
 
 	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 16)
-	agystore.SaveUserImages(e.Agy, agyParentID, 0, []agystore.ImageInput{{MediaType: "image/png",
-		Data: base64.StdEncoding.EncodeToString([]byte(png))}})
+	agyBrain := filepath.Join(e.Agy, "brain", agyParentID)
+	writeFile(t, filepath.Join(agyBrain, ".zeta_images", "t0-0.png"), png)
+	writeFile(t, filepath.Join(agyBrain, ".zeta_images.json"), `[{"turn":0,"file":"t0-0.png","mediaType":"image/png"}]`)
 	saved := agystore.ReadUserImages(e.Agy, agyParentID)
 	if len(saved) != 1 {
 		t.Fatalf("存图没存上：%v", saved)

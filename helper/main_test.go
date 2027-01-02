@@ -23,7 +23,7 @@ func TestFileAssetWritesOnlyOriginalBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"file-asset", dir + "/index.html", path}, &stdout, &stderr); code != 0 || !bytes.Equal(stdout.Bytes(), data) || stderr.Len() != 0 {
+	if code := runWithIO([]string{"file-asset", dir + "/index.html", path}, os.Stdin, &stdout, &stderr); code != 0 || !bytes.Equal(stdout.Bytes(), data) || stderr.Len() != 0 {
 		t.Fatalf("资源输出异常：退出码 %d，标准输出 %x，错误 %q", code, stdout.Bytes(), stderr.String())
 	}
 }
@@ -44,7 +44,7 @@ func TestFileAssetFailureCodes(t *testing.T) {
 		"../outside.css": "denied",
 	} {
 		var out, stderr bytes.Buffer
-		code := run([]string{"file-asset", dir + "/index.html", dir + "/" + name}, &out, &stderr)
+		code := runWithIO([]string{"file-asset", dir + "/index.html", dir + "/" + name}, os.Stdin, &out, &stderr)
 		if code == 0 || out.Len() != 0 || strings.TrimSpace(stderr.String()) != want {
 			t.Errorf("资源 %q，退出码 %d，输出 %d 字节，错误 %q", name, code, out.Len(), stderr.String())
 		}
@@ -69,19 +69,19 @@ func TestArchiveEntrySubcommand(t *testing.T) {
 	_ = f.Close()
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"archive-entry", archive, "a/hello.txt"}, &stdout, &stderr); code != 0 || stdout.String() != "hello archive" || stderr.Len() != 0 {
+	if code := runWithIO([]string{"archive-entry", archive, "a/hello.txt"}, os.Stdin, &stdout, &stderr); code != 0 || stdout.String() != "hello archive" || stderr.Len() != 0 {
 		t.Fatalf("archive-entry ok: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"archive-entry", archive, "a/hello.txt", "4"}, &stdout, &stderr); code == 0 || strings.TrimSpace(stderr.String()) != "too_large" {
+	if code := runWithIO([]string{"archive-entry", archive, "a/hello.txt", "4"}, os.Stdin, &stdout, &stderr); code == 0 || strings.TrimSpace(stderr.String()) != "too_large" {
 		t.Fatalf("archive-entry too_large: code=%d stderr=%q", code, stderr.String())
 	}
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"archive-entry", archive, "missing.txt"}, &stdout, &stderr); code == 0 || strings.TrimSpace(stderr.String()) != "missing" {
+	if code := runWithIO([]string{"archive-entry", archive, "missing.txt"}, os.Stdin, &stdout, &stderr); code == 0 || strings.TrimSpace(stderr.String()) != "missing" {
 		t.Fatalf("archive-entry missing: code=%d stderr=%q", code, stderr.String())
 	}
 }
@@ -93,7 +93,7 @@ func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	}
 	for _, args := range bad {
 		var stdout, stderr bytes.Buffer
-		if code := run(args, &stdout, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "usage: session-start |") || !strings.Contains(stderr.String(), "phone-use") || !strings.Contains(stderr.String(), "peers-mcp") || stdout.Len() != 0 {
+		if code := runWithIO(args, os.Stdin, &stdout, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "usage: session-start |") || !strings.Contains(stderr.String(), "phone-use") || !strings.Contains(stderr.String(), "peers-mcp") || stdout.Len() != 0 {
 			t.Errorf("%q: exit %d, stderr %q, stdout %q", args, code, stderr.String(), stdout.String())
 		}
 	}
@@ -192,13 +192,13 @@ func TestMainSubcommandsUsageSwitchAndSessionStart(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"usage", "version"}, &stdout, &stderr); code != 0 || stdout.Len() == 0 || stderr.Len() != 0 {
+	if code := runWithIO([]string{"usage", "version"}, os.Stdin, &stdout, &stderr); code != 0 || stdout.Len() == 0 || stderr.Len() != 0 {
 		t.Fatalf("usage version: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 
 	stdout.Reset()
 	stderr.Reset()
-	if code := run([]string{"switch", "--json"}, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), `"codex"`) || stderr.Len() != 0 {
+	if code := runWithIO([]string{"switch", "--json"}, os.Stdin, &stdout, &stderr); code != 0 || !strings.Contains(stdout.String(), `"codex"`) || stderr.Len() != 0 {
 		t.Fatalf("switch --json: code=%d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 

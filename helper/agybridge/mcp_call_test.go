@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
 	"github.com/dzshzx/Zeta/helper/internal/testfs"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -90,7 +91,7 @@ func TestCallMcpToolRealtimeAndPhoneArguments(t *testing.T) {
 func TestCallMcpToolPermissionDenyRuleAndOrigWirePreserved(t *testing.T) {
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
-	b.deniedTools = parsePermRules([]string{"mcp__github__delete_repo"})
+	b.deniedTools = bridgekit.ParsePermRules([]string{"mcp__github__delete_repo"})
 
 	b.onPermissionRequest(json.RawMessage(`10`), json.RawMessage(`{
 		"sessionId": "11111111-1111-1111-1111-111111111111",
@@ -459,16 +460,16 @@ func TestMCPInputNormalizationAndToolInferenceEdges(t *testing.T) {
 		})
 	}
 
-	if got := inferToolName(acpToolUpdate{
+	if got := inferToolNameFor(acpToolUpdate{
 		Name:     "call_mcp_tool",
 		RawInput: json.RawMessage(`{"ServerName":"phone"}`),
-	}); got != "call_mcp_tool" {
+	}, "", ""); got != "call_mcp_tool" {
 		t.Fatalf("incomplete call_mcp_tool inferred %q, want call_mcp_tool", got)
 	}
-	if got := inferToolName(acpToolUpdate{
+	if got := inferToolNameFor(acpToolUpdate{
 		Kind:     "other",
 		RawInput: json.RawMessage(`{"ServerName":"phone","ToolName":"tap"}`),
-	}); got != "mcp__phone__tap" {
+	}, "", ""); got != "mcp__phone__tap" {
 		t.Fatalf("rawInput fallback inferred %q, want mcp__phone__tap", got)
 	}
 

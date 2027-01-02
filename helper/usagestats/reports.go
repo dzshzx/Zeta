@@ -125,7 +125,7 @@ type Cycle struct {
 	Inferred bool
 }
 
-func listCycles(db *DB, src Source) ([]Cycle, error) {
+func listCycles(db *DB, src *builtInToolSource) ([]Cycle, error) {
 	// 请求里的限额名沿 events_cycle 索引跳着取（每个值一次索引查找），DISTINCT 要把该来源的请求全扫一遍
 	rows, err := db.Query(`WITH RECURSIVE s(lid) AS (
     SELECT MIN(limit_id) FROM events WHERE source=?1
@@ -180,7 +180,7 @@ type gap struct {
 	backward bool // 是否从止端往回切
 }
 
-func inferredCycles(db *DB, src Source, limitID string, known []Cycle) ([]Cycle, error) {
+func inferredCycles(db *DB, src *builtInToolSource, limitID string, known []Cycle) ([]Cycle, error) {
 	// MIN 与 MAX 分成两个子查询才各自只取索引的一端，写在一起会把这些请求全扫一遍
 	const nullCycle = "FROM events WHERE source=?1 AND limit_id=?2 AND cycle_resets IS NULL"
 	span, err := db.QueryRow("SELECT (SELECT MIN(ts) "+nullCycle+") lo, (SELECT MAX(ts) "+nullCycle+") hi", src.Name(), limitID)
@@ -255,7 +255,7 @@ func isSubPoolLimit(limitID string) bool {
 const memberSQL = "(SELECT * FROM events WHERE source=? AND limit_id=? AND cycle_resets=? UNION ALL " +
 	"SELECT * FROM events WHERE source=? AND limit_id=? AND cycle_resets IS NULL AND ts>=? AND ts<?)"
 
-func memberQuery(src Source, c Cycle) (string, []any) {
+func memberQuery(src *builtInToolSource, c Cycle) (string, []any) {
 	var resets any
 	if !c.Inferred {
 		resets = c.ResetsAt
@@ -305,7 +305,7 @@ type cycleQuota struct {
 	estimate *QuotaEstimate
 }
 
-func loadCycleQuota(db *DB, src Source, c Cycle) (*cycleQuota, error) {
+func loadCycleQuota(db *DB, src *builtInToolSource, c Cycle) (*cycleQuota, error) {
 	q := &cycleQuota{}
 	query, args := memberQuery(src, c)
 	// 一个周期几万行：逐行按列取值，不经 Query 给每行建 map
@@ -337,7 +337,7 @@ func (c Cycle) active() bool {
 	return math.Min(float64(c.ResetsAt), c.End) > now() && !c.Inferred
 }
 
-func cycleReport(db *DB, ctx *Context, src Source, c Cycle, q *cycleQuota, byAgent, bySession bool) (*CycleReport, error) {
+func cycleReport(db *DB, ctx *Context, src *builtInToolSource, c Cycle, q *cycleQuota, byAgent, bySession bool) (*CycleReport, error) {
 	query, key := memberQuery(src, c)
 	book, err := ctx.Book(src, false)
 	if err != nil {
@@ -407,7 +407,7 @@ func lastPlan(readings []Row) *string {
 	return nil
 }
 
-func cycleReadings(db *DB, src Source, c Cycle) ([]Row, error) {
+func cycleReadings(db *DB, src *builtInToolSource, c Cycle) ([]Row, error) {
 	if c.Inferred {
 		return nil, nil
 	}
@@ -494,7 +494,7 @@ type DayReport struct {
 	Models            *orderedObject `json:"models"` // 模型 → 当天金额，按金额从高到低
 }
 
-func dailyReport(db *DB, src Source, days int) ([]*DayReport, error) {
+func dailyReport(db *DB, src *builtInToolSource, days int) ([]*DayReport, error) {
 	n := time.Now().Local()
 	start := float64(time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, n.Location()).Unix())
 	start -= float64(days-1) * 86400

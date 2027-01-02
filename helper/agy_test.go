@@ -56,7 +56,7 @@ func TestAgySessionListAndHistory(t *testing.T) {
 		`{"timestamp":"2026-11-28T07:00:02Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Codex 回答"}]}}`,
 	)
 
-	listOut := sessions.Snapshot(e)
+	listOut := snapshotSessions(t, e)
 	if len(listOut) != 2 {
 		t.Fatalf("list 应含父 agy 会话与 codex 会话（不含子代理）：%v", listOut)
 	}
@@ -199,8 +199,11 @@ func TestAgyDiagAndStorageLogs(t *testing.T) {
 	if err != nil || len(v.Files) != 2 {
 		t.Fatalf("diag.files 应只列 2 个普通 agy 日志（跳过 cli.log 链接）：%v %v", v, err)
 	}
-	if !sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), logDir+"/old.log") || sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), filepath.Join(e.Agy, "antigravity-oauth-token")) {
-		t.Fatal("DiagReadable 边界检查不对")
+	if _, ok := sysops.DiagReadableRoot(e.Hosts, e.DiagCache(), e.DebugLogSources(), logDir+"/old.log"); !ok {
+		t.Fatal("DiagReadableRoot 应允许 agy 日志")
+	}
+	if _, ok := sysops.DiagReadableRoot(e.Hosts, e.DiagCache(), e.DebugLogSources(), filepath.Join(e.Agy, "antigravity-oauth-token")); ok {
+		t.Fatal("DiagReadableRoot 应拒绝 oauth token")
 	}
 
 	keys := cleanedKeys(t, e, "agy-logs")
@@ -245,7 +248,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	res, err := configrpc.Handle(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`))
+	res, err := (configrpc.Handler{Store: store}).RequestContext(ctx, nil, core.Request{Method: "config.models.read", Raw: json.RawMessage(`{"harness":"agy"}`)})
 	if err != nil {
 		t.Fatalf("config.models.read: %v", err)
 	}
@@ -257,7 +260,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 		t.Fatalf("probed = %d, want 1", probed)
 	}
 
-	if _, err := configrpc.Handle(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`)); err != nil {
+	if _, err := (configrpc.Handler{Store: store}).RequestContext(ctx, nil, core.Request{Method: "config.models.read", Raw: json.RawMessage(`{"harness":"agy"}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if probed != 1 {
@@ -265,10 +268,10 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	}
 
 	// 设置默认模型与思考强度，settings.json 只写原生展示名。
-	if _, err := configrpc.Handle(ctx, store, "config.defaults.setModel", json.RawMessage(`{"harness":"agy","value":"gemini-4-neon"}`)); err != nil {
+	if _, err := (configrpc.Handler{Store: store}).RequestContext(ctx, nil, core.Request{Method: "config.defaults.setModel", Raw: json.RawMessage(`{"harness":"agy","value":"gemini-4-neon"}`)}); err != nil {
 		t.Fatal(err)
 	}
-	defRes, err := configrpc.Handle(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"xhigh"}`))
+	defRes, err := (configrpc.Handler{Store: store}).RequestContext(ctx, nil, core.Request{Method: "config.defaults.setEffort", Raw: json.RawMessage(`{"harness":"agy","value":"xhigh"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +289,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	if _, ok := agystore.LoadModelCatalog(home, 0); ok {
 		t.Fatal("切换中转后应清除模型目录缓存")
 	}
-	if _, err := configrpc.Handle(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"high"}`)); err == nil {
+	if _, err := (configrpc.Handler{Store: store}).RequestContext(ctx, nil, core.Request{Method: "config.defaults.setEffort", Raw: json.RawMessage(`{"harness":"agy","value":"high"}`)}); err == nil {
 		t.Fatal("中转模式下应拒绝 config.defaults.setEffort")
 	}
 }

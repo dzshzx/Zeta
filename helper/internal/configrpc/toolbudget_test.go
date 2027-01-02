@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/internal/phonehub"
 )
@@ -36,7 +37,7 @@ func TestConfigRPCMcpToolBudget(t *testing.T) {
 		"refresh":        false,
 		"includeProject": false,
 	})
-	res, err := Handle(context.Background(), store, "config.mcp.tool_budget", rawParams)
+	res, err := (Handler{Store: store}).RequestContext(context.Background(), nil, core.Request{Method: "config.mcp.tool_budget", Raw: rawParams})
 	if err != nil {
 		t.Fatalf("config.mcp.tool_budget: %v", err)
 	}

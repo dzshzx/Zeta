@@ -29,7 +29,7 @@ func TestSubagentRecordsTakeNoListSlots(t *testing.T) {
 	}
 	mainID := write(900, `"cli"`, "主会话的关键词", time.Hour)
 
-	items := Snapshot(e)
+	items := (&SessionWatch{e: e}).snapshotWith(nil)
 	if len(items) != 1 || items[0]["id"] != mainID {
 		t.Fatalf("列表里有 %d 个，应只有主会话", len(items))
 	}

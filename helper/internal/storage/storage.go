@@ -361,13 +361,7 @@ type Cleaned struct {
 	Busy    *string `json:"busy"`
 }
 
-// Scan 统计各类和各工具的项目。
-func Scan(paths HostPaths, providers []Provider, keep []string) Report {
-	r, _ := ScanContext(context.Background(), paths, providers, keep)
-	return r
-}
-
-// ScanContext 同 Scan，在各分类与工具间响应 ctx 取消。
+// ScanContext 统计各类和各工具的项目，在各分类与工具间响应 ctx 取消。
 func ScanContext(ctx context.Context, paths HostPaths, providers []Provider, keep []string) (Report, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -401,12 +395,7 @@ func safeReport(ctx *Ctx, key string, planOf func(*Ctx) *Plan) (report Kind) {
 	return planOf(ctx).Report(key)
 }
 
-// Sessions 遍历各工具的 Provider，量对应项目 project 里每个会话的占用。
-func Sessions(paths HostPaths, providers []Provider, project string, keep []string) (ProjectUsage, error) {
-	return SessionsContext(context.Background(), paths, providers, project, keep)
-}
-
-// SessionsContext 同 Sessions，在遍历各工具 Provider 时响应 ctx 取消。
+// SessionsContext 遍历各工具的 Provider，量对应项目 project 里每个会话的占用，并响应 ctx 取消。
 func SessionsContext(ctx context.Context, paths HostPaths, providers []Provider, project string, keep []string) (ProjectUsage, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -430,13 +419,7 @@ func SessionsContext(ctx context.Context, paths HostPaths, providers []Provider,
 	return ProjectUsage{}, errors.New("no such project")
 }
 
-// Clean 清掉一类（key 要是 Cleanable 的）里能安全删的。
-func Clean(paths HostPaths, providers []Provider, key string, keep []string) Cleaned {
-	r, _ := CleanContext(context.Background(), paths, providers, key, keep)
-	return r
-}
-
-// CleanContext 同 Clean，在逐项清理前响应 ctx 取消。
+// CleanContext 清掉一类（key 要是 Cleanable 的）里能安全删的，在逐项清理前响应 ctx 取消。
 func CleanContext(ctx context.Context, paths HostPaths, providers []Provider, key string, keep []string) (Cleaned, error) {
 	if ctx == nil {
 		ctx = context.Background()

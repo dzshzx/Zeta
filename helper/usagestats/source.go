@@ -81,19 +81,6 @@ func boolToInt(b bool) int64 {
 	return 0
 }
 
-// Source 是一个用量来源（某家工具的一个账号）。
-type Source interface {
-	Name() string
-	Tool() string
-	AccountName() string
-	Currency() string
-	Symbol() string
-	ModelKey(model string) string
-	Sync(ctx *Context) (SyncStats, error)
-	// 日志之外的读数来源（记录文件、接口）在这里入库
-	CollectReadings(ctx *Context) error
-}
-
 // SyncStats 是一次日志同步的统计。
 type SyncStats struct {
 	FilesScanned int `json:"files_scanned"`
@@ -172,7 +159,7 @@ const targetSource = "@target"
 
 type toolSpec struct {
 	primary     *builtInToolSource
-	target      Source
+	target      *builtInToolSource
 	defaultAcct string
 }
 
@@ -195,7 +182,7 @@ func specForTool(tool string) (toolSpec, bool) {
 	}
 }
 
-func toolSource(tool, acct string) Source {
+func toolSource(tool, acct string) *builtInToolSource {
 	sp, ok := specForTool(tool)
 	if !ok {
 		return nil
@@ -216,7 +203,7 @@ func toolSource(tool, acct string) Source {
 }
 
 // accountSource 按规范来源名（如 codex:codex-a、agy:work 或 @target:<tool>）返回来源实例；未知工具返回 nil。
-func accountSource(name string) Source {
+func accountSource(name string) *builtInToolSource {
 	if isTargetSource(name) {
 		if rest, ok := strings.CutPrefix(name, targetSource+":"); ok {
 			return toolSource(rest, targetSource)
@@ -273,7 +260,7 @@ func sumAdded(m map[string]int) int {
 	return total
 }
 
-func sessionStats(ctx *Context, src Source) (SyncStats, error) {
+func sessionStats(ctx *Context, src *builtInToolSource) (SyncStats, error) {
 	tool := src.Tool()
 	sp, ok := specForTool(tool)
 	if !ok {
@@ -326,7 +313,7 @@ func isSubscriptionPool(limitID string) bool {
 	return limitID != "" && limitID != "extra_usage"
 }
 
-var sources = map[string]Source{}
+var sources = map[string]*builtInToolSource{}
 
 func sourceNames() []string { return slices.Sorted(maps.Keys(sources)) }
 

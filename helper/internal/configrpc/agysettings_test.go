@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnesscfg"
 	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 )
@@ -50,7 +51,7 @@ func TestAgySettingsUpdateWithBaseKeepsExternalEdits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := Handle(ctx, s, method, raw)
+		res, err := (Handler{Store: s}).RequestContext(ctx, nil, core.Request{Method: method, Raw: raw})
 		if err != nil {
 			t.Fatalf("%s: %v", method, err)
 		}

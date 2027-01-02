@@ -142,34 +142,4 @@ func estimateAPITokensCost(model string, u APITokens) (float64, bool) {
 	return costOfTokens(p, t, shortLived, u.Speed == "fast"), true
 }
 
-// apiUsage 保留供 prices.go 的 estimateCost 使用。
-type apiUsage struct {
-	InputTokens              *int64 `json:"input_tokens"`
-	OutputTokens             *int64 `json:"output_tokens"`
-	CacheReadInputTokens     *int64 `json:"cache_read_input_tokens"`
-	CacheCreationInputTokens *int64 `json:"cache_creation_input_tokens"`
-	CacheCreation            *struct {
-		Ephemeral5m *int64 `json:"ephemeral_5m_input_tokens"`
-	} `json:"cache_creation"`
-	Speed string `json:"speed"`
-}
-
-func (u *apiUsage) tokens() (t Tokens, ok bool) {
-	if u == nil {
-		return Tokens{}, false
-	}
-	if u.InputTokens == nil && u.OutputTokens == nil && u.CacheReadInputTokens == nil && u.CacheCreationInputTokens == nil {
-		return Tokens{}, false
-	}
-	return Tokens{orZero(u.InputTokens), orZero(u.OutputTokens), orZero(u.CacheReadInputTokens),
-		orZero(u.CacheCreationInputTokens)}, true
-}
-
-func orZero(v *int64) int64 {
-	if v == nil {
-		return 0
-	}
-	return *v
-}
-
 func ptr[T any](v T) *T { return &v }

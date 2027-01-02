@@ -39,12 +39,12 @@ func TestWindowValidCopies(t *testing.T) {
 			t.Fatalf("无效副本遮挡主记录：%v", rows)
 		}
 	}
-	check(Snapshot(e))
+	check((&SessionWatch{e: e}).snapshotWith(nil))
 	check(LookupSessions(e, []string{windowID}))
 	if _, err := OrderSession(e, windowID, 42); err != nil {
 		t.Fatal(err)
 	}
-	check(Snapshot(e))
+	check((&SessionWatch{e: e}).snapshotWith(nil))
 	if marks := ReadMarkLines(e.Order); len(marks) != 1 || !strings.HasPrefix(marks[windowID], "{") || strings.Count(fsutil.ReadText(e.Order), "\n") != 0 {
 		t.Fatalf("异常文件名进入了排序记录：%v", marks)
 	}
@@ -71,7 +71,7 @@ func TestWindowRestoresArchivedCodexPin(t *testing.T) {
 	e := harness.NewEnvAt(t.TempDir(), "zeta")
 	path := filepath.Join(e.Home, ".codex", "archived_sessions", "rollout-2026-12-01T08-00-00-"+windowID+".jsonl")
 	writeLinesForTest(t, path, `{"timestamp":"2026-12-01T08:00:00Z","type":"session_meta","payload":{"id":"`+windowID+`","source":"cli"}}`, `{"timestamp":"2026-12-01T08:00:01Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"原生归档正文"}]}}`)
-	if rows := Snapshot(e); len(rows) != 0 {
+	if rows := (&SessionWatch{e: e}).snapshotWith(nil); len(rows) != 0 {
 		t.Fatalf("未置顶的原生归档：%v", rows)
 	}
 	if err := PinSessions(e, []string{windowID}, true); err != nil {
@@ -85,11 +85,11 @@ func TestWindowRestoresArchivedCodexPin(t *testing.T) {
 	if err := os.WriteFile(partial, nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if rows := Snapshot(e); len(rows) != 1 || rows[0]["file"] != path {
+	if rows := (&SessionWatch{e: e}).snapshotWith(nil); len(rows) != 1 || rows[0]["file"] != path {
 		t.Fatalf("空文件遮住了归档会话 %v", rows)
 	}
 	writeLinesForTest(t, partial, "{")
-	if rows := Snapshot(e); len(rows) != 1 || rows[0]["pinned"] != true || rows[0]["id"] != windowID || rows[0]["file"] != path {
+	if rows := (&SessionWatch{e: e}).snapshotWith(nil); len(rows) != 1 || rows[0]["pinned"] != true || rows[0]["id"] != windowID || rows[0]["file"] != path {
 		t.Fatalf("未补回置顶：%v", rows)
 	}
 	var hits []SearchMatch
@@ -109,9 +109,9 @@ func TestWindowReplaysFirstInputAfterRewrite(t *testing.T) {
 			next := strings.Replace(first, "08:00", "08:02", 1)
 			reply := `{"timestamp":"2026-12-01T08:03:00Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"回复"}}`
 			writeLinesForTest(t, path, first)
-			Snapshot(e)
+			(&SessionWatch{e: e}).snapshotWith(nil)
 			writeLinesForTest(t, path, first, pending)
-			Snapshot(e)
+			(&SessionWatch{e: e}).snapshotWith(nil)
 			if _, err := OrderSession(e, windowID, 2); err != nil {
 				t.Fatal(err)
 			}
@@ -119,7 +119,7 @@ func TestWindowReplaysFirstInputAfterRewrite(t *testing.T) {
 				if err := os.WriteFile(path, []byte(first+"\n"+pending+"\n"+next[:10]), 0600); err != nil {
 					t.Fatal(err)
 				}
-				Snapshot(e)
+				(&SessionWatch{e: e}).snapshotWith(nil)
 			} else if err := os.Rename(path, path+".previous"); err != nil {
 				t.Fatal(err)
 			}
@@ -137,7 +137,7 @@ func TestWindowReplaysFirstInputAfterRewrite(t *testing.T) {
 			}
 			want := float64(time.Date(2026, 12, 1, 8, 2, 0, 0, time.UTC).UnixMilli())
 			for range 2 {
-				if got := Snapshot(e); len(got) != 1 || got[0]["rank"] != want || got[0]["rank_rev"] != uint64(4) {
+				if got := (&SessionWatch{e: e}).snapshotWith(nil); len(got) != 1 || got[0]["rank"] != want || got[0]["rank_rev"] != uint64(4) {
 					t.Fatalf("没有按首次续聊时间上浮一次：%v", got)
 				}
 			}
@@ -150,7 +150,7 @@ func TestWindowDoesNotPublishFailedWrite(t *testing.T) {
 	path := codexRolloutPath(e, windowID)
 	writeLinesForTest(t, path, windowFirst)
 	w := SessionWatch{e: e}
-	base := w.snapshot()[0]
+	base := w.snapshotWith(nil)[0]
 	writeLinesForTest(t, path, windowFirst, windowNext)
 	lock := e.Order + ".lock"
 	if err := os.Rename(lock, lock+".saved"); err != nil {
@@ -159,13 +159,13 @@ func TestWindowDoesNotPublishFailedWrite(t *testing.T) {
 	if err := os.Mkdir(lock, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.snapshot()[0]; !w.retry || got["rank"] != base["rank"] || got["rank_rev"] != base["rank_rev"] {
+	if got := w.snapshotWith(nil)[0]; !w.retry || got["rank"] != base["rank"] || got["rank_rev"] != base["rank_rev"] {
 		t.Fatalf("写入失败虚报位置：%v", got)
 	}
 	if err := os.Remove(lock); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.snapshot()[0]; w.retry || got["rank_rev"] != uint64(2) || got["rank"] == base["rank"] {
+	if got := w.snapshotWith(nil)[0]; w.retry || got["rank_rev"] != uint64(2) || got["rank"] == base["rank"] {
 		t.Fatalf("重试未生效：%v", got)
 	}
 }
@@ -175,7 +175,7 @@ func TestWindowCancelWhileWaitingForLock(t *testing.T) {
 		e := harness.NewEnvAt(t.TempDir(), "zeta")
 		path := codexRolloutPath(e, windowID)
 		writeLinesForTest(t, path, windowFirst)
-		Snapshot(e)
+		(&SessionWatch{e: e}).snapshotWith(nil)
 		before := fsutil.ReadText(e.Order)
 		writeLinesForTest(t, path, windowFirst, windowNext)
 		lock, err := os.OpenFile(e.Order+".lock", os.O_RDWR, 0)
@@ -210,11 +210,11 @@ func TestWindowSameTimeReplayDoesNotBump(t *testing.T) {
 	path := codexRolloutPath(e, windowID)
 	writeLinesForTest(t, path, windowFirst, `{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"回答"}}`)
 	w := SessionWatch{e: e}
-	first := w.snapshot()[0]
+	first := w.snapshotWith(nil)[0]
 	if err := os.Chtimes(path, time.Unix(2, 0), time.Unix(2, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if got := w.snapshot()[0]; got["rank_rev"] != first["rank_rev"] || got["rank"] != first["rank"] {
+	if got := w.snapshotWith(nil)[0]; got["rank_rev"] != first["rank_rev"] || got["rank"] != first["rank"] {
 		t.Fatal("重读同一毫秒的输入和回复产生了虚假续聊", got)
 	}
 }

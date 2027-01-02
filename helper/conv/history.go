@@ -91,7 +91,6 @@ type HistoryResult struct {
 	Model               string
 	Effort              string // 历史记录中最后一次真实回答实际使用的思考强度（含工具默认）
 	Speed               string // 历史记录中最后的速度档（Codex 的 service_tier）；没有时为空
-	SwitchedModel       string
 	HookSeen            []string
 	UsageBaseline       *HistoryUsageBaseline
 	FullUsage           *usage.Tracker // 首次加载时按整份记录统计的用量。
@@ -110,10 +109,6 @@ type historyRead struct {
 	res     HistoryResult
 	reducer *transcript.Reducer
 	userIDs map[int]string
-}
-
-func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) historyRead {
-	return readHistoryWithLedger(res, file, "", prefix, keepRunningTools, nil)
 }
 
 func readHistoryWithLedger(res HistoryResult, file, sessionID, prefix string, keepRunningTools bool, ledger *PeerLedger) historyRead {
@@ -327,12 +322,7 @@ func (c *Conversation) loadHistory(file string, needTitle bool) {
 		if err != nil {
 			c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(err)), true)
 		} else {
-			// 接回还在跑的进程时模型以进程报的为准，终端里换的那次已经过去了
-			switched := read.res.SwitchedModel
-			if attach != nil {
-				switched = ""
-			}
-			c.restoreModel(read.res.Model, switched)
+			c.restoreModel(read.res.Model)
 			c.restoreSpeed(read.res.Speed)
 			if attach == nil {
 				c.restoreEffort(read.res.Effort)
@@ -389,7 +379,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.epochGen++
 	c.usage = c.newUsageTracker()
 	c.takeHistory(read, fresh.file, true)
-	c.restoreModel(read.res.Model, read.res.SwitchedModel)
+	c.restoreModel(read.res.Model)
 	// 锁定期间终端等外部进程已改写记录，清除此前 Zeta 侧缓存的显式思考强度覆盖，以新历史记录的实际档位作为默认预览
 	c.effort = ""
 	c.effortTouched = false
@@ -403,18 +393,13 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.syncLiveUsagePoll()
 }
 
-// restoreModel：载入历史后照会话记录定模型。answered 是最后一次真实回答用的，CLI 接着会话时自己恢复它，这里只是先显示；
-// switched 是那之后终端里 /model 换成的（显示名），认得出是哪个模型就记下、起进程时指定它（CLI 接着会话时不认这次切换）。
-func (c *Conversation) restoreModel(answered, switched string) {
-	c.switchedInTerminal = modelIDOfName(switched)
+// restoreModel：载入历史后照会话记录定模型。answered 是最后一次真实回答用的，CLI 接着会话时自己恢复它，这里只是先显示。
+func (c *Conversation) restoreModel(answered string) {
 	if c.model != nil {
 		return
 	}
 	if c.reportedModel == "" {
 		c.reportedModel = answered
-		if c.switchedInTerminal != "" {
-			c.reportedModel = c.switchedInTerminal
-		}
 	}
 }
 

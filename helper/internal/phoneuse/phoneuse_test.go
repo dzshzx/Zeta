@@ -276,7 +276,7 @@ func externalClientAfterCall(t *testing.T) (stdin io.Closer, done <-chan int, cl
 	t.Cleanup(cancel)
 	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
 
-	provConn, _, err := core.DialAndHandshake(p)
+	provConn, _, err := core.DialAndHandshakeBefore(p, time.Now().Add(core.StartWait))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1429,7 +1429,7 @@ func TestPhoneUseAndPhoneHubFastGUIEndToEndProgressZeroToken(t *testing.T) {
 	go func() { _ = srv.Serve(ctx, &mux, time.Minute) }()
 
 	// 注册手机提供端并自动回复 screen / release_gui
-	provConn, _, err := core.DialAndHandshake(p)
+	provConn, _, err := core.DialAndHandshakeBefore(p, time.Now().Add(core.StartWait))
 	if err != nil {
 		t.Fatal(err)
 	}

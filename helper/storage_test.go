@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -71,7 +72,7 @@ func TestStorageTmpKeepsInUseRecentOrSpecial(t *testing.T) {
 	startWaitProc(t, e.Home+"/bin", "sleeper", tmp+"/busy", e.Home)
 	writeFile(t, tmp+"/new.txt", "x")
 
-	cleaned := storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), "tmp", nil)
+	cleaned, _ := storage.CleanContext(context.Background(), e.StorageHostPaths(), harness.StorageProviders(), "tmp", nil)
 	if cleaned.Removed != 3 || cleaned.Failed != 0 {
 		t.Fatalf("clean tmp = %+v, want removed=3", cleaned)
 	}
@@ -102,7 +103,7 @@ func TestStoragePackageCachesSkipRunningTool(t *testing.T) {
 	writeFile(t, e.Home+"/.cache/pip/wheels/c.whl", "x")
 	ageTree(t, e.Home, storageOldAge)
 
-	if c := storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), "pip", nil); c.Removed != 2 {
+	if c, _ := storage.CleanContext(context.Background(), e.StorageHostPaths(), harness.StorageProviders(), "pip", nil); c.Removed != 2 {
 		t.Fatalf("pip clean = %+v", c)
 	}
 	if lexists(e.Home + "/.cache/pip/http-v2") {
@@ -111,7 +112,7 @@ func TestStoragePackageCachesSkipRunningTool(t *testing.T) {
 
 	// 同 HOME 刚启动的 npm 整类不清
 	_, stopNpm := startWaitProc(t, e.Home+"/bin", "npm", "", e.Home)
-	busy := storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), "npm", nil)
+	busy, _ := storage.CleanContext(context.Background(), e.StorageHostPaths(), harness.StorageProviders(), "npm", nil)
 	if busy.Busy == nil || *busy.Busy != "npm" {
 		t.Fatalf("expected busy=npm, got %+v", busy)
 	}
@@ -123,7 +124,7 @@ func TestStoragePackageCachesSkipRunningTool(t *testing.T) {
 	// 别的 HOME 下刚启动的 npm 用的不是这份缓存，不拦着
 	otherHome := t.TempDir()
 	startWaitProc(t, e.Home+"/bin", "npm", "", otherHome)
-	if c := storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), "npm", nil); c.Removed != 2 {
+	if c, _ := storage.CleanContext(context.Background(), e.StorageHostPaths(), harness.StorageProviders(), "npm", nil); c.Removed != 2 {
 		t.Fatalf("npm clean = %+v", c)
 	}
 	if !lexists(e.Home + "/.npm/_npx/123/node_modules/server/index.js") {

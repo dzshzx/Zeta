@@ -35,7 +35,7 @@ func TestSwarmReaderFixtureSample(t *testing.T) {
 		betaID  = "053cc6a0-0011-482d-8186-067e768c00e8"
 	)
 	agyDir := filepath.Join("testdata", "swarm_sample")
-	r := NewSwarmReader(func() time.Time { return time.Date(2026, 11, 30, 14, 0, 0, 0, time.UTC) })
+	r := NewSwarmReaderWithCache(nil, func() time.Time { return time.Date(2026, 11, 30, 14, 0, 0, 0, time.UTC) })
 	snap := r.Read(agyDir, coordID)
 	if snap == nil {
 		t.Fatal("Read(testdata/swarm_sample) = nil")
@@ -157,7 +157,7 @@ func TestSwarmChannelsVisibilityAndUnread(t *testing.T) {
 	}, "\n") + "\n"
 	writeTestFile(t, filepath.Join(dir, "board.jsonl"), board)
 
-	r := NewSwarmReader(func() time.Time { return time.Date(2026, 11, 30, 10, 1, 0, 0, time.UTC) })
+	r := NewSwarmReaderWithCache(nil, func() time.Time { return time.Date(2026, 11, 30, 10, 1, 0, 0, time.UTC) })
 	snap := r.Read(agyDir, sid)
 	if snap == nil {
 		t.Fatal("snap == nil")
@@ -244,7 +244,7 @@ func TestSwarmMemberStatusAndActivity(t *testing.T) {
 			`{"step_index":1,"type":"GENERIC","status":"ERROR","error":"bad cursor"}`,
 		}, "\n")+"\n")
 
-	r := NewSwarmReader(func() time.Time { return time.Now() })
+	r := NewSwarmReaderWithCache(nil, func() time.Time { return time.Now() })
 	snap := r.Read(agyDir, coordID)
 	if snap == nil {
 		t.Fatal("snap == nil")
@@ -297,7 +297,7 @@ func TestSwarmIncrementalBoardAndCaching(t *testing.T) {
 	line1 := `{"seq":1,"agent":"coordinator","text":"@alpha first message with plenty of padding to exceed anchor check bytes 0123456789","time":"2026-11-30 10:00:00"}` + "\n"
 	writeTestFile(t, boardPath, line1)
 
-	r := NewSwarmReader(nil)
+	r := NewSwarmReaderWithCache(nil, nil)
 	s1 := r.Read(agyDir, sid)
 	if s1 == nil || len(s1.Messages) != 1 || s1.Head != 1 {
 		t.Fatalf("first read: %+v", s1)
@@ -423,7 +423,7 @@ func TestSwarmAlertsClockInjected(t *testing.T) {
 	setTranscript(waitID, `{"step_index":0,"type":"PLANNER_RESPONSE","status":"DONE","content":"done"}`)
 	setTranscript(monID, `{"step_index":0,"type":"ERROR_MESSAGE","status":"ERROR","error":"monitor error ignored"}`)
 
-	r := NewSwarmReader(clock.Now)
+	r := NewSwarmReaderWithCache(nil, clock.Now)
 
 	alertMap := func(snap *SwarmSnapshot) map[string]SwarmAlert {
 		out := map[string]SwarmAlert{}
@@ -484,7 +484,7 @@ func TestSwarmRemoteUnsupported(t *testing.T) {
 	// 多机远端 swarm 目录里通常只有 swarm.json，没有 members.json
 	writeTestFile(t, filepath.Join(dir, "swarm.json"), `{"version":1,"backend":"remote-db","swarm_id":"`+sid+`","db":"prod"}`)
 
-	r := NewSwarmReader(nil)
+	r := NewSwarmReaderWithCache(nil, nil)
 	snap := r.Read(agyDir, sid)
 	if snap == nil {
 		t.Fatal("expected non-nil snapshot for remote swarm")
@@ -500,7 +500,7 @@ func TestSwarmRemoteUnsupported(t *testing.T) {
 
 func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 	agyDir := t.TempDir()
-	r := NewSwarmReader(nil)
+	r := NewSwarmReaderWithCache(nil, nil)
 	r.maxBoardBytes = 2048 // 测试里缩小 board 上限避免频繁写 16MiB
 
 	for _, bad := range []string{"", "../escape", "short", "bad/id", "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"} {
@@ -610,7 +610,7 @@ func TestSwarmUnreadableMemberTranscriptFollowsFileMtime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r := NewSwarmReader(clock.Now)
+	r := NewSwarmReaderWithCache(nil, clock.Now)
 	status := func(snap *SwarmSnapshot) map[string]SwarmMemberDetail {
 		out := map[string]SwarmMemberDetail{}
 		for _, m := range snap.Members {
@@ -646,7 +646,7 @@ func TestSwarmMemberBriefMatchesAssignment(t *testing.T) {
 		betaID  = "053cc6a0-0011-482d-8186-067e768c00e8"
 	)
 	agyDir := filepath.Join("testdata", "swarm_sample")
-	snap := NewSwarmReader(nil).Read(agyDir, coordID)
+	snap := NewSwarmReaderWithCache(nil, nil).Read(agyDir, coordID)
 	for name, id := range map[string]string{"alpha": alphaID, "beta": betaID} {
 		data, err := os.ReadFile(filepath.Join(agyDir, "brain", id, ".system_generated", "logs", "transcript.jsonl"))
 		if err != nil {
@@ -735,7 +735,7 @@ func TestSwarmMemberStopFromParentAndDB(t *testing.T) {
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-07T10:00:00Z","content":"/swarm"}`+"\n"+
 			`{"step_index":1,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-07T10:01:01Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-07T10:01:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=The subagent Swarm Worker (alpha) (worker) with id \"`+alphaID+`\" encountered an error and has either stopped or failed to start execution: RESOURCE_EXHAUSTED (code 429): quota reached\n</SYSTEM_MESSAGE>"}`+"\n")
 
-	r := NewSwarmReader(nil)
+	r := NewSwarmReaderWithCache(nil, nil)
 	byName := func(snap *SwarmSnapshot) map[string]SwarmMemberDetail {
 		out := map[string]SwarmMemberDetail{}
 		for _, m := range snap.Members {
@@ -837,7 +837,7 @@ func TestSwarmReaderMessagesSignalsAndRetryableErrors(t *testing.T) {
 		"content":"[Notice] All your subagents and background tasks have been stopped."
 	}`)
 
-	r := NewSwarmReader(func() time.Time { return base.Add(5 * time.Minute) })
+	r := NewSwarmReaderWithCache(nil, func() time.Time { return base.Add(5 * time.Minute) })
 	snap := r.Read(agyDir, coordID)
 	byName := map[string]SwarmMemberDetail{}
 	for _, m := range snap.Members {
@@ -903,7 +903,7 @@ func TestSwarmReaderConcurrentReadAndForgetRaceFree(t *testing.T) {
 	insertConvStep(t, writer, 1, convDBStepTypePlanner, convDBStepStatusActive, convDBStepFormatProto,
 		buildPlannerPayload("正在并发读取", ""))
 
-	r := NewSwarmReader(func() time.Time { return base })
+	r := NewSwarmReaderWithCache(nil, func() time.Time { return base })
 	var wg sync.WaitGroup
 	for range 4 {
 		wg.Add(1)

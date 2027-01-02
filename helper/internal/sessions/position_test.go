@@ -43,13 +43,13 @@ func TestFirstReplyKeepsManualPosition(t *testing.T) {
 	input := `{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"第一句"}}`
 	reply := `{"timestamp":"2026-12-01T08:01:00Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"已完成"}}`
 	writeLinesForTest(t, path, input)
-	Snapshot(e)
+	(&SessionWatch{e: e}).snapshotWith(nil)
 	rev, err := OrderSession(e, id, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeLinesForTest(t, path, input, reply)
-	if got := Snapshot(e)[0]; got["rank"] != float64(0) || got["rank_rev"] != rev {
+	if got := (&SessionWatch{e: e}).snapshotWith(nil)[0]; got["rank"] != float64(0) || got["rank_rev"] != rev {
 		t.Fatal("首次回答冲掉了手动位置", got)
 	}
 }
@@ -78,7 +78,7 @@ func TestThreadOrderNativeRecords(t *testing.T) {
 			check := func(want uint64) {
 				t.Helper()
 				writeLinesForTest(t, path, lines...)
-				rows := Snapshot(e)
+				rows := (&SessionWatch{e: e}).snapshotWith(nil)
 				if len(rows) != 1 || rows[0]["rank_rev"] != want {
 					t.Fatalf("记录 %v，列表 %v，期望版本 %d", lines, rows, want)
 				}
@@ -155,16 +155,16 @@ func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 	if err := PinSessions(e, []string{id}, true); err != nil {
 		t.Fatal(err)
 	}
-	first := Snapshot(e)[0]
+	first := (&SessionWatch{e: e}).snapshotWith(nil)[0]
 	lines = append(lines, `{"timestamp":"2026-12-01T09:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"置顶期间续聊"}}`)
 	writeLinesForTest(t, path, lines...)
-	if got := Snapshot(e)[0]; got["rank"] != first["rank"] || got["rank_rev"] != first["rank_rev"] {
+	if got := (&SessionWatch{e: e}).snapshotWith(nil)[0]; got["rank"] != first["rank"] || got["rank_rev"] != first["rank_rev"] {
 		t.Fatal("置顶续聊改变位置", got)
 	}
 	if err := PinSessions(e, []string{id}, false); err != nil {
 		t.Fatal(err)
 	}
-	if got := Snapshot(e)[0]; got["rank"] != first["rank"] {
+	if got := (&SessionWatch{e: e}).snapshotWith(nil)[0]; got["rank"] != first["rank"] {
 		t.Fatal("取消置顶补发了旧的上浮", got)
 	}
 	lines = append(lines, `{"timestamp":"2026-12-01T10:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"拖拽前续聊"}}`)
@@ -172,12 +172,12 @@ func TestPinAndManualMoveConsumePendingResume(t *testing.T) {
 	if _, err := OrderSession(e, id, 0); err != nil {
 		t.Fatal(err)
 	}
-	if got := Snapshot(e)[0]; got["rank"] != float64(0) {
+	if got := (&SessionWatch{e: e}).snapshotWith(nil)[0]; got["rank"] != float64(0) {
 		t.Fatal("迟到扫描冲掉手动位置", got)
 	}
 	lines = append(lines, `{"timestamp":"2026-12-01T11:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"重新开始"}}`, `{"timestamp":"2026-12-01T11:00:01Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"已完成"}}`)
 	writeLinesForTest(t, path, lines...)
-	if got := Snapshot(e)[0]; got["rank"] != float64(time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC).UnixMilli()) {
+	if got := (&SessionWatch{e: e}).snapshotWith(nil)[0]; got["rank"] != float64(time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC).UnixMilli()) {
 		t.Fatal("一次扫描读到发送和回答应只按首次发送上浮", got)
 	}
 }
@@ -189,21 +189,21 @@ func TestWatchKeepsMetadataOnlyProgressInMemory(t *testing.T) {
 	first := `{"timestamp":"2026-12-01T08:00:00Z","type":"event_msg","payload":{"type":"user_message","message":"第一句"}}`
 	writeLinesForTest(t, path, first)
 	w := &SessionWatch{e: e}
-	w.snapshot()
+	w.snapshotWith(nil)
 	before := fsutil.ReadText(e.Order)
 	old := w.positions[id]
 	writeLinesForTest(t, path, first, `{"timestamp":"2026-12-01T08:00:02Z","type":"event_msg","payload":{"type":"agent_message","phase":"commentary","message":"进度"}}`)
 	if err := codexstore.Rename(codexstore.Dir(e.Home), id, "改名"); err != nil {
 		t.Fatal(err)
 	}
-	rows := w.snapshot()
+	rows := w.snapshotWith(nil)
 	if len(rows) != 1 || rows[0]["title"] != "改名" || w.positions[id].Size <= old.Size {
 		t.Fatalf("没有读取新标题和进度：%v", rows)
 	}
 	if after := fsutil.ReadText(e.Order); before == "" || after != before {
 		t.Fatalf("只改标题不应写位置：%s → %s", before, after)
 	}
-	if got := Snapshot(e); len(got) != 1 || got[0]["rank_rev"] != old.Rev {
+	if got := (&SessionWatch{e: e}).snapshotWith(nil); len(got) != 1 || got[0]["rank_rev"] != old.Rev {
 		t.Fatalf("新订阅重复上浮：%v", got)
 	}
 }

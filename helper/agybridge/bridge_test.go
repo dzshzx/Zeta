@@ -387,8 +387,8 @@ func TestInferToolNameTopLevelExitPlanMode(t *testing.T) {
 		Kind:       "other",
 		RawInput:   json.RawMessage(`{"plan":"step 1"}`),
 	}
-	if got := inferToolName(u); got != "exit_plan_mode" {
-		t.Fatalf("inferToolName(top-level name) = %q, want exit_plan_mode", got)
+	if got := inferToolNameFor(u, "", ""); got != "exit_plan_mode" {
+		t.Fatalf("inferToolNameFor(top-level name) = %q, want exit_plan_mode", got)
 	}
 
 	uFallback := acpToolUpdate{
@@ -397,8 +397,8 @@ func TestInferToolNameTopLevelExitPlanMode(t *testing.T) {
 		Kind:       "other",
 		RawInput:   json.RawMessage(`{"plan":"step 1"}`),
 	}
-	if got := inferToolName(uFallback); got != "exit_plan_mode" {
-		t.Fatalf("inferToolName(plan fallback) = %q, want exit_plan_mode", got)
+	if got := inferToolNameFor(uFallback, "", ""); got != "exit_plan_mode" {
+		t.Fatalf("inferToolNameFor(plan fallback) = %q, want exit_plan_mode", got)
 	}
 }
 

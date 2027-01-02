@@ -183,13 +183,10 @@ func TestConvDBTelemetryEnrichesHistoryAndDeduplicatesFork(t *testing.T) {
 		t.Fatalf("t2 tok/s = %v, want 100.0", tps)
 	}
 
-	// 2. ReadSession（磁盘累计）与 ExtractStepsUsage（全局账单）必须按 originCascadeId 跳过 step 1，避免 fork 重复计费
-	su := NewUsageReader().ReadSession(agyDir, childID)
-	if su == nil {
-		t.Fatal("ReadSession returned nil")
-	}
-	if su.MainTotal != [3]int64{4000, 1000, 60000} || su.MainCacheWrite != 150 || su.MainThoughtTokens != 300 {
-		t.Fatalf("ReadSession fork dedup mismatch: %+v", su)
+	// 2. HistoryUsage（磁盘累计）与 ScanTranscriptUsage（全局账单）必须按 originCascadeId 跳过 step 1，避免 fork 重复计费
+	su := HistoryUsage(agyDir, trPath)
+	if su.MainTotal != [3]int64{4000, 1000, 60000} || su.MainCacheWrite != 150 || su.MainThought != 300 {
+		t.Fatalf("HistoryUsage fork dedup mismatch: %+v", su)
 	}
 
 	res, err := ScanTranscriptUsage(agyDir, trPath, TranscriptUsageState{})
@@ -249,22 +246,21 @@ func TestConvDBTelemetryTransientLockSkipsCacheAndCursorAdvance(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ur := NewUsageReader()
-	degraded := ur.ReadSession(agyDir, childID)
-	if degraded == nil || degraded.MainTotal != [3]int64{9000, 1800, 80000} {
-		t.Fatalf("持锁期应返回未去重降级读数，实际 %+v", degraded)
+	lr := NewSessionLedgerReaderWithTree(nil)
+	if degraded := lr.ReadSession(agyDir, childID); degraded != nil {
+		t.Fatalf("持锁期 SessionLedgerReader 应返回 nil 以保留旧账本，实际 %+v", degraded)
 	}
 	if _, err := ScanTranscriptUsage(agyDir, trPath, TranscriptUsageState{}); err == nil {
 		t.Fatal("持锁期 ScanTranscriptUsage 应返回瞬时错误以阻止推进游标")
 	}
 
-	// 释放排他锁后（文件 stat 未变），UsageReader 不得命中降级缓存，ScanTranscriptUsage 可正常去重补齐。
+	// 释放排他锁后（文件 stat 未变），SessionLedgerReader 与 ScanTranscriptUsage 均可正常去重补齐。
 	if _, err := lockDB.Exec(`ROLLBACK`); err != nil {
 		t.Fatal(err)
 	}
-	recovered := ur.ReadSession(agyDir, childID)
-	if recovered == nil || recovered.MainTotal != [3]int64{4000, 1000, 60000} || recovered.MainThoughtTokens != 300 {
-		t.Fatalf("解锁后 UsageReader 仍命中降级缓存或未去重: %+v", recovered)
+	recovered := lr.ReadSession(agyDir, childID)
+	if recovered == nil || len(recovered.Turns) != 1 || recovered.Turns[0].Tokens.Input != 4000 || recovered.Turns[0].Tokens.Output != 1000 || recovered.Turns[0].Tokens.CacheRead != 60000 || recovered.Turns[0].ThoughtTokens != 300 {
+		t.Fatalf("解锁后 SessionLedgerReader 未去重或仍缓存降级态: %+v", recovered)
 	}
 	res, err := ScanTranscriptUsage(agyDir, trPath, TranscriptUsageState{})
 	if err != nil {

@@ -16,11 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-const (
-	CodeLoginIncomplete = clilogin.CodeIncomplete
-	CodeNoLogin         = clilogin.CodeNoLogin
-)
-
 // 登录各步的时限；单元测试调短。
 var (
 	loginURLWait    = clilogin.DefaultURLWait

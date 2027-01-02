@@ -61,7 +61,4 @@ func TestLineErrorsNameFieldAndType(t *testing.T) {
 		!isLineError(err) || err.Error() != `字段 used_percentage 的值 "abc" 不是数字` {
 		t.Errorf("requireNum err = %v", err)
 	}
-	if _, err := parseTs("bad"); err == nil || !isLineError(err) || err.Error() != `时间戳 "bad" 不是 ISO 8601 写法` {
-		t.Errorf("parseTs err = %v", err)
-	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/harnesscfg/agyparse"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
@@ -343,7 +344,7 @@ func TestLiveAgyACPHandshake(t *testing.T) {
 func TestLiveAgyMCPMode(t *testing.T) {
 	bin := harness.RequireLiveCLI(t, "agy", "ZETA_AGY_VERSION")
 	home := t.TempDir()
-	path := agystore.MCPConfigPath(home)
+	path := agyparse.MCPConfigPath(home)
 	for i, name := range []string{"first", "second"} {
 		if i > 0 {
 			if err := os.Chmod(path, 0o644); err != nil {

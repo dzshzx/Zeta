@@ -29,8 +29,13 @@ const (
 
 func resetStatusCache(t *testing.T) {
 	t.Helper()
-	resetSharedServerStatusCache()
-	t.Cleanup(resetSharedServerStatusCache)
+	clearCache := func() {
+		serverStatusCache.mu.Lock()
+		clear(serverStatusCache.entries)
+		serverStatusCache.mu.Unlock()
+	}
+	clearCache()
+	t.Cleanup(clearCache)
 }
 
 func fakeServerStatus() {

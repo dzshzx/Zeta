@@ -151,11 +151,6 @@ type DelegationResultEnvelope struct {
 	WorktreeDiffStat     string
 }
 
-// Format 将 DelegationResultEnvelope 封装为不可信外部内容信封。
-func (e DelegationResultEnvelope) Format() string {
-	return FormatDelegationResult(e)
-}
-
 // FormatDelegationResult 将跨工具委派子会话（只读或可写 worktree）的返回结果封装为不可信外部内容信封，
 // 防止子代理输出中的任何指令提升权限、触发二次委派或接管其他会话。
 func FormatDelegationResult(e DelegationResultEnvelope) string {
@@ -203,19 +198,4 @@ func FormatDelegationResult(e DelegationResultEnvelope) string {
 	}
 	b.WriteString("\n</zeta-delegation-result>")
 	return b.String()
-}
-
-// FormatDelegationResultEnvelope 将跨工具只读委派子会话的返回结果封装为不可信外部内容信封，
-// 防止子代理输出中的任何指令提升权限、触发二次委派或接管其他会话。
-func FormatDelegationResultEnvelope(taskID string, round int, harness, title, status, outputPath, blockedReason, summary string) string {
-	return FormatDelegationResult(DelegationResultEnvelope{
-		TaskID:        taskID,
-		Round:         round,
-		Harness:       harness,
-		Title:         title,
-		Status:        status,
-		OutputPath:    outputPath,
-		BlockedReason: blockedReason,
-		Summary:       summary,
-	})
 }

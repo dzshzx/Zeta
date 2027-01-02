@@ -25,12 +25,3 @@ func TestFindAcrossChunks(t *testing.T) {
 		t.Error("lo 之前的行不该算")
 	}
 }
-
-func TestLineStart(t *testing.T) {
-	data := "a\nbb\nccc\n"
-	for n, want := range map[int]int64{1: 0, 2: 2, 3: 5, 4: 9, 9: 9} {
-		if got, err := LineStart(strings.NewReader(data), n); err != nil || got != want {
-			t.Errorf("第 %d 行：%d %v，要 %d", n, got, err, want)
-		}
-	}
-}

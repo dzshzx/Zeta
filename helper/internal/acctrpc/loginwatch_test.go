@@ -59,7 +59,7 @@ func TestLoginWatchIsIndependentOfQuota(t *testing.T) {
 		br   *bufio.Reader
 	}
 	dial := func() client {
-		conn, _, err := core.DialAndHandshake(paths)
+		conn, _, err := core.DialAndHandshakeBefore(paths, time.Now().Add(core.StartWait))
 		if err != nil {
 			t.Fatal(err)
 		}

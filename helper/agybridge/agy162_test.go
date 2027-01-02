@@ -281,7 +281,7 @@ func TestPermissionSyncMetaPreserveSparseFallbackAndSubagentToolCount(t *testing
 		var out, acpOut bytes.Buffer
 		b := newTestBridge(&out, &acpOut)
 		b.curStream = b.newTurnStream()
-		b.deniedTools = parsePermRules([]string{"command(rm -rf *)"})
+		b.deniedTools = bridgekit.ParsePermRules([]string{"command(rm -rf *)"})
 
 		b.onToolUpdate(json.RawMessage(`{
 			"sessionUpdate":"tool_call",

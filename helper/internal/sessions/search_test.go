@@ -79,8 +79,8 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 	cache.mu.RLock()
 	shortEntry := cache.entries[shortPath]
 	cache.mu.RUnlock()
-	if !shortEntry.hasReply || shortEntry.s.Replied != wantShortReplied {
-		t.Fatalf("short cache entry = %+v, want hasReply=true replied=%d", shortEntry, wantShortReplied)
+	if shortEntry.s.Replied != wantShortReplied {
+		t.Fatalf("short cache entry = %+v, want replied=%d", shortEntry, wantShortReplied)
 	}
 
 	m2 := runSearch("long replied")
@@ -94,8 +94,8 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 	cache.mu.RLock()
 	longEntryAfter := cache.entries[longPath]
 	cache.mu.RUnlock()
-	if !longEntryAfter.hasReply || longEntryAfter.s.Replied != wantLongReplied {
-		t.Fatalf("long cache entry after hit = %+v, want hasReply=true replied=%d", longEntryAfter, wantLongReplied)
+	if longEntryAfter.s.Replied != wantLongReplied {
+		t.Fatalf("long cache entry after hit = %+v, want replied=%d", longEntryAfter, wantLongReplied)
 	}
 }
 

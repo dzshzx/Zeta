@@ -44,18 +44,25 @@ func readPID(r *bufio.Reader) (pid int, line string, ok bool) {
 	return pid, line, err == nil && convErr == nil && pid > 0
 }
 
-func TestExecChildKillReapsUnmarkedGrandchild(t *testing.T) {
+func TestBridgeChildKillReapsUnmarkedGrandchild(t *testing.T) {
 	mark := "zeta-test-reap/" + t.Name()
-	env := append(os.Environ(), "ZETA_HOST="+mark)
-	c, err := startExecChild("bash", []string{"-c", `env -i /bin/sh -c 'echo $$; exec sleep 300' & wait`}, t.TempDir(), env, io.Discard, mark)
+	cmd := exec.Command("bash", "-c", `env -i /bin/sh -c 'echo $$; exec sleep 300' & wait`)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
+	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	start, _ := fsutil.ProcStart(cmd.Process.Pid)
+	root := hostRoot{proc: cmd.Process, start: start}
 	t.Cleanup(func() {
-		c.Kill()
-		c.Wait()
+		signalHosted(mark, &root, syscall.SIGKILL)
+		_ = cmd.Wait()
 	})
-	out := bufio.NewReader(c.Stdout())
+	out := bufio.NewReader(stdout)
 	grandchild, line, ok := readPID(out)
 	if !ok {
 		t.Fatalf("没读到孙进程的进程号：%q", line)
@@ -64,14 +71,14 @@ func TestExecChildKillReapsUnmarkedGrandchild(t *testing.T) {
 	if procHasMark(grandchild, mark) {
 		t.Fatal("孙进程不该带标记，用例前提不成立")
 	}
-	if got := hostedPIDs(mark, c.PID(), c.root.start); !slices.Contains(got, grandchild) {
+	if got := hostedPIDs(mark, cmd.Process.Pid, root.start); !slices.Contains(got, grandchild) {
 		t.Fatalf("按父子关系应认出孙进程 %d，得到 %v", grandchild, got)
 	}
-	if got := hostedPIDs(mark, c.PID(), c.root.start+"0"); slices.Contains(got, grandchild) {
+	if got := hostedPIDs(mark, cmd.Process.Pid, root.start+"0"); slices.Contains(got, grandchild) {
 		t.Fatalf("根进程启动时刻对不上时不该拿它当起点，得到 %v", got)
 	}
 
-	c.Kill()
+	signalHosted(mark, &root, syscall.SIGKILL)
 	if !waitEOF(out) {
 		t.Fatalf("Kill 后孙进程 %d 仍持有输出管道", grandchild)
 	}

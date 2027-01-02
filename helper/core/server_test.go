@@ -367,7 +367,7 @@ func TestProtocolHandshakeEnforcedUnconditionally(t *testing.T) {
 func TestDialAndHandshake(t *testing.T) {
 	p := testPaths(t)
 	serve(t, p, newFakeHandler(), time.Minute)
-	conn, info, err := DialAndHandshake(p)
+	conn, info, err := DialAndHandshakeBefore(p, time.Now().Add(StartWait))
 	if err != nil {
 		t.Fatalf("DialAndHandshake: %v", err)
 	}
@@ -393,7 +393,7 @@ func TestDialAndHandshake(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s2.Serve(ctx, newFakeHandler(), time.Minute) }()
 	t.Cleanup(func() { stop(); <-done })
-	if _, _, err := DialAndHandshake(p2); !errors.Is(err, ErrProtocolMismatch) {
+	if _, _, err := DialAndHandshakeBefore(p2, time.Now().Add(StartWait)); !errors.Is(err, ErrProtocolMismatch) {
 		t.Fatalf("v8 服务端应返回 ErrProtocolMismatch，实得 %v", err)
 	}
 }
@@ -688,7 +688,7 @@ func TestConnectStartsExactlyOneCore(t *testing.T) {
 	errs := make(chan error, n)
 	for range n {
 		go func() {
-			conn, info, err := Connect(p, exe)
+			conn, info, err := ConnectBefore(p, exe, time.Now().Add(StartWait))
 			if err != nil {
 				errs <- err
 				return

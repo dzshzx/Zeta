@@ -60,7 +60,7 @@ func (codexHarness) Launch(e *Env, args []string, env map[string]string) ([]stri
 }
 
 func (codexHarness) RelayOps(home string) harnesscfg.RelayOps {
-	return relayOpsFor(codex.RelayProvider(), home)
+	return relayOpsFor(codex.Relays(), home)
 }
 
 func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
@@ -289,22 +289,21 @@ type codexRecord struct {
 
 func (r codexRecord) Harness() Harness { return r.h }
 
-func (r codexRecord) Summarize(*sessionstore.ReplyMark) (Summary, bool, error) {
+func (r codexRecord) Summarize() (Summary, bool, error) {
 	cs, ok, err := codexstore.Summarize(r.codexDir, r.path)
 	if err != nil || !ok {
 		return Summary{}, false, err
 	}
 	return Summary{
-		ID:        cs.ID,
-		File:      cs.File,
-		Cwd:       cs.Cwd,
-		Title:     cs.Title,
-		Preview:   cs.Preview,
-		Updated:   cs.Updated,
-		Created:   cs.Created,
-		Replied:   cs.Replied,
-		Harness:   sessionproto.HarnessCodex,
-		FullReply: true,
+		ID:      cs.ID,
+		File:    cs.File,
+		Cwd:     cs.Cwd,
+		Title:   cs.Title,
+		Preview: cs.Preview,
+		Updated: cs.Updated,
+		Created: cs.Created,
+		Replied: cs.Replied,
+		Harness: sessionproto.HarnessCodex,
 	}, true, nil
 }
 
@@ -339,7 +338,8 @@ func (r codexRecord) ReadTimeline() (*Timeline, error) {
 		MetaSpeed:  tl.Speed,
 		FullUsage: func() (*usage.Tracker, SubagentUsages) {
 			tracker, u := tl.ConversationUsage(r.codexDir)
-			return tracker, SubagentUsages{NewModelSubagents("codex-children", u)}
+			m := NewModelSubagents("codex-children", u)
+			return tracker, SubagentUsages{tally: &m}
 		},
 	}, nil
 }
@@ -389,7 +389,8 @@ func (r codexRecord) Image(position string) (files.RecordImage, error) {
 }
 
 func (r codexRecord) SubagentUsages(*Env) SubagentUsages {
-	return SubagentUsages{NewModelSubagents("codex-children", codexstore.HistoryUsage(r.codexDir, r.path))}
+	m := NewModelSubagents("codex-children", codexstore.HistoryUsage(r.codexDir, r.path))
+	return SubagentUsages{tally: &m}
 }
 
 func (r codexRecord) ReadSubagentChunk(e *Env, offset, line int64, chunk int) (SubagentChunk, error) {

@@ -15,7 +15,7 @@ func cycAddEvent(t *testing.T, ctx *Context, source string, ts int64) {
 	mustAddEvent(t, ctx, accountSource(source), testEvent(fmt.Sprint(ts), float64(ts), "f", "claude-opus-5", "claude_gpt", 1_000_000))
 }
 
-func cycKnownCycle(t *testing.T, ctx *Context, src Source) Cycle {
+func cycKnownCycle(t *testing.T, ctx *Context, src *builtInToolSource) Cycle {
 	t.Helper()
 	cycles, err := listCycles(ctx.DB, src)
 	if err != nil {
@@ -30,7 +30,7 @@ func cycKnownCycle(t *testing.T, ctx *Context, src Source) Cycle {
 	return Cycle{}
 }
 
-func cycReport(t *testing.T, ctx *Context, src Source, c Cycle, byAgent, bySession bool) *CycleReport {
+func cycReport(t *testing.T, ctx *Context, src *builtInToolSource, c Cycle, byAgent, bySession bool) *CycleReport {
 	t.Helper()
 	q, err := loadCycleQuota(ctx.DB, src, c)
 	if err != nil {
@@ -255,7 +255,7 @@ func TestRequestsFallIntoKnownAndInferredCycles(t *testing.T) {
 
 func TestListCyclesFromReadingsOrEventsAlone(t *testing.T) {
 	ctx := newTestContext(t)
-	if _, err := ctx.AddReading("agy:work", "claude_gpt", weekMinutes, now()-60, 5, int64(now())+86400, nil); err != nil {
+	if _, err := ctx.AddReadingFull("agy:work", "agy", "work", "", "claude_gpt", weekMinutes, now()-60, 5, 1, int64(now())+86400, nil); err != nil {
 		t.Fatal(err)
 	}
 	syncAddEvent(t, ctx, "agy:agy-a", "m", 60)

@@ -50,18 +50,6 @@ func indexSigs(codexDir string) (idx, db, wal fsutil.FileStat) {
 	return fsutil.StatFile(IndexPath(codexDir)), fsutil.StatFile(dbPath), fsutil.StatFile(dbPath + "-wal")
 }
 
-// IndexStamp 返回 session_index.jsonl 与 state_5.sqlite 的大小和修改时刻标记，供会话列表缓存失效判断。
-func IndexStamp(codexDir string) string {
-	idx, db, wal := indexSigs(codexDir)
-	if !idx.Exists && !db.Exists {
-		return ""
-	}
-	return fmt.Sprintf("%t:%d:%d|%t:%d:%d|%t:%d:%d",
-		idx.Exists, idx.Size, idx.MtimeNs,
-		db.Exists, db.Size, db.MtimeNs,
-		wal.Exists, wal.Size, wal.MtimeNs)
-}
-
 func readSQLiteNames(dbPath string) (map[string]string, bool) {
 	const query = "SELECT id, COALESCE(name,'') AS name FROM threads WHERE COALESCE(name,'') <> '';"
 	out, ok := fsutil.QuerySQLiteJSON(dbPath, query)

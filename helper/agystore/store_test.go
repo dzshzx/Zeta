@@ -384,8 +384,6 @@ func TestPathsUnderRootHome(t *testing.T) {
 	for _, home := range []string{"/", ""} {
 		for _, tc := range []struct{ name, got, want string }{
 			{"Dir", Dir(home), "/.gemini/antigravity-cli"},
-			{"ConfigDir", ConfigDir(home), "/.gemini/config"},
-			{"MCPConfigPath", MCPConfigPath(home), "/.gemini/config/mcp_config.json"},
 			{"ModelCatalogCachePath", ModelCatalogCachePath(home), "/.local/state/zeta-agy-accounts/model-catalog.json"},
 		} {
 			if tc.got != tc.want {
@@ -396,12 +394,6 @@ func TestPathsUnderRootHome(t *testing.T) {
 	for _, home := range []string{"/home/u", "/home/u/"} {
 		if got := Dir(home); got != "/home/u/.gemini/antigravity-cli" {
 			t.Errorf("Dir(%q) = %q", home, got)
-		}
-		if got := ConfigDir(home); got != "/home/u/.gemini/config" {
-			t.Errorf("ConfigDir(%q) = %q", home, got)
-		}
-		if got := MCPConfigPath(home); got != "/home/u/.gemini/config/mcp_config.json" {
-			t.Errorf("MCPConfigPath(%q) = %q", home, got)
 		}
 	}
 }

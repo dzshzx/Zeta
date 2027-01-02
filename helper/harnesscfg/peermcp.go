@@ -32,11 +32,6 @@ func (s *Store) PeerMcpCommand() string {
 	return s.mcpToolCommand(PeerMcpServerName)
 }
 
-// EnsurePeerMcpSymlink 防御性原子确保 ~/.cache/<ZETA_NAME>/bin/zeta-peers 指向当前 zeta-helper 可执行文件。
-func (s *Store) EnsurePeerMcpSymlink() (string, error) {
-	return s.ensureMcpSymlink(PeerMcpServerName)
-}
-
 // PeerMcpStatus 查询本主机上 zeta-peers 入口与各工具（Antigravity / Codex）的配置状态。
 func (s *Store) PeerMcpStatus(ctx context.Context) (PeerMcpStatus, error) {
 	return s.peerMcpStatusWithInstalled(s.detectInstalledCLIs(ctx)), nil

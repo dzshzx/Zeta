@@ -123,9 +123,6 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 	if got := ReadTitle(codexDir, testSID2); got != "My Custom Codex Title" {
 		t.Fatalf("ReadTitle = %q", got)
 	}
-	if IndexStamp(codexDir) == "" {
-		t.Fatal("expected non-empty IndexStamp after Rename")
-	}
 
 	for _, tc := range []struct {
 		path    string

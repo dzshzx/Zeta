@@ -1180,10 +1180,6 @@ func (b *bridge) inferToolName(u acpToolUpdate) string {
 	return inferToolNameFor(u, b.home, b.opts.Cwd)
 }
 
-func inferToolName(u acpToolUpdate) string {
-	return inferToolNameFor(u, "", "")
-}
-
 func inferToolNameFor(u acpToolUpdate, home, cwd string) string {
 	var (
 		in       map[string]any

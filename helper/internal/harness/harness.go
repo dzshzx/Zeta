@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/conv"
@@ -73,7 +73,7 @@ type Record interface {
 	// ThreadTimes 返回首次扫描的创建时间，以及本次扫描的首尾有效事件。
 	ThreadTimes(context.Context, ThreadCursor) (created int64, first, last sessionproto.ThreadEvent, err error)
 	Harness() Harness
-	Summarize(known *sessionstore.ReplyMark) (Summary, bool, error)
+	Summarize() (Summary, bool, error)
 	Rename(title string) error
 	Delete(e *Env) (DeletedRecord, error)
 	SessionID() string
@@ -126,7 +126,6 @@ type Summary struct {
 	OwnMarks    bool
 	Archived    bool
 	Pinned      bool
-	FullReply   bool
 }
 
 // PreviewCode 是 Preview 为图片占位文案时的种类码，否则为空。
@@ -141,12 +140,10 @@ func (s Summary) PreviewCode() string {
 type Timeline struct {
 	Events     []conv.HistoryEvent
 	Owners     []string
-	Switches   []sessionstore.ModelSwitch
 	MetaModel  string
 	MetaEffort string
 	MetaSpeed  string
 	HookSeen   []string
-	Usages     func(*Env) SubagentUsages
 	FullUsage  func() (*ctxusage.Tracker, SubagentUsages)
 }
 
@@ -197,9 +194,6 @@ func Of(d harnessdef.Harness) Harness {
 	return All[slices.IndexFunc(All, func(h Harness) bool { return h.Name() == d.Name() })]
 }
 
-// DefaultNew 返回新建对话的默认工具实现（Antigravity）。
-func DefaultNew() Harness { return Of(harnessdef.DefaultNew()) }
-
 // Lookup 严格按工具名查找对应实现（仅认 agy / codex），未知或缺失时返回错误（零运行时回退）。
 func Lookup(name string) (Harness, error) {
 	d, err := harnessdef.Lookup(name)
@@ -219,7 +213,7 @@ func (unknownRecord) ThreadTimes(context.Context, ThreadCursor) (int64, sessionp
 	return 0, sessionproto.ThreadEvent{}, sessionproto.ThreadEvent{}, errUnknownRecord
 }
 func (unknownRecord) Harness() Harness { return nil }
-func (unknownRecord) Summarize(*sessionstore.ReplyMark) (Summary, bool, error) {
+func (unknownRecord) Summarize() (Summary, bool, error) {
 	return Summary{}, false, nil
 }
 func (unknownRecord) Rename(string) error                { return errUnknownRecord }
@@ -323,18 +317,12 @@ func ValidCopy(r Record, stat fsutil.FileStat) bool {
 	if !stat.Regular || stat.Size == 0 {
 		return false
 	}
-	_, ok, err := r.Summarize(nil)
+	_, ok, err := r.Summarize()
 	return err == nil && ok
 }
 
-func Summarize(path string) (Summary, bool, error) { return ScanSummary(path, nil) }
-
-func SummarizeAfter(path string, known sessionstore.ReplyMark) (Summary, bool, error) {
-	return ScanSummary(path, &known)
-}
-
-func ScanSummary(path string, known *sessionstore.ReplyMark) (Summary, bool, error) {
-	return OpenRecord(path).Summarize(known)
+func Summarize(path string) (Summary, bool, error) {
+	return OpenRecord(path).Summarize()
 }
 
 func RenameSession(path, title string) (string, error) {
@@ -471,20 +459,14 @@ func AccountsResolver(e *Env) acctrpc.Resolver {
 	}
 }
 
-func relayOpsFor(p accounts.RelayProvider, home string) harnesscfg.RelayOps {
-	ops := harnesscfg.RelayOps{
-		Active:          func() bool { return p.CurrentRelay(home) != "" },
-		ReadCatalog:     func(ctx context.Context) (harnesscfg.ModelCatalog, error) { return p.ReadModelCatalog(ctx, home) },
-		DefaultModel:    func(ctx context.Context) (string, error) { return p.RelayDefaultModel(ctx, home) },
-		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return p.SetRelayDefaultModel(ctx, home, v) },
+func relayOpsFor(s *slotstore.Store, home string) harnesscfg.RelayOps {
+	return harnesscfg.RelayOps{
+		Active:          func() bool { return s.CurrentRelay(home) != "" },
+		ReadCatalog:     func(ctx context.Context) (harnesscfg.ModelCatalog, error) { return s.ReadModelCatalog(ctx, home) },
+		DefaultModel:    func(ctx context.Context) (string, error) { return s.RelayDefaultModel(ctx, home) },
+		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return s.SetRelayDefaultModel(ctx, home, v) },
+		WithModelLock:   func(fn func() error) error { return s.WithModelLock(home, fn) },
 	}
-	// 账号存在 slotstore 里的引擎，改模型要和换号串行。
-	if l, ok := p.(interface {
-		WithModelLock(home string, fn func() error) error
-	}); ok {
-		ops.WithModelLock = func(fn func() error) error { return l.WithModelLock(home, fn) }
-	}
-	return ops
 }
 
 func launchWithRelayEnv(args []string, env, relayEnv map[string]string) ([]string, map[string]string) {
@@ -543,41 +525,34 @@ func (c *SettingCache[T]) Get() T {
 	return c.value
 }
 
-type SubagentUsages struct{ SubagentTally }
-
-type SubagentTally interface {
-	Has(id string) bool
-	Add(id string, into map[sessionstore.UsageBucket]ctxusage.APITokens)
-	UnmatchedEvent() *conv.HistoryEvent
-	Baseline() *conv.HistoryUsageBaseline
-}
+type SubagentUsages struct{ tally *ModelSubagents }
 
 func EmptySubagentUsages() SubagentUsages {
 	return SubagentUsages{}
 }
 
 func (s SubagentUsages) Has(id string) bool {
-	return s.SubagentTally != nil && s.SubagentTally.Has(id)
+	return s.tally != nil && s.tally.Has(id)
 }
 
 func (s SubagentUsages) Add(id string, into map[sessionstore.UsageBucket]ctxusage.APITokens) {
-	if s.SubagentTally != nil {
-		s.SubagentTally.Add(id, into)
+	if s.tally != nil {
+		s.tally.Add(id, into)
 	}
 }
 
 func (s SubagentUsages) UnmatchedEvent() *conv.HistoryEvent {
-	if s.SubagentTally == nil {
+	if s.tally == nil {
 		return nil
 	}
-	return s.SubagentTally.UnmatchedEvent()
+	return s.tally.UnmatchedEvent()
 }
 
 func (s SubagentUsages) Baseline() *conv.HistoryUsageBaseline {
-	if s.SubagentTally == nil {
+	if s.tally == nil {
 		return nil
 	}
-	return s.SubagentTally.Baseline()
+	return s.tally.Baseline()
 }
 
 func (s SubagentUsages) Event(toolUse string) *conv.HistoryEvent {

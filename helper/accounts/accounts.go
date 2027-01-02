@@ -107,15 +107,6 @@ func (e *BusyError) said() *locales.Error {
 // ErrMissing 是要换、要删的号已经不在了。
 var ErrMissing = locales.Err("errAccountMissing")
 
-var slotNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
-
-var reservedSlotNames = []string{"add", "remove", "version", "update", "accounts", "pending", "settings"}
-
-// ValidSlotName 报告 name 能不能当账号槽位名或中转名。
-func ValidSlotName(name string) bool {
-	return slotNamePattern.MatchString(name) && !slices.Contains(reservedSlotNames, name)
-}
-
 // LastLine 返回 s 里最后一个非空行（去掉首尾空白），全空时返回空串。
 func LastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
