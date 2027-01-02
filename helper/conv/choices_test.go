@@ -286,3 +286,44 @@ func TestRestoreChoicesAllowedOnUnstartedForkAndBlockedAfterSend(t *testing.T) {
 		t.Fatalf("分支发消息后 choices 不应覆盖状态：%v", h.clientState(3, "b3"))
 	}
 }
+
+func TestReloadHistoryUpdatesReportedModelAfterExternalSwitch(t *testing.T) {
+	h := newHarness(t)
+	h.history = HistoryResult{
+		Model: "model-a",
+		Events: []HistoryEvent{
+			histUser("u1", "旧问题"),
+			histAnswer("m1", "旧回答"),
+		},
+	}
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s-ext", "file": "/s.jsonl", "cwd": "/w"})
+	c := h.conv(1, "a")
+	waitLoaded(t, h, c)
+	h.settle(c)
+	if got := h.state(1, "reported_model"); got != "model-a" {
+		t.Fatalf("初始 reported_model = %v, want model-a", got)
+	}
+
+	_, _ = c.Call(func() (any, error) {
+		c.reloadHistory(&freshRecord{
+			file: "/s.jsonl",
+			res: HistoryResult{
+				Model: "model-b",
+				Events: []HistoryEvent{
+					histUser("u1", "旧问题"),
+					histAnswer("m1", "旧回答"),
+					histUser("u2", "终端新问"),
+					histAnswer("m2", "终端切到 model-b 后的新回答"),
+				},
+			},
+		})
+		return nil, nil
+	})
+	h.settle(c)
+	if got := h.state(1, "reported_model"); got != "model-b" {
+		t.Fatalf("终端接管切模型后 reloadHistory 应更新 reported_model 为 model-b，实际 %v", got)
+	}
+	if got := h.state(1, "model"); got != nil {
+		t.Fatalf("未显式选模型时 model 应保持 nil，实际 %v", got)
+	}
+}

@@ -71,22 +71,31 @@ type parsedLaunchArgs struct {
 	model  bool
 }
 
-// parseLaunchArgs 解析并规范化桥接启动参数。
+// parseLaunchArgs 解析并规范化桥接启动参数，按 bridgekit.ParseFlags 同一套带值参数规则跳过选项值。
 func parseLaunchArgs(raw []string) parsedLaunchArgs {
 	args := append([]string(nil), raw...)
 	res := parsedLaunchArgs{args: args}
-	prev := ""
-	for _, a := range args {
-		if prev == "--resume" {
-			res.resume = a
+	for i := 0; i < len(args); i++ {
+		next := func() string {
+			if i+1 < len(args) {
+				i++
+				return args[i]
+			}
+			return ""
 		}
-		switch a {
+		switch args[i] {
+		case "--resume":
+			res.resume = next()
 		case "--fork-session":
 			res.fork = true
 		case "--model":
+			_ = next()
 			res.model = true
+		case "--cwd", "--fork-message-id", "--permission-mode", "--effort",
+			"--append-system-prompt", "--title", "--agent", "--add-dir",
+			"--cli-dir-name", "--worktree-root", "--settings", "--name":
+			_ = next()
 		}
-		prev = a
 	}
 	if res.fork {
 		res.resume = ""

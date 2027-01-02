@@ -1110,3 +1110,27 @@ func TestDirAliveProtectsLiveV8MetaPID(t *testing.T) {
 		t.Fatalf("已退出 v8 托管目录未被 List 清理: %v", err)
 	}
 }
+
+func TestParseLaunchArgsConsumesOptionValues(t *testing.T) {
+	got := parseLaunchArgs([]string{
+		"--cwd", "--fork-session",
+		"--resume", "sess-123",
+		"--title", "--fork-session",
+		"--append-system-prompt", "--model",
+		"--permission-mode", "--resume",
+	})
+	if got.fork {
+		t.Fatalf("--cwd/--title 的参数值 --fork-session 不应被误判为分支开关: %+v", got)
+	}
+	if got.resume != "sess-123" {
+		t.Fatalf("resume = %q, want sess-123", got.resume)
+	}
+	if got.model {
+		t.Fatalf("--append-system-prompt 的参数值 --model 不应被误判为显式模型开关: %+v", got)
+	}
+
+	forked := parseLaunchArgs([]string{"--resume", "sess-123", "--fork-session", "--model", "gpt-5.4"})
+	if !forked.fork || forked.resume != "" || !forked.model {
+		t.Fatalf("真实 --fork-session / --model 解析异常: %+v", forked)
+	}
+}

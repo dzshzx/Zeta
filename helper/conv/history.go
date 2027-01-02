@@ -379,6 +379,9 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.epochGen++
 	c.usage = c.newUsageTracker()
 	c.takeHistory(read, fresh.file, true)
+	if c.model == nil && read.res.Model != "" {
+		c.reportedModel = ""
+	}
 	c.restoreModel(read.res.Model)
 	// 锁定期间终端等外部进程已改写记录，清除此前 Zeta 侧缓存的显式思考强度覆盖，以新历史记录的实际档位作为默认预览
 	c.effort = ""

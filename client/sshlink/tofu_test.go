@@ -17,13 +17,15 @@ import (
 )
 
 type memSSHStub struct {
-	listener     net.Listener
-	hostKey      ssh.Signer
-	authorized   [][]byte
-	execStdout   string
-	authAttempts atomic.Int32
-	execCount    atomic.Int32
-	dialCount    atomic.Int32
+	listener         net.Listener
+	hostKey          ssh.Signer
+	authorized       [][]byte
+	execStdout       string
+	authAttempts     atomic.Int32
+	execCount        atomic.Int32
+	dialCount        atomic.Int32
+	stallSessionOpen atomic.Bool
+	stallDone        chan struct{}
 
 	mu     sync.Mutex
 	conns  []net.Conn
@@ -41,6 +43,7 @@ func newMemSSHStub(t *testing.T, execStdout string, authorized ...ssh.PublicKey)
 		listener:   ln,
 		hostKey:    sshtest.NewKey(t),
 		execStdout: execStdout,
+		stallDone:  make(chan struct{}),
 	}
 	for _, pub := range authorized {
 		s.authorized = append(s.authorized, pub.Marshal())
@@ -111,6 +114,10 @@ func (s *memSSHStub) serve(conn net.Conn) {
 			_ = ch.Reject(ssh.UnknownChannelType, "only sessions")
 			continue
 		}
+		if s.stallSessionOpen.Load() {
+			<-s.stallDone
+			return
+		}
 		channel, requests, err := ch.Accept()
 		if err != nil {
 			continue
@@ -138,6 +145,9 @@ func (s *memSSHStub) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 
 func (s *memSSHStub) close() {
 	s.mu.Lock()
+	if !s.closed {
+		close(s.stallDone)
+	}
 	s.closed = true
 	conns := s.conns
 	s.conns = nil
@@ -273,4 +283,59 @@ func TestProbePinnedKeyEnforcesExpectedHostKey(t *testing.T) {
 	if stub.authAttempts.Load() != 1 || stub.execCount.Load() != 1 {
 		t.Fatalf("authAttempts=%d execCount=%d, want 1 and 1", stub.authAttempts.Load(), stub.execCount.Load())
 	}
+}
+
+func TestProbePinnedKeyUnblocksWhenNewSessionStalls(t *testing.T) {
+	clientKey := sshtest.NewKey(t)
+	stub := newMemSSHStub(t, "never\n", clientKey.PublicKey())
+
+	links := NewLinks(KeyAuth{Signer: clientKey}, time.Minute)
+	links.SetDial(stub.dial)
+
+	info, err := links.FetchHostKey(context.Background(), "zeta@stub")
+	if err != nil {
+		t.Fatalf("FetchHostKey: %v", err)
+	}
+	stub.stallSessionOpen.Store(true)
+
+	t.Run("timeout_unblocks_stalled_channel_open", func(t *testing.T) {
+		type outcome struct {
+			r   Result
+			err error
+		}
+		done := make(chan outcome, 1)
+		go func() {
+			_, _, r, err := links.ProbePinnedKey(context.Background(), "zeta@stub", "", info.HostKey, "echo hi", 80*time.Millisecond)
+			done <- outcome{r: r, err: err}
+		}()
+		select {
+		case got := <-done:
+			if got.err != nil {
+				t.Fatalf("ProbePinnedKey timeout err = %v, want TimedOut Result", got.err)
+			}
+			if !got.r.TimedOut || got.r.Code != ConnectionFailed {
+				t.Fatalf("ProbePinnedKey timeout Result = %+v, want TimedOut=true Code=ConnectionFailed", got.r)
+			}
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatal("ProbePinnedKey blocked past timeout while server stalled channel-open")
+		}
+	})
+
+	t.Run("context_cancel_unblocks_stalled_channel_open", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			_, _, _, err := links.ProbePinnedKey(ctx, "zeta@stub", "", info.HostKey, "echo hi", 30*time.Second)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("ProbePinnedKey canceled err = %v, want context.DeadlineExceeded", err)
+			}
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatal("ProbePinnedKey blocked past ctx cancellation while server stalled channel-open")
+		}
+	})
 }

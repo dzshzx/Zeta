@@ -232,17 +232,64 @@ func runOnceContext(ctx context.Context, client *ssh.Client, command string, tim
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+	start := time.Now()
+	stopSetupCtx := context.AfterFunc(ctx, func() { _ = client.Close() })
+	var setupTimedOut atomic.Bool
+	var setupTimer *time.Timer
+	if timeout > 0 {
+		setupTimer = time.AfterFunc(timeout, func() {
+			setupTimedOut.Store(true)
+			_ = client.Close()
+		})
+	}
+	stopSetup := func() {
+		if setupTimer != nil {
+			setupTimer.Stop()
+		}
+		stopSetupCtx()
+	}
+
 	session, err := client.NewSession()
 	if err != nil {
+		stopSetup()
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		if setupTimedOut.Load() {
+			return Result{Code: ConnectionFailed, TimedOut: true}, nil
+		}
 		return Result{}, Classify(err)
 	}
 	p, err := newProcess(session, Limited(command, timeout), func() {})
+	stopSetup()
 	if err != nil {
+		if err := ctx.Err(); err != nil {
+			return Result{}, err
+		}
+		if setupTimedOut.Load() {
+			return Result{Code: ConnectionFailed, TimedOut: true}, nil
+		}
 		return Result{}, Classify(err)
+	}
+	if err := ctx.Err(); err != nil {
+		p.Close()
+		return Result{}, err
+	}
+	if setupTimedOut.Load() {
+		p.Close()
+		return Result{Code: ConnectionFailed, TimedOut: true}, nil
+	}
+	remaining := timeout
+	if timeout > 0 {
+		remaining = timeout - time.Since(start)
+		if remaining <= 0 {
+			p.Close()
+			return Result{Code: ConnectionFailed, TimedOut: true}, nil
+		}
 	}
 	stop := context.AfterFunc(ctx, p.Close)
 	defer stop()
-	r := p.Capture(nil, timeout)
+	r := p.Capture(nil, remaining)
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgeproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -442,4 +443,100 @@ func TestKeepDeviceOfTheLastSender(t *testing.T) {
 	if want := []string{l.key + "=phone/false", l.key + "=/true", l.key + "=/false"}; !reflect.DeepEqual(kept, want) {
 		t.Fatalf("记下的：%v", kept)
 	}
+}
+
+func onJoinPermissionMode(opts host.StartOptions, existing host.Meta) (string, bool) {
+	lines := slices.Clone(opts.OnJoin)
+	if opts.OnJoinFor != nil {
+		lines = append(lines, opts.OnJoinFor(existing)...)
+	}
+	for _, raw := range lines {
+		_, body, err := bridgeproto.DecodeLenient(raw)
+		if err != nil {
+			continue
+		}
+		if req, ok := body.(bridgeproto.ControlRequestBody); ok && req.Action == bridgeproto.ControlSetPermissionMode {
+			return req.Mode, true
+		}
+	}
+	return "", false
+}
+
+func TestRejoinIdleProcessAfterHandoverRestoresUserOrDefaultMode(t *testing.T) {
+	t.Run("codex_empty_user_mode_resets_idle_full_access_to_config", func(t *testing.T) {
+		h := newHarness(t)
+		toolOf(&h.m.deps, sessionproto.HarnessCodex).DefaultMode = func() string { return harnessdef.CodexModeConfig }
+		var joinedMode string
+		var hasJoinMode bool
+		h.m.deps.Host.Start = func(o host.StartOptions) (Link, error) {
+			if o.Replace != nil && o.Replace(host.Snapshot{
+				Key:  "idle-codex",
+				Mode: "approval_policy=never,sandbox_mode=danger-full-access",
+				Meta: host.Meta{Harness: sessionproto.HarnessCodex, Session: "s-codex"},
+			}) {
+				t.Fatal("新版本空闲进程不应走旧别名替换重启")
+			}
+			joinedMode, hasJoinMode = onJoinPermissionMode(o, host.Meta{
+				Harness: sessionproto.HarnessCodex,
+				Session: "s-codex",
+			})
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			l := newFakeLink("idle-codex")
+			h.links = append(h.links, l)
+			h.starts = append(h.starts, o)
+			return l, nil
+		}
+
+		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s-codex", "cwd": "/w", "harness": sessionproto.HarnessCodex})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "普通人工消息"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.settle(c)
+
+		if !hasJoinMode || joinedMode != harnessdef.CodexModeConfig {
+			t.Fatalf("复用空闲 Codex 进程应下发 %q 重置后台完全访问权限，实得 has=%v mode=%q", harnessdef.CodexModeConfig, hasJoinMode, joinedMode)
+		}
+
+		// 即使 initialize 回包短暂携带后台任务遗留的完全访问模式，也不得污染用户模式。
+		_, initID := lastRequest(t, l, "initialize")
+		h.respond(c, l, initID, `{"currentMode":"approval_policy=never,sandbox_mode=danger-full-access"}`, "")
+		h.settle(c)
+		mode := h.state(1, "mode").(map[string]any)
+		if mode["user"] == "approval_policy=never,sandbox_mode=danger-full-access" {
+			t.Fatalf("后台任务遗留模式不应污染 user 模式：%v", mode)
+		}
+	})
+
+	t.Run("agy_saved_user_mode_restores_plan_on_idle_rejoin", func(t *testing.T) {
+		h := newHarness(t)
+		toolOf(&h.m.deps, sessionproto.HarnessAgy).DefaultMode = func() string { return "default" }
+		var joinedMode string
+		var hasJoinMode bool
+		h.m.deps.Host.Start = func(o host.StartOptions) (Link, error) {
+			joinedMode, hasJoinMode = onJoinPermissionMode(o, host.Meta{
+				Harness:  sessionproto.HarnessAgy,
+				Session:  "s-agy",
+				UserMode: "plan",
+			})
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			l := newFakeLink("idle-agy")
+			h.links = append(h.links, l)
+			h.starts = append(h.starts, o)
+			return l, nil
+		}
+
+		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s-agy", "cwd": "/w", "harness": sessionproto.HarnessAgy})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "继续按计划看"})
+		c := h.conv(1, "a")
+		h.settle(c)
+
+		if !hasJoinMode || joinedMode != "plan" {
+			t.Fatalf("复用空闲进程应按 meta.user_mode 恢复 plan，实得 has=%v mode=%q", hasJoinMode, joinedMode)
+		}
+		mode := h.state(1, "mode").(map[string]any)
+		if mode["user"] != "plan" || mode["shown"] != "plan" {
+			t.Fatalf("恢复后 state.mode 应为 plan：%v", mode)
+		}
+	})
 }

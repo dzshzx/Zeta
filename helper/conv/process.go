@@ -205,6 +205,18 @@ func (c *Conversation) ensureProcess(mode string) *process {
 	return c.ensureProcessFor(mode, c.allow.user)
 }
 
+func (c *Conversation) defaultJoinMode() string {
+	if c.modes.defaultMode != nil {
+		if d := c.modes.normalize(c.modes.defaultMode()); d != "" {
+			return d
+		}
+	}
+	if c.harness == sessionproto.HarnessCodex {
+		return harnessdef.CodexModeConfig
+	}
+	return "default"
+}
+
 func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	if c.proc != nil {
 		return c.proc
@@ -227,28 +239,56 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	for _, req := range c.joinRequests(mode) {
 		join = append(join, p.requestLine(req, nil))
 	}
-	var onJoinFor func(host.Meta) [][]byte
-	if c.effort == "" {
-		onJoinFor = func(meta host.Meta) [][]byte {
-			if meta.UserEffort == "" {
-				return nil
-			}
-			return [][]byte{p.requestLine(effortSettingsControl(""), nil)}
-		}
-	}
+	keepProcessMode := mode == "" && c.delegatedProfile != nil && c.delegatedProfile.mode == ""
 	// 升级前起的进程闲着时核心不接（Adopt），到这里才碰上：权限没变就接着用，要换就让它退出、续上会话起新的
 	retired := false
 	replace := func(s host.Snapshot) bool {
 		_, old := c.def().Info().ModeAliases[s.Mode]
-		retired = old && c.modes.normalize(s.Mode) == mode
+		want := mode
+		if want == "" && !keepProcessMode {
+			want = cmp.Or(c.modes.normalize(s.Meta.UserMode), c.defaultJoinMode())
+		}
+		retired = old && c.modes.normalize(s.Mode) == want
 		return old && !retired
 	}
-	link, err := c.deps.Host.Start(host.StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,
+	var joinedUserMode, joinedProcessMode string
+	onJoinFor := func(meta host.Meta) [][]byte {
+		var extra [][]byte
+		joinedUserMode, joinedProcessMode = "", ""
+		userMode := c.modes.user
+		if userMode == "" && meta.UserMode != "" {
+			userMode = c.modes.normalize(meta.UserMode)
+			joinedUserMode = userMode
+		}
+		if mode == "" && !keepProcessMode && !retired {
+			wantMode := cmp.Or(userMode, c.defaultJoinMode())
+			joinedProcessMode = wantMode
+			extra = append(extra, p.requestLine(bridgeproto.ControlRequestBody{
+				Action:     bridgeproto.ControlSetPermissionMode,
+				Mode:       wantMode,
+				NativeMode: bridgeproto.CanonicalModeToACP(wantMode),
+			}, nil))
+		}
+		if c.effort == "" && meta.UserEffort != "" {
+			extra = append(extra, p.requestLine(effortSettingsControl(""), nil))
+		}
+		return extra
+	}
+	optsKey := newUUID()
+	link, err := c.deps.Host.Start(host.StartOptions{Key: optsKey, Cwd: c.cwd, Title: c.title, Harness: c.harness,
 		Args: c.launchArgs(mode, o), Env: env, OnJoin: join, OnJoinFor: onJoinFor, Replace: replace})
 	if err != nil {
 		c.r.AddNoticeMsg(startFailedNotice(err, c.cwd, c.def().DisplayName()), true)
 		c.changed()
 		return nil
+	}
+	if link.Key() != optsKey {
+		if joinedUserMode != "" && c.modes.user == "" {
+			c.modes.user = joinedUserMode
+		}
+		if joinedProcessMode != "" && c.modes.process == "" {
+			c.modes.process = joinedProcessMode
+		}
 	}
 	c.modes.retired, c.modes.wanted = retired, ""
 	p.link = link
